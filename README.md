@@ -17,11 +17,14 @@ how its crop will develop until harvest, for twelve crops, with
 - **A web app** to click any Austrian field, see its growth curve and the pattern
   inside it at 10 m, forecast it, and download all of it as CSV or GeoJSON.
 
-![Six held-out seasons: what the forecaster saw (grey), what it predicted (blue band), the crop's usual curve (dotted), and what actually happened (crosses)](docs/figures/example_forecasts.png)
+![Four winter-wheat fields the model never saw, forecast in mid-April: grey dots are Sentinel-2 leaf area before the forecast date, the blue line and band are the TiRex-2 season forecast, the dashed orange line is what winter wheat usually does, and crosses are what actually happened. Below, mean error over all 1,994 held-out forecasts: 0.94 for the usual crop curve, 0.85 adjusted to the field, 0.74 for the season forecaster, 13 % lower.](docs/figures/showcase.png)
 
-*Six forecasts on seasons the model never saw, one per crop. Grey: Sentinel-2 LAI before
-the forecast date. Blue: the forecast, median and 10–90 %. Dotted: what this crop
-usually does. Crosses: what happened.*
+*Four winter-wheat fields the model never saw, forecast in mid-April 2024 and 2025. These
+are **picked** good cases, two below and two above the usual curve (43 of 131 fields
+pass the filter in [`scripts/make_showcase.py`](scripts/make_showcase.py); the median
+field's error is 0.63, against 0.13–0.23 here). The bars are the honest part: mean
+error over every held-out forecast of all 12 crops. Typical cases, one per crop, are
+under [Results](#results).*
 
 ## How it works
 
@@ -93,6 +96,12 @@ calendar, the weather so far, the soil, how far the field ran from its crops'
 calendars in earlier seasons, and its last scenes. With the field's history blanked
 out it still gained 11 % [10, 13] in an exploratory run on the same test seasons; the
 web app fetches that history in the background (`/api/history`).
+
+![Six held-out seasons: what the forecaster saw (grey), what it predicted (blue band), the crop's usual curve (dotted), and what actually happened (crosses)](docs/figures/example_forecasts.png)
+
+*Six forecasts on seasons the model never saw, one per crop. Grey: Sentinel-2 LAI before
+the forecast date. Blue: the forecast, median and 10–90 %. Dotted: what this crop
+usually does. Crosses: what happened.*
 
 ![Mean absolute error per crop and forecast date: the season forecaster sits left of the anchored calendar for most crops and dates, well left of zero-shot TiRex-2 and persistence, except for sugar beet from July on](docs/figures/skill_by_crop.png)
 
@@ -407,6 +416,7 @@ uv run python scripts/build_sites.py --out-dir data/wheat sample --groups winter
 uv run python scripts/build_sites.py --out-dir data/wheat collect
 uv run python scripts/crop_backtest.py --device mps   # or cpu; ~10-25 min
 uv run --extra notebooks python scripts/make_figures.py
+uv run --extra notebooks python scripts/make_showcase.py --device mps
 ```
 
 `crop_backtest.py` writes the tables in `docs/results/` and the shipped model. See

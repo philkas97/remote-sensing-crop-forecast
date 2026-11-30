@@ -42,6 +42,7 @@ uv run python scripts/drought_index.py vegetation  # NDMI/NDVI anomaly (Sentinel
 uv run python scripts/backtest.py         # TiRex-2 vs baselines
 uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps  # every crop: fit, score, ship
 uv run --extra notebooks python scripts/make_figures.py   # README figures (architecture.svg is hand-drawn)
+uv run --extra notebooks python scripts/make_showcase.py   # the README top figure (picked examples)
 uv run rscf season --lat .. --lon .. --date 2025-05-15   # season forecast at a point
 uv run python scripts/season_backtest.py --residual  # v4: mid-Apr/May/Jun -> 31 July, with climatology
 uv run python scripts/season_finetune.py --arm univariate --residual  # TiRex-2 head on the calendar residual
