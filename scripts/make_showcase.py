@@ -229,7 +229,7 @@ def draw(rows: list[dict], summary: pd.DataFrame, out: Path) -> None:
         arrowprops={"arrowstyle": "-", "color": ORANGE, "lw": 1.5},
     )
     ax.annotate(
-        "TiRex-2 forecast\n(line: most likely, band: 80 % range)",
+        "My forecast model, built on TiRex-2\n(line: most likely, band: 80 % range)",
         xy=(horizon[6], hero["q"][MEDIAN_INDEX][6]),
         xytext=(origin - pd.Timedelta(days=100), 3.1),
         color=BLUE,
