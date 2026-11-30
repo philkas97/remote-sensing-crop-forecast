@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+.DS_Store
+.vscode/
+
+# Local run outputs
+*.csv
+bundle.json
+# ...except the result tables the README is built from
+!docs/results/*.csv
+
+# Everything under data/ is generated: cache, sampled datasets, collected series,
+# checkpoints, backtests and logs. One blanket rule rather than a line per variant,
+# because the per-variant list had already fallen behind by four directories
+# (dataset_v2, sites, sites_frozen_*, experiments = 3105 files, 107 MB) while
+# `git status` still collapsed all of it to a single untracked `data/` entry.
+data/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

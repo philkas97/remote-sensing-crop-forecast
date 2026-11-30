@@ -1,0 +1,492 @@
+"""Fit and score the season forecaster for every crop, then ship the fitted model.
+
+    uv run --extra train python scripts/crop_backtest.py            # ~25 min on MPS
+    uv run python scripts/crop_backtest.py --crops soybean          # one crop
+    uv run python scripts/crop_backtest.py --no-tirex               # calendar only
+
+1. **Fit** each crop's climatology on the fit seasons (default 2019-2021 and 2023 —
+   2022 is missing from Sentinel-2 Collection 1, see `docs/research/forecasting.md`),
+   and the anchoring timescale on forecasts made in those seasons.
+2. **Fit the correction** (`forecast.correction`) on the fit seasons, out of fold:
+   each fit season is forecast with climatologies fitted *without* it — for its own
+   crop and for the crops of the field's earlier seasons — so neither the calendar
+   nor the correction learns from a season that already knew the answer.
+3. **Score** on the test seasons (default 2024-2026) against the baselines, the
+   climatology, zero-shot TiRex-2 on the raw curve and TiRex-2 on the residual.
+4. Save the scored model, fitted on the fit seasons only, as
+   `data/experiments/crop_season/scored_model.json` — the figures' held-out examples
+   are drawn with it.
+5. **Refit** climatologies, timescales and the correction on every season (out of
+   fold again) for the shipped model, and write it into the package — the web app
+   forecasts with it.
+
+Every site-year is scored at the calendar's fixed origins to the calendar's fixed
+season end, so April and June stay separate questions.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from remote_sensing_crop_forecast.forecast.baselines import AnchoredClimatology, SeasonalClimatology
+from remote_sensing_crop_forecast.forecast.climatology import ClimatologyResidual
+from remote_sensing_crop_forecast.forecast.correction import (
+    SITE_COVARIATES,
+    TreeEnsemble,
+    fit_band_scales,
+)
+from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar
+from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+from remote_sensing_crop_forecast.forecast.evaluate import (
+    backtest,
+    load_crop_curves,
+    load_origin_windows,
+    paired_bootstrap,
+)
+from remote_sensing_crop_forecast.forecast.features import FeatureSpec
+from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+from remote_sensing_crop_forecast.forecast.season_model import (
+    DEFAULT_MODEL_FILE,
+    CropProfile,
+    CropSeasonForecaster,
+    CropSeasonModel,
+    correction_features,
+)
+from remote_sensing_crop_forecast.sampling import SampleSite
+
+logger = logging.getLogger(__name__)
+
+PACKAGE_MODEL = Path("src/remote_sensing_crop_forecast/forecast") / DEFAULT_MODEL_FILE
+#: Written next to `windows.csv`: the profiles that were scored, before the refit.
+SCORED_MODEL_FILE = "scored_model.json"
+
+#: Targets the shipped climatology carries. Only the first is backtested and decides
+#: the blend weights; the others give the web app a calendar for every metric it
+#: offers that has one.
+DEPLOY_TARGETS = ("lai", "cire", "ndvi")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sites", nargs="+", default=["data/sites", "data/wheat"])
+    parser.add_argument("--crops", nargs="+", default=list(CROP_CALENDARS))
+    parser.add_argument("--target", default="lai")
+    parser.add_argument("--fit-years", type=int, nargs="+", default=[2019, 2020, 2021, 2023])
+    parser.add_argument("--test-years", type=int, nargs="+", default=[2024, 2025, 2026])
+    parser.add_argument("--context", type=int, default=460, help="Context steps of 5 days")
+    parser.add_argument("--min-observed", type=float, default=0.15)
+    parser.add_argument("--no-tirex", action="store_true")
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--out-dir", default="data/experiments/crop_season")
+    parser.add_argument("--results-dir", default="docs/results")
+    parser.add_argument(
+        "--model-out",
+        default=str(PACKAGE_MODEL),
+        help="Where the refitted model is written; '' to skip",
+    )
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
+
+    overlap = set(args.fit_years) & set(args.test_years)
+    if overlap:
+        raise SystemExit(f"--fit-years overlaps --test-years: {sorted(overlap)}")
+
+    datasets = [(Path(d) / "series", _sites(Path(d))) for d in args.sites]
+    spec = FeatureSpec(
+        targets=(args.target,),
+        # Weather and soil for the correction only: the forecaster strips them before
+        # TiRex-2 sees a window, and the TiRex-2 baselines are wrapped in `_Plain`.
+        past_covariates=SITE_COVARIATES,
+        future_covariates=(),
+        freq="5D",
+        context_length=args.context,
+        horizon=1,
+        interpolate_targets=True,
+        min_observed_fraction=args.min_observed,
+    )
+
+    tirex = None
+    if not args.no_tirex:
+        from remote_sensing_crop_forecast.forecast.tirex import TiRexForecaster
+
+        tirex = TiRexForecaster(device=args.device)
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    curves = _CurveCache(datasets, args.target)
+    crops = [key for key in args.crops if key in CROP_CALENDARS]
+    profiles: dict[str, CropProfile] = {}
+    fit_windows: dict[str, list[ForecastWindow]] = {}
+    test_windows: dict[str, list[ForecastWindow]] = {}
+    fit_report: list[dict[str, object]] = []
+
+    for key in crops:
+        calendar = CROP_CALENDARS[key]
+        found = curves.get(key, args.fit_years)
+        if len(found) < 8:
+            print(f"{key}: {len(found)} fit curves — too few for a calendar, skipped")
+            continue
+        climatology = SeasonalClimatology.fit({args.target: found})
+        fit_windows[key] = _windows(datasets, calendar, args.fit_years, spec)
+        test_windows[key] = _windows(datasets, calendar, args.test_years, spec)
+        anchored = AnchoredClimatology.fit_timescale(climatology, fit_windows[key])
+        profiles[key] = CropProfile(
+            crop=key,
+            climatology=climatology,
+            timescale_days=anchored.timescale_days,
+            fit_years=tuple(args.fit_years),
+            n_curves=len(found),
+        )
+        print(
+            f"{key}: {len(found)} fit curves, {len(fit_windows[key])} fit / "
+            f"{len(test_windows[key])} test windows, timescale {anchored.timescale_days:.0f} d"
+        )
+        fit_report.append(
+            {
+                "crop": key,
+                "fit_curves": len(found),
+                "fit_windows": len(fit_windows[key]),
+                "test_windows": len(test_windows[key]),
+                "timescale_days": anchored.timescale_days,
+            }
+        )
+
+    correction = None
+    if tirex is not None:
+        started = time.time()
+        correction, band_scales = _fit_correction(
+            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args)
+        )
+        print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
+    else:
+        band_scales = {}
+    model = CropSeasonModel(profiles, correction, band_scales)
+
+    frames: list[pd.DataFrame] = []
+    for key, profile in profiles.items():
+        if not test_windows[key]:
+            continue
+        started = time.time()
+        anchored = AnchoredClimatology(profile.climatology, profile.timescale_days)
+        models: list[object] = [profile.climatology, anchored]
+        if tirex is not None:
+            models += [
+                _Plain(tirex),
+                _Plain(ClimatologyResidual(tirex, profile.climatology)),
+                CropSeasonForecaster(model, tirex),
+            ]
+        windows = test_windows[key]
+        for horizon_key in sorted({(w.label, w.horizon) for w in windows}):
+            subset = [w for w in windows if (w.label, w.horizon) == horizon_key]
+            result = backtest(subset, models, include_baselines=True, batch_size=args.batch_size)
+            if result.empty:
+                continue
+            result["crop_key"] = key
+            frames.append(result)
+        print(f"  {key} scored in {time.time() - started:.0f} s")
+
+    if not frames:
+        print("nothing scored")
+        return
+
+    results = pd.concat(frames, ignore_index=True)
+    results.to_csv(out_dir / "windows.csv", index=False)
+    summary = _summary(results)
+    paired = _paired(results)
+    results_dir = Path(args.results_dir)
+    results_dir.mkdir(parents=True, exist_ok=True)
+    summary.to_csv(results_dir / "crop_season_summary.csv", index=False)
+    paired.to_csv(results_dir / "crop_season_paired.csv", index=False)
+    pd.DataFrame(fit_report).to_csv(results_dir / "crop_season_fit.csv", index=False)
+    print("\n" + summary.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    print("\n" + paired.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    # The model as scored, fitted on the fit seasons only: make_figures.py draws its
+    # held-out examples with it, so the figure shows the same skill as the table.
+    model.save(out_dir / SCORED_MODEL_FILE)
+
+    if args.model_out:
+        deployed = _refit_for_deployment(datasets, curves, profiles, args, spec, tirex)
+        deployed.save(args.model_out)
+        print(f"\nwrote {args.model_out} ({len(deployed.profiles)} crops)")
+
+
+class _CurveCache:
+    """Crop curves loaded once per crop and season, combined per set of seasons.
+
+    The out-of-fold fits need every crop's climatology without each season in turn;
+    reading the site series once per season instead of once per combination keeps
+    that to a few minutes.
+    """
+
+    def __init__(self, datasets: list[tuple[Path, list[SampleSite]]], target: str) -> None:
+        self.datasets = datasets
+        self.target = target
+        self._by_year: dict[tuple[str, int, tuple[str, ...]], dict[str, list[pd.Series]]] = {}
+
+    def get(self, key: str, years: list[int], targets: tuple[str, ...] | None = None) -> list:
+        return self.get_all(key, years, targets or (self.target,))[(targets or (self.target,))[0]]
+
+    def get_all(
+        self, key: str, years: list[int], targets: tuple[str, ...]
+    ) -> dict[str, list[pd.Series]]:
+        out: dict[str, list[pd.Series]] = {target: [] for target in targets}
+        for year in years:
+            cache_key = (key, year, targets)
+            if cache_key not in self._by_year:
+                self._by_year[cache_key] = _curves(
+                    self.datasets, CROP_CALENDARS[key], [year], targets
+                )
+            for target, series in self._by_year[cache_key].items():
+                out[target].extend(series)
+        return out
+
+    def climatologies(self, years: list[int]) -> dict[str, SeasonalClimatology]:
+        """Every crop with enough curves in `years`, for the fields' earlier seasons."""
+        out = {}
+        for key in CROP_CALENDARS:
+            found = self.get(key, years)
+            if len(found) >= 8:
+                out[key] = SeasonalClimatology.fit({self.target: found})
+        return out
+
+
+def _sites(directory: Path) -> list[SampleSite]:
+    return [SampleSite(**json.loads(line)) for line in (directory / "sites.jsonl").open()]
+
+
+def _curves(
+    datasets: list[tuple[Path, list[SampleSite]]],
+    calendar: CropCalendar,
+    years: list[int],
+    targets: tuple[str, ...],
+) -> dict[str, list[pd.Series]]:
+    curves: dict[str, list[pd.Series]] = {target: [] for target in targets}
+    for series_dir, sites in datasets:
+        found = load_crop_curves(
+            series_dir,
+            sites,
+            years=years,
+            snar_codes=calendar.snar_codes,
+            targets=targets,
+            season_start=calendar.season_start,
+            season_end=calendar.season_end,
+            start_in_previous_year=calendar.season_start_previous_year,
+        )
+        for target, series in found.items():
+            curves[target].extend(series)
+    return curves
+
+
+def _windows(
+    datasets: list[tuple[Path, list[SampleSite]]],
+    calendar: CropCalendar,
+    years: list[int],
+    spec: FeatureSpec,
+) -> list[ForecastWindow]:
+    windows: list[ForecastWindow] = []
+    for series_dir, sites in datasets:
+        windows.extend(
+            load_origin_windows(
+                series_dir,
+                sites,
+                spec,
+                years=years,
+                origins=calendar.origins,
+                horizon_end=calendar.horizon_end,
+                snar_codes=calendar.snar_codes,
+            )
+        )
+    return windows
+
+
+def _out_of_fold(
+    curves: _CurveCache,
+    windows_by_crop: dict[str, list[ForecastWindow]],
+    years: list[int],
+    tirex: object,
+    args: argparse.Namespace,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Correction rows for every window of `years`, each season forecast without itself.
+
+    Returns, one entry per horizon step: the features, the target (what the anchored
+    calendar's median got wrong, NaN where the step was cloudy), the season, the crop
+    and the anchored fan — the last three for calibrating the band.
+    """
+    rows: list[np.ndarray] = []
+    target: list[np.ndarray] = []
+    seasons: list[np.ndarray] = []
+    crops: list[np.ndarray] = []
+    fans_out: list[np.ndarray] = []
+    for held in years:
+        rest = [year for year in years if year != held]
+        climatologies = curves.climatologies(rest)
+        for key, windows in windows_by_crop.items():
+            if key not in climatologies:
+                continue
+            held_windows = [w for w in windows if _season(w) == held]
+            if not held_windows:
+                continue
+            anchored = AnchoredClimatology.fit_timescale(
+                climatologies[key], [w for w in windows if _season(w) != held]
+            )
+            profile = CropProfile(key, climatologies[key], anchored.timescale_days)
+            for horizon in sorted({w.horizon for w in held_windows}):
+                group = [w for w in held_windows if w.horizon == horizon]
+                for start in range(0, len(group), args.batch_size):
+                    chunk = group[start : start + args.batch_size]
+                    fans = [anchored.predict(w) for w in chunk]
+                    features = correction_features(
+                        profile, chunk, tirex, climatologies, anchored=fans
+                    )
+                    for window, fan, block in zip(chunk, fans, features, strict=True):
+                        rows.append(block)
+                        target.append(window.target_horizon[0] - fan[0, MEDIAN_INDEX])
+                        seasons.append(np.full(window.horizon, held))
+                        crops.append(np.full(window.horizon, key))
+                        fans_out.append(fan[0].T)
+        print(f"  out of fold: {held} done, {sum(len(t) for t in target)} steps", flush=True)
+    return (
+        np.vstack(rows),
+        np.concatenate(target),
+        np.concatenate(seasons),
+        np.concatenate(crops),
+        np.vstack(fans_out),
+    )
+
+
+def _fit_correction(
+    rows: np.ndarray,
+    target: np.ndarray,
+    seasons: np.ndarray,
+    crops: np.ndarray,
+    anchored: np.ndarray,
+) -> tuple[TreeEnsemble, dict[str, float]]:
+    """The correction on every row, and band scales from a season-by-season cross-fit.
+
+    The band is calibrated on corrections the trees made for a season they were not
+    fitted on; on their own training rows they would look too good.
+    """
+    correction = TreeEnsemble.fit(rows, target)
+    out_of_fold = np.full(len(target), np.nan)
+    for season in np.unique(seasons):
+        held = seasons == season
+        if held.all():
+            continue
+        out_of_fold[held] = TreeEnsemble.fit(rows[~held], target[~held]).predict(rows[held])
+    truth = target + anchored[:, MEDIAN_INDEX]
+    return correction, fit_band_scales(crops, truth, anchored, out_of_fold)
+
+
+class _Plain:
+    """A forecaster that never sees the window's past covariates.
+
+    The windows carry weather and soil for the correction; TiRex-2 as a baseline must
+    be scored as it always was, on the curve alone.
+    """
+
+    def __init__(self, base: Any) -> None:
+        self.base = base
+        self.name = getattr(base, "name", type(base).__name__)
+
+    def predict_batch(self, windows: list[ForecastWindow]) -> list[np.ndarray]:
+        plain = [
+            dataclasses.replace(w, past_context=None, past_covariate_names=()) for w in windows
+        ]
+        return list(self.base.predict_batch(plain))
+
+    def predict(self, window: ForecastWindow) -> np.ndarray:
+        return self.predict_batch([window])[0]
+
+
+def _season(window: ForecastWindow) -> int:
+    return int(window.timestamps[window.context_length].year)
+
+
+def _refit_for_deployment(
+    datasets: list[tuple[Path, list[SampleSite]]],
+    curves: _CurveCache,
+    profiles: dict[str, CropProfile],
+    args: argparse.Namespace,
+    spec: FeatureSpec,
+    tirex: object | None,
+) -> CropSeasonModel:
+    """Climatology, timescale and correction on every season."""
+    years = sorted({*args.fit_years, *args.test_years})
+    deployed: dict[str, CropProfile] = {}
+    windows_by_crop: dict[str, list[ForecastWindow]] = {}
+    for key in profiles:
+        found = curves.get_all(key, years, DEPLOY_TARGETS)
+        climatology = SeasonalClimatology.fit(found)
+        windows_by_crop[key] = _windows(datasets, CROP_CALENDARS[key], years, spec)
+        anchored = AnchoredClimatology.fit_timescale(climatology, windows_by_crop[key])
+        deployed[key] = CropProfile(
+            crop=key,
+            climatology=climatology,
+            timescale_days=anchored.timescale_days,
+            fit_years=tuple(years),
+            n_curves=len(found[DEPLOY_TARGETS[0]]),
+        )
+    correction = None
+    if tirex is not None:
+        correction, band_scales = _fit_correction(
+            *_out_of_fold(curves, windows_by_crop, years, tirex, args)
+        )
+        print(f"deployed band scales {band_scales}")
+        return CropSeasonModel(deployed, correction, band_scales)
+    return CropSeasonModel(deployed, correction)
+
+
+def _summary(results: pd.DataFrame) -> pd.DataFrame:
+    grouped = results.groupby(["crop_key", "label", "model"]).agg(
+        mae=("mae", "mean"),
+        crps=("crps", "mean"),
+        coverage_80=("coverage_80", "mean"),
+        n=("mae", "size"),
+    )
+    return grouped.reset_index().sort_values(["crop_key", "label", "mae"])
+
+
+def _paired(results: pd.DataFrame) -> pd.DataFrame:
+    """`crop_season` against each reference, paired on the window, with an interval."""
+    keys = ["crop_key", "label", "lat", "lon", "origin"]
+    table = results.pivot_table(index=keys, columns="model", values="mae", aggfunc="mean")
+    rows = []
+    for reference in ("climatology_anchored", "tirex2", "last_value"):
+        if "crop_season" not in table or reference not in table:
+            continue
+        for (crop, label), group in table.groupby(level=["crop_key", "label"]):
+            pair = group[["crop_season", reference]].dropna()
+            if len(pair) < 3:
+                continue
+            mean, low, high = paired_bootstrap((pair[reference] - pair["crop_season"]).to_numpy())
+            base = float(pair[reference].mean())
+            rows.append(
+                {
+                    "crop_key": crop,
+                    "label": label,
+                    "vs": reference,
+                    "crop_season_mae": float(pair["crop_season"].mean()),
+                    "vs_mae": base,
+                    "gain_pct": 100 * mean / base,
+                    "ci_low_pct": 100 * low / base,
+                    "ci_high_pct": 100 * high / base,
+                    "n": len(pair),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

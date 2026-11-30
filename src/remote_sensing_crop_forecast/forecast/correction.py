@@ -1,0 +1,461 @@
+"""A learned correction of the anchored crop calendar, per horizon step.
+
+The anchored calendar (`baselines.AnchoredClimatology`) is the strongest single
+forecaster measured for every crop, and blending TiRex-2 into it by a fixed weight
+gained under 2 %. What it cannot do is *combine* evidence: how far this field ran
+from the calendar in its earlier seasons, whether its last scenes are rising faster
+than the crop usually does, and what TiRex-2 makes of the departure. A gradient-
+boosted tree ensemble does that, trained on the error the anchored calendar makes
+(truth minus its median), so with nothing to add it adds nothing.
+
+Two things keep it honest:
+
+* **Every training row is out of fold.** The calendar, the anchored fan and the
+  TiRex-2 fans of a season are computed with climatologies fitted *without* that
+  season (`scripts/crop_backtest.py`), so the correction never learns from a calendar
+  that already knew the answer.
+* **The trees ship as plain arrays.** scikit-learn fits them; `TreeEnsemble` predicts
+  with numpy alone, so the web app needs neither scikit-learn nor pickle.
+
+The forecast is the anchored fan shifted by the predicted correction, step by step:
+the fan keeps the calendar's width, the median moves.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
+from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, calendar_for
+from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+
+#: Crops in the order of their one-hot columns.
+CROP_KEYS: tuple[str, ...] = tuple(sorted(CROP_CALENDARS))
+
+#: Weather and soil a window carries as past covariates for the correction — the
+#: columns of `dataset.site_covariates`, per 5-day step. Never shown to TiRex-2: the
+#: forecaster strips them before calling it (as TiRex-2 inputs they measured -1 to
+#: +0.3 % for weather and harm for soil).
+SITE_COVARIATES: tuple[str, ...] = (
+    "gdd",
+    "geosphere_RR",
+    "water_deficit_mm",
+    "soil_water_relative",
+    "soil_water_capacity_mm",
+    "ebod_ackerwert",
+    "ebod_nutzbare_feldkapazitaet",
+    "ebod_humuswert",
+)
+
+#: Per-window weather, soil and place, from `site_features`.
+SITE_FEATURES: tuple[str, ...] = (
+    "gdd_season",
+    "rain_season",
+    "rain_30",
+    "deficit_origin",
+    "swr_origin",
+    "soil_water_capacity_mm",
+    "ebod_ackerwert",
+    "ebod_nutzbare_feldkapazitaet",
+    "ebod_humuswert",
+    "lat",
+    "lon",
+)
+
+#: What the trees see, one row per horizon step, in this order.
+FEATURES: tuple[str, ...] = (
+    "origin_doy",
+    "memory",
+    "memory_n",
+    "lag_days",
+    "n_recent",
+    "recent_slope",
+    "season_max",
+    "lead",
+    "doy",
+    "cal_med",
+    "cal_q10",
+    "cal_q90",
+    "anc_dep",
+    "last_dep",
+    "recent_dep",
+    "resid_dep",
+    "resid_width",
+    "raw_dep",
+    "raw_width",
+    *SITE_FEATURES,
+    *(f"is_{key}" for key in CROP_KEYS),
+)
+
+#: Days before the forecast date that count as "recent" scenes.
+RECENT_DAYS = 30
+#: Days before the forecast date the season maximum is taken over.
+SEASON_DAYS = 120
+#: Scenes an earlier season needs before its departure is trusted.
+MIN_MEMORY_SCENES = 3
+
+#: The band is scaled per crop until this share of out-of-fold truths falls inside
+#: its 10-90 % range (`fit_band_scales`).
+TARGET_COVERAGE = 0.80
+BAND_SCALES: tuple[float, ...] = tuple(round(0.8 + 0.05 * i, 2) for i in range(45))
+
+#: scikit-learn settings the correction is fitted with. Fixed, not tuned on the
+#: scored seasons: chosen once on the fit seasons with leave-one-year-out, see
+#: docs/research/forecasting.md.
+TREE_PARAMS: dict[str, Any] = {
+    "loss": "absolute_error",
+    "max_iter": 300,
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 15,
+    "min_samples_leaf": 200,
+    "l2_regularization": 1.0,
+    "early_stopping": False,
+    "random_state": 0,
+}
+
+
+def field_memory(
+    window: ForecastWindow,
+    crop_history: Mapping[int, str] | None,
+    climatologies: Mapping[str, SeasonalClimatology],
+    target: str = "lai",
+) -> tuple[float, int]:
+    """How far this field ran from the calendar in its earlier seasons.
+
+    For every earlier season in the context whose crop has a calendar, the mean
+    departure of the observed scenes from *that* crop's climatology median, between
+    the crop's first forecast date and its season end; then the mean over seasons.
+    A rotation field compares its maize year with maize and its wheat year with
+    wheat — the departure from the current crop's calendar would compare bare soil
+    with a standing crop. NaN and 0 when there is no such season.
+    """
+    if not crop_history:
+        return float("nan"), 0
+    n = window.context_length
+    timestamps = pd.DatetimeIndex(window.timestamps[:n])
+    origin_year = pd.Timestamp(window.timestamps[n]).year
+    row = window.target_names.index(target) if target in window.target_names else 0
+    values = window.target_context[row]
+    seen = (window.observed_context > 0) & np.isfinite(values)
+    departures: list[float] = []
+    for year, snar in sorted(crop_history.items()):
+        calendar = calendar_for(snar)
+        if calendar is None or int(year) >= origin_year:
+            continue
+        climatology = climatologies.get(calendar.key)
+        table = None if climatology is None else climatology.tables.get(target)
+        if table is None:
+            continue
+        month, day = calendar.origins[0][1]
+        start = pd.Timestamp(int(year), month, day)
+        end = pd.Timestamp(int(year), *calendar.horizon_end)
+        selected = seen & (timestamps >= start) & (timestamps <= end)
+        if selected.sum() < MIN_MEMORY_SCENES:
+            continue
+        usual = table[timestamps[selected].dayofyear.to_numpy() - 1, MEDIAN_INDEX]
+        finite = np.isfinite(usual)
+        if finite.sum() < MIN_MEMORY_SCENES:
+            continue
+        departures.append(float(np.mean(values[selected][finite] - usual[finite])))
+    if not departures:
+        return float("nan"), 0
+    return float(np.mean(departures)), len(departures)
+
+
+def season_start(crop: str, origin: pd.Timestamp) -> pd.Timestamp:
+    """Where `crop`'s season began, for a forecast made on `origin`."""
+    calendar = CROP_CALENDARS[crop]
+    month, day = calendar.season_start
+    year = origin.year - 1 if calendar.season_start_previous_year else origin.year
+    return pd.Timestamp(year, month, day)
+
+
+def site_features(window: ForecastWindow, crop: str) -> dict[str, float]:
+    """Season-to-date weather, static soil and place, from the window's context.
+
+    Sums run over the context steps from the crop's season start (or the last 30
+    days) up to the forecast date; the water balance is its last value before it.
+    Everything is NaN where the window carries no such covariate.
+    """
+    n = window.context_length
+    timestamps = pd.DatetimeIndex(window.timestamps[:n])
+    origin = pd.Timestamp(window.timestamps[n])
+    names = window.past_covariate_names
+    rows = window.past_context
+
+    def column(name: str) -> np.ndarray | None:
+        if rows is None or name not in names:
+            return None
+        return np.asarray(rows[names.index(name)], dtype=float)
+
+    def total(name: str, since: pd.Timestamp) -> float:
+        values = column(name)
+        if values is None:
+            return float("nan")
+        picked = values[timestamps >= since]
+        return float(np.nansum(picked)) if np.isfinite(picked).any() else float("nan")
+
+    def last(name: str) -> float:
+        values = column(name)
+        if values is None or not np.isfinite(values).any():
+            return float("nan")
+        return float(values[np.isfinite(values)][-1])
+
+    start = season_start(crop, origin)
+    return {
+        "gdd_season": total("gdd", start),
+        "rain_season": total("geosphere_RR", start),
+        "rain_30": total("geosphere_RR", origin - pd.Timedelta(days=RECENT_DAYS)),
+        "deficit_origin": last("water_deficit_mm"),
+        "swr_origin": last("soil_water_relative"),
+        "soil_water_capacity_mm": last("soil_water_capacity_mm"),
+        "ebod_ackerwert": last("ebod_ackerwert"),
+        "ebod_nutzbare_feldkapazitaet": last("ebod_nutzbare_feldkapazitaet"),
+        "ebod_humuswert": last("ebod_humuswert"),
+        "lat": float(window.latitude),
+        "lon": float(window.longitude),
+    }
+
+
+def step_features(
+    window: ForecastWindow,
+    crop: str,
+    calendar: np.ndarray,
+    anchored: np.ndarray,
+    residual: np.ndarray,
+    raw: np.ndarray,
+    memory: tuple[float, int],
+    site: Mapping[str, float] | None = None,
+) -> np.ndarray:
+    """`(horizon, len(FEATURES))` for one window and its first target.
+
+    `calendar`, `anchored`, `residual` and `raw` are `(n_levels, horizon)` fans: the
+    plain climatology, the anchored climatology, TiRex-2 on the departure from the
+    calendar (with the observation mask) and TiRex-2 on the raw curve.
+    """
+    n = window.context_length
+    horizon = window.horizon
+    timestamps = pd.DatetimeIndex(window.timestamps)
+    origin = timestamps[n]
+    values = window.target_context[0]
+    seen = np.flatnonzero((window.observed_context > 0) & np.isfinite(values))
+
+    lag = n_recent = slope = season_max = last = recent_mean = np.nan
+    if seen.size:
+        last_index = seen[-1]
+        lag = float((origin - timestamps[last_index]).days)
+        last = float(values[last_index])
+        recent = seen[timestamps[seen] >= origin - pd.Timedelta(days=RECENT_DAYS)]
+        n_recent = float(recent.size)
+        if recent.size:
+            recent_mean = float(np.mean(values[recent]))
+        if recent.size >= 3:
+            days = (timestamps[recent] - origin).days.to_numpy(dtype=float)
+            slope = float(np.polyfit(days, values[recent], 1)[0])
+        season = seen[timestamps[seen] >= origin - pd.Timedelta(days=SEASON_DAYS)]
+        if season.size:
+            season_max = float(np.max(values[season]))
+
+    median = calendar[MEDIAN_INDEX]
+    step_dates = timestamps[n : n + horizon]
+    lead = (step_dates - timestamps[n - 1]).days.to_numpy(dtype=float)
+    columns: dict[str, np.ndarray | float] = {
+        "origin_doy": float(origin.dayofyear),
+        "memory": memory[0],
+        "memory_n": float(memory[1]),
+        "lag_days": lag,
+        "n_recent": n_recent,
+        "recent_slope": slope,
+        "season_max": season_max,
+        "lead": lead,
+        "doy": step_dates.dayofyear.to_numpy(dtype=float),
+        "cal_med": median,
+        "cal_q10": calendar[0],
+        "cal_q90": calendar[-1],
+        "anc_dep": anchored[MEDIAN_INDEX] - median,
+        "last_dep": last - median[0],
+        "recent_dep": recent_mean - median[0],
+        "resid_dep": residual[MEDIAN_INDEX] - median,
+        "resid_width": residual[-1] - residual[0],
+        "raw_dep": raw[MEDIAN_INDEX] - median,
+        "raw_width": raw[-1] - raw[0],
+    }
+    for name in SITE_FEATURES:
+        columns[name] = float("nan") if site is None else site.get(name, float("nan"))
+    for key in CROP_KEYS:
+        columns[f"is_{key}"] = float(key == crop)
+    out = np.empty((horizon, len(FEATURES)))
+    for j, name in enumerate(FEATURES):
+        out[:, j] = columns[name]
+    return out
+
+
+@dataclass
+class TreeEnsemble:
+    """Sum of regression trees, evaluated with numpy.
+
+    Each tree is a dict of equal-length arrays over its nodes: `feature`,
+    `threshold`, `missing_left`, `left`, `right`, `leaf`, `value`. A row goes left
+    when its feature is at or below the threshold, or is NaN and `missing_left`.
+    """
+
+    baseline: float
+    trees: list[dict[str, np.ndarray]]
+    features: tuple[str, ...] = FEATURES
+
+    def predict(self, rows: np.ndarray) -> np.ndarray:
+        rows = np.atleast_2d(np.asarray(rows, dtype=float))
+        out = np.full(rows.shape[0], self.baseline)
+        index = np.arange(rows.shape[0])
+        for tree in self.trees:
+            node = np.zeros(rows.shape[0], dtype=int)
+            active = ~tree["leaf"][node]
+            while active.any():
+                at = node[active]
+                value = rows[index[active], tree["feature"][at]]
+                go_left = np.where(
+                    np.isnan(value), tree["missing_left"][at], value <= tree["threshold"][at]
+                )
+                node[active] = np.where(go_left, tree["left"][at], tree["right"][at])
+                active = ~tree["leaf"][node]
+            out += tree["value"][node]
+        return out
+
+    @classmethod
+    def from_sklearn(cls, model: Any, features: Sequence[str] = FEATURES) -> TreeEnsemble:
+        """From a fitted `HistGradientBoostingRegressor` (numeric features only)."""
+        trees = []
+        for (predictor,) in model._predictors:
+            nodes = predictor.nodes
+            if nodes["is_categorical"].any():
+                raise ValueError("categorical splits are not supported")
+            trees.append(
+                {
+                    "feature": nodes["feature_idx"].astype(int),
+                    "threshold": nodes["num_threshold"].astype(float),
+                    "missing_left": nodes["missing_go_to_left"].astype(bool),
+                    "left": nodes["left"].astype(int),
+                    "right": nodes["right"].astype(int),
+                    "leaf": nodes["is_leaf"].astype(bool),
+                    "value": nodes["value"].astype(float),
+                }
+            )
+        return cls(float(np.ravel(model._baseline_prediction)[0]), trees, tuple(features))
+
+    @classmethod
+    def fit(cls, rows: np.ndarray, target: np.ndarray) -> TreeEnsemble:
+        """Fit with scikit-learn (a training-time dependency only)."""
+        from sklearn.ensemble import HistGradientBoostingRegressor
+
+        keep = np.isfinite(target)
+        model = HistGradientBoostingRegressor(**TREE_PARAMS)
+        model.fit(rows[keep], target[keep])
+        return cls.from_sklearn(model)
+
+    def to_dict(self) -> dict[str, Any]:
+        def node_list(tree: dict[str, np.ndarray]) -> dict[str, list[Any]]:
+            return {
+                "feature": tree["feature"].tolist(),
+                "threshold": [None if not np.isfinite(v) else float(v) for v in tree["threshold"]],
+                "missing_left": [int(v) for v in tree["missing_left"]],
+                "left": tree["left"].tolist(),
+                "right": tree["right"].tolist(),
+                "leaf": [int(v) for v in tree["leaf"]],
+                "value": [float(v) for v in tree["value"]],
+            }
+
+        return {
+            "baseline": self.baseline,
+            "features": list(self.features),
+            "trees": [node_list(tree) for tree in self.trees],
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> TreeEnsemble:
+        features = tuple(payload["features"])
+        if features != FEATURES:
+            raise ValueError("the correction was fitted on a different feature list")
+        trees = [
+            {
+                "feature": np.asarray(tree["feature"], dtype=int),
+                "threshold": np.asarray(
+                    [np.inf if v is None else v for v in tree["threshold"]], dtype=float
+                ),
+                "missing_left": np.asarray(tree["missing_left"], dtype=bool),
+                "left": np.asarray(tree["left"], dtype=int),
+                "right": np.asarray(tree["right"], dtype=int),
+                "leaf": np.asarray(tree["leaf"], dtype=bool),
+                "value": np.asarray(tree["value"], dtype=float),
+            }
+            for tree in payload["trees"]
+        ]
+        return cls(float(payload["baseline"]), trees, features)
+
+
+def apply_correction(
+    anchored: np.ndarray, correction: np.ndarray, band_scale: float = 1.0
+) -> np.ndarray:
+    """The anchored fan `(n_levels, horizon)` shifted by `correction` per step, its
+    spread around the median scaled by `band_scale`.
+
+    A step the trees could not score (NaN) keeps the anchored median.
+    """
+    fan = np.asarray(anchored, dtype=float)
+    shift = np.where(np.isfinite(correction), correction, 0.0)
+    median = fan[MEDIAN_INDEX] + shift
+    return np.asarray(median[None, :] + band_scale * (fan - fan[MEDIAN_INDEX][None, :]))
+
+
+def fit_band_scales(
+    crops: Sequence[str],
+    truth: np.ndarray,
+    anchored: np.ndarray,
+    correction: np.ndarray,
+    target: float = TARGET_COVERAGE,
+    scales: Sequence[float] = BAND_SCALES,
+) -> dict[str, float]:
+    """Per crop, the smallest scale whose 10-90 % band holds `target` of the truths.
+
+    `anchored` is `(n_steps, n_levels)`, `correction` the out-of-fold correction per
+    step — out of fold, or the band is calibrated on the trees' own training error
+    and comes out too narrow. Measured on the fit seasons (leave one out), this took
+    per-crop coverage from 60-83 % to 77-82 % for 0.7 % CRPS.
+    """
+    labels = np.asarray(crops)
+    keep = np.isfinite(truth) & np.isfinite(anchored).all(axis=1)
+    out: dict[str, float] = {}
+    for crop in sorted(set(labels[keep].tolist())):
+        rows = keep & (labels == crop)
+        y = truth[rows]
+        fan = anchored[rows].T
+        shift = np.where(np.isfinite(correction[rows]), correction[rows], 0.0)
+        chosen = scales[-1]
+        for scale in scales:
+            band = apply_correction(fan, shift, scale)
+            if np.mean((y >= band[0]) & (y <= band[-1])) >= target:
+                chosen = scale
+                break
+        out[str(crop)] = float(chosen)
+    return out
+
+
+__all__ = [
+    "CROP_KEYS",
+    "FEATURES",
+    "SITE_COVARIATES",
+    "SITE_FEATURES",
+    "TREE_PARAMS",
+    "TreeEnsemble",
+    "apply_correction",
+    "field_memory",
+    "fit_band_scales",
+    "season_start",
+    "site_features",
+    "step_features",
+]

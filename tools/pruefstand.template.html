@@ -1,0 +1,1508 @@
+<title>Prognose-Prüfstand</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+:root {
+  color-scheme: light;
+  --ground:      #f2f5f0;
+  --surface:     #fbfcfa;
+  --surface-2:   #edf1ea;
+  --line:        #dee4db;
+  --line-strong: #c6cfc2;
+  --ink:         #171c18;
+  --ink-2:       #56605a;
+  --ink-3:       #838d86;
+
+  --s1: #2a78d6;  /* tirex2 fine-tuned */
+  --s2: #eb6834;  /* tirex2 zero-shot  */
+  --s3: #1baf7a;  /* last_value        */
+  --s4: #eda100;  /* linear_trend      */
+
+  --good:     #0ca30c;
+  --warning:  #fab219;
+  --serious:  #ec835a;
+  --critical: #d03b3b;
+
+  --band: rgba(42,120,214,.15);
+
+  --step: 4px;
+  --radius: 3px;
+  --shadow: 0 1px 2px rgba(23,28,24,.05), 0 4px 16px rgba(23,28,24,.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground:      #101310;
+    --surface:     #191c17;
+    --surface-2:   #21251f;
+    --line:        #2b302a;
+    --line-strong: #3d443b;
+    --ink:         #e9eee7;
+    --ink-2:       #9aa49b;
+    --ink-3:       #6d776f;
+
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --s4: #c98500;
+
+    --band: rgba(57,135,229,.20);
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground:      #101310;
+  --surface:     #191c17;
+  --surface-2:   #21251f;
+  --line:        #2b302a;
+  --line-strong: #3d443b;
+  --ink:         #e9eee7;
+  --ink-2:       #9aa49b;
+  --ink-3:       #6d776f;
+
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --s4: #c98500;
+
+  --band: rgba(57,135,229,.20);
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+
+.eyebrow {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.num { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+button, select, input, textarea { font: inherit; color: inherit; }
+
+:where(button, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ---------- shell ---------- */
+
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+header.top {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: calc(var(--step) * 4) calc(var(--step) * 5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 5);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.brand h1 {
+  font-stretch: 118%;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -.015em;
+}
+
+.brand p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  max-width: 62ch;
+}
+
+.preview {
+  margin: 8px 0 0;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  color: var(--ink);
+  max-width: 62ch;
+}
+
+.tiles { display: flex; gap: calc(var(--step) * 5); flex-wrap: wrap; }
+
+.tile { display: flex; flex-direction: column; gap: 2px; }
+.tile .value { font-family: "IBM Plex Mono", monospace; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tile .value.dim { color: var(--ink-2); }
+
+.workspace {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-height: 0;
+}
+
+/* ---------- rail ---------- */
+
+.rail {
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+}
+
+.filters {
+  padding: calc(var(--step) * 3);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.filter-row { display: flex; gap: calc(var(--step) * 2); }
+.filter-row > * { flex: 1 1 0; min-width: 0; }
+
+select {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 5px 7px;
+  font-size: 12px;
+  width: 100%;
+}
+
+.list { overflow-y: auto; flex: 1; min-height: 0; }
+
+.row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  gap: calc(var(--step) * 2);
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 7px calc(var(--step) * 3);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.row:hover { background: var(--surface-2); }
+.row[aria-current="true"] { background: var(--surface-2); border-left-color: var(--ink); }
+
+.row .who { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .where { font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .err { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+
+.spark { display: block; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+
+/* ---------- main ---------- */
+
+main { padding: calc(var(--step) * 5); display: grid; gap: calc(var(--step) * 4); align-content: start; min-width: 0; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.card-head {
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: calc(var(--step) * 4);
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.card-head h2 { font-size: 15px; font-weight: 600; font-stretch: 110%; }
+.card-body { padding: calc(var(--step) * 4); }
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2) calc(var(--step) * 6);
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--line);
+}
+.meta div { display: flex; flex-direction: column; gap: 1px; }
+.meta .v { font-size: 13px; font-weight: 500; }
+
+.legend { display: flex; flex-wrap: wrap; gap: calc(var(--step) * 2); }
+
+.legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px 3px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.legend button[aria-pressed="false"] { opacity: .42; }
+.legend button .swatch { width: 12px; height: 3px; border-radius: 2px; }
+
+.chart-wrap { overflow-x: auto; }
+.plot { position: relative; }
+.plot-heading { margin: 18px 0 2px; }
+
+.tooltip {
+  position: absolute;
+  min-width: 176px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+.tooltip .tip-date { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; color: var(--ink-3); margin-bottom: 5px; }
+.tooltip .tip-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 7px; align-items: center; line-height: 1.7; }
+.tooltip .tip-row b { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tooltip .tip-muted { color: var(--ink-2); }
+.tooltip .tip-swatch { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
+svg { display: block; max-width: 100%; }
+
+.verdicts { display: flex; flex-wrap: wrap; gap: calc(var(--step) * 2); }
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 7px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.verdict kbd {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  color: var(--ink-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 0 4px;
+}
+.verdict[aria-pressed="true"] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.verdict[aria-pressed="true"] kbd { color: var(--ground); border-color: currentColor; }
+
+textarea {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 9px 11px;
+  font-size: 13px;
+}
+
+.ghost {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ghost:hover { border-color: var(--line-strong); }
+
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; }
+td.num { font-variant-numeric: tabular-nums; }
+tbody tr.best td { font-weight: 600; }
+
+.hint { color: var(--ink-2); font-size: 12px; }
+.hint kbd {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10.5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 0 4px;
+  color: var(--ink-2);
+}
+
+.note-bar { display: flex; gap: calc(var(--step) * 3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+.status {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.empty { padding: calc(var(--step) * 8); text-align: center; color: var(--ink-2); }
+
+@media (max-width: 1040px) {
+  .workspace { grid-template-columns: 1fr; }
+  .rail { position: static; max-height: 420px; border-right: none; border-bottom: 1px solid var(--line); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <div class="eyebrow">Zurückgehaltene Fenster · LAI · Kontext 120 d → Horizont 30 d</div>
+      <h1>Prognose-Prüfstand</h1>
+      <p id="provenance">Lade Daten …</p>
+      <p id="preview-note" class="preview" hidden></p>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail">
+      <div class="filters">
+        <div class="filter-row">
+          <select id="f-crop" aria-label="Kulturgruppe"></select>
+          <select id="f-phase" aria-label="Wachstumsphase"></select>
+        </div>
+        <div class="filter-row">
+          <select id="f-region" aria-label="Bundesland"></select>
+          <select id="f-verdict" aria-label="Bewertungsstand"></select>
+        </div>
+        <div class="filter-row">
+          <select id="f-sort" aria-label="Sortierung"></select>
+        </div>
+      </div>
+      <div class="list" id="list" role="listbox" aria-label="Prognosefenster"></div>
+    </aside>
+
+    <main>
+      <section class="card" id="detail">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow" id="d-eyebrow">—</div>
+            <h2 id="d-title">—</h2>
+          </div>
+          <div class="legend" id="legend"></div>
+        </div>
+        <div class="meta" id="meta"></div>
+        <div class="card-body">
+          <div class="chart-wrap"><div id="charts"></div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Urteil</h2>
+          <span class="hint">
+            <kbd>↑</kbd><kbd>↓</kbd> Fenster wechseln · <kbd>1</kbd>–<kbd>4</kbd> bewerten · <kbd>0</kbd> zurücksetzen
+          </span>
+        </div>
+        <div class="card-body" style="display:grid; gap:16px;">
+          <div class="verdicts" id="verdicts"></div>
+          <div>
+            <label class="eyebrow" for="note">Notiz — was hier agronomisch passiert ist</label>
+            <textarea id="note" placeholder="z. B. zweiter Schnitt um den 12. Juni, Bestand danach wieder aufgewachsen"></textarea>
+          </div>
+          <div class="note-bar">
+            <span class="status" id="save-status">—</span>
+            <button class="ghost" id="export">Urteile als CSV sichern</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Zahlen zu diesem Fenster</h2>
+          <span class="hint">Die Tabelle ist die barrierefreie Zwillingsansicht der Kurven.</span>
+        </div>
+        <div class="card-body chart-wrap">
+          <table id="metrics-table">
+            <thead>
+              <tr><th>Modell</th><th>MAE</th><th>CRPS</th><th>Bias</th><th>MASE</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script id="review-data" type="application/json">__REVIEW_DATA__</script>
+
+<script>
+(function () {
+  "use strict";
+
+  var BUNDLE = JSON.parse(document.getElementById("review-data").textContent);
+  var W = BUNDLE.windows;
+
+  var MODEL_LABEL = {
+    tirex2_finetuned: "TiRex-2 fine-tuned",
+    tirex2: "TiRex-2 zero-shot",
+    last_value: "Persistenz",
+    linear_trend: "Linearer Trend"
+  };
+  /* Fixed assignment, never cycled: slot order is the validated categorical order. */
+  var MODEL_VAR = {
+    tirex2_finetuned: "--s1",
+    tirex2: "--s2",
+    last_value: "--s3",
+    linear_trend: "--s4"
+  };
+  var MODELS = BUNDLE.models.filter(function (m) { return MODEL_VAR[m]; });
+
+  var VERDICTS = [
+    { id: "plausibel",  label: "Plausibel",           key: "1", color: "--good",     hint: "Der Verlauf ist agronomisch sinnvoll." },
+    { id: "management", label: "Managementereignis",  key: "2", color: "--serious",  hint: "Schnitt, Ernte oder Bodenbearbeitung — nicht prognostizierbar." },
+    { id: "modell",     label: "Modellfehler",        key: "3", color: "--critical", hint: "Der Bestand verhielt sich normal, das Modell nicht." },
+    { id: "daten",      label: "Daten schlecht",      key: "4", color: "--warning",  hint: "Zu wenig Beobachtung oder Wolkenartefakte im Kontext." }
+  ];
+  var VERDICT_BY_ID = {};
+  VERDICTS.forEach(function (v) { VERDICT_BY_ID[v.id] = v; });
+
+  var state = {
+    selected: 0,
+    filtered: [],
+    hidden: {},
+    ratings: {},
+    saveTimer: null,
+    db: null
+  };
+  /* Baselines start off: the comparison that matters is fine-tuned against zero-shot. */
+  state.hidden.last_value = true;
+  state.hidden.linear_trend = true;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var svgNS = "http://www.w3.org/2000/svg";
+
+  function el(name, attrs, text) {
+    var node = document.createElementNS(svgNS, name);
+    for (var key in attrs) { if (attrs[key] !== null && attrs[key] !== undefined) node.setAttribute(key, attrs[key]); }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function fmt(value, digits) {
+    if (value === null || value === undefined || !isFinite(value)) return "—";
+    return Number(value).toFixed(digits === undefined ? 2 : digits);
+  }
+
+  function dateAt(win, index) {
+    var base = new Date(win.start + "T00:00:00Z");
+    base.setUTCDate(base.getUTCDate() + index * win.step_days);
+    return base;
+  }
+
+  function dateLabel(date) {
+    return String(date.getUTCDate()).padStart(2, "0") + "." +
+      String(date.getUTCMonth() + 1).padStart(2, "0") + "." + date.getUTCFullYear();
+  }
+
+  /* ---------------- persistence ---------------- */
+
+  var LOCAL_KEY = "frs-pruefstand-ratings-v1";
+
+  function readLocal() {
+    try {
+      var raw = window.localStorage.getItem(LOCAL_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (err) { return {}; }
+  }
+
+  function writeLocal() {
+    try { window.localStorage.setItem(LOCAL_KEY, JSON.stringify(state.ratings)); } catch (err) { /* private mode */ }
+  }
+
+  function setStatus(text) { $("save-status").textContent = text; }
+
+  function persist() {
+    writeLocal();
+    if (state.saveTimer) clearTimeout(state.saveTimer);
+    if (!state.db) { setStatus("lokal in diesem Browser gesichert"); return; }
+    setStatus("sichert …");
+    state.saveTimer = setTimeout(function () {
+      state.db.doc("ratings/all").set({ ratings: state.ratings, updated: new Date().toISOString() })
+        .then(function () { setStatus("gesichert · geräteübergreifend"); })
+        .catch(function () { setStatus("lokal gesichert — Speicher nicht erreichbar"); });
+    }, 600);
+  }
+
+  function bootstrapStorage() {
+    state.ratings = readLocal();
+    if (!window.claude || !window.claude.use) { setStatus("lokal in diesem Browser gesichert"); return; }
+    window.claude.use("db").then(function (db) {
+      if (!db) { setStatus("lokal in diesem Browser gesichert"); return; }
+      state.db = db;
+      return db.doc("ratings/all").get().then(function (doc) {
+        var stored = doc && doc.data && doc.data.ratings;
+        if (stored) {
+          Object.keys(stored).forEach(function (key) {
+            if (!state.ratings[key]) state.ratings[key] = stored[key];
+          });
+          writeLocal();
+        }
+        setStatus("geräteübergreifend gesichert");
+        renderTiles();
+        renderList();
+        renderVerdicts();
+      });
+    }).catch(function () { setStatus("lokal in diesem Browser gesichert"); });
+  }
+
+  /* ---------------- filters ---------------- */
+
+  function unique(key) {
+    var seen = {};
+    W.forEach(function (w) { if (w[key]) seen[w[key]] = true; });
+    return Object.keys(seen).sort();
+  }
+
+  function fillSelect(node, options) {
+    node.innerHTML = "";
+    options.forEach(function (opt) {
+      var o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.label;
+      node.appendChild(o);
+    });
+  }
+
+  var PHASE_LABEL = { green_up: "Auflaufen", stable: "Stabiler Bestand", senescence: "Abreife" };
+
+  function setupFilters() {
+    fillSelect($("f-crop"), [{ value: "", label: "Alle Kulturgruppen" }].concat(
+      unique("crop_group").map(function (v) { return { value: v, label: v }; })));
+    fillSelect($("f-phase"), [{ value: "", label: "Alle Phasen" }].concat(
+      unique("phase").map(function (v) { return { value: v, label: PHASE_LABEL[v] || v }; })));
+    fillSelect($("f-region"), [{ value: "", label: "Ganz Österreich" }].concat(
+      unique("bundesland").map(function (v) { return { value: v, label: v }; })));
+    fillSelect($("f-verdict"), [
+      { value: "", label: "Bewertet und offen" },
+      { value: "open", label: "Nur unbewertete" },
+      { value: "done", label: "Nur bewertete" }
+    ].concat(VERDICTS.map(function (v) { return { value: v.id, label: "Nur: " + v.label }; })));
+    fillSelect($("f-sort"), [
+      { value: "worst_ft", label: "Sortiert: größter Fehler (fine-tuned) zuerst" },
+      { value: "gap", label: "Sortiert: größter Vorsprung fine-tuned vs. zero-shot" },
+      { value: "loss", label: "Sortiert: fine-tuned am deutlichsten schlechter" },
+      { value: "date", label: "Sortiert: nach Datum" }
+    ]);
+    ["f-crop", "f-phase", "f-region", "f-verdict", "f-sort"].forEach(function (id) {
+      $(id).addEventListener("change", function () { applyFilters(true); });
+    });
+  }
+
+  /* Ratings are keyed by the window's stable identity (point + start date), never by
+     its position in the bundle: rebuilding the export with more points or a newer
+     checkpoint renumbers everything, and a judgement must survive that. */
+  function ratingKey(win) { return win.key || (win.lat + "|" + win.lon + "|" + win.start); }
+
+  function ratingOf(win) { return state.ratings[ratingKey(win)]; }
+
+  function metric(win, model, key) {
+    var m = win.metrics && win.metrics[model];
+    return m && m[key] !== null && m[key] !== undefined ? m[key] : NaN;
+  }
+
+  function applyFilters(reset) {
+    var crop = $("f-crop").value, phase = $("f-phase").value;
+    var region = $("f-region").value, verdict = $("f-verdict").value, sort = $("f-sort").value;
+
+    state.filtered = W.filter(function (w) {
+      if (crop && w.crop_group !== crop) return false;
+      if (phase && w.phase !== phase) return false;
+      if (region && w.bundesland !== region) return false;
+      var rated = ratingOf(w);
+      if (verdict === "open" && rated && rated.verdict) return false;
+      if (verdict === "done" && (!rated || !rated.verdict)) return false;
+      if (verdict && verdict !== "open" && verdict !== "done") {
+        if (!rated || rated.verdict !== verdict) return false;
+      }
+      return true;
+    });
+
+    state.filtered.sort(function (a, b) {
+      if (sort === "date") return a.start < b.start ? -1 : a.start > b.start ? 1 : 0;
+      if (sort === "gap") {
+        return (metric(b, "tirex2", "mae") - metric(b, "tirex2_finetuned", "mae")) -
+               (metric(a, "tirex2", "mae") - metric(a, "tirex2_finetuned", "mae"));
+      }
+      if (sort === "loss") {
+        return (metric(a, "tirex2", "mae") - metric(a, "tirex2_finetuned", "mae")) -
+               (metric(b, "tirex2", "mae") - metric(b, "tirex2_finetuned", "mae"));
+      }
+      return metric(b, "tirex2_finetuned", "mae") - metric(a, "tirex2_finetuned", "mae");
+    });
+
+    if (reset || state.filtered.indexOf(currentWindow()) === -1) {
+      state.selected = state.filtered.length ? state.filtered[0].id : null;
+    }
+    renderList();
+    renderDetail();
+    renderTiles();
+  }
+
+  function currentWindow() {
+    for (var i = 0; i < W.length; i++) { if (W[i].id === state.selected) return W[i]; }
+    return null;
+  }
+
+  /* ---------------- header ---------------- */
+
+  function renderTiles() {
+    var rated = 0;
+    W.forEach(function (w) { var r = ratingOf(w); if (r && r.verdict) rated++; });
+
+    var sums = {};
+    MODELS.forEach(function (m) { sums[m] = { total: 0, n: 0 }; });
+    state.filtered.forEach(function (w) {
+      MODELS.forEach(function (m) {
+        var value = metric(w, m, "mae");
+        if (isFinite(value)) { sums[m].total += value; sums[m].n++; }
+      });
+    });
+
+    var tiles = [
+      { label: "Fenster in Auswahl", value: String(state.filtered.length), dim: false },
+      { label: "Bewertet", value: rated + " / " + W.length, dim: true }
+    ];
+    ["tirex2_finetuned", "tirex2"].forEach(function (m) {
+      var s = sums[m];
+      tiles.push({
+        label: "MAE " + MODEL_LABEL[m],
+        value: s && s.n ? fmt(s.total / s.n, 3) : "—",
+        dim: m !== "tirex2_finetuned"
+      });
+    });
+
+    var host = $("tiles");
+    host.innerHTML = "";
+    tiles.forEach(function (t) {
+      var wrap = document.createElement("div");
+      wrap.className = "tile";
+      var label = document.createElement("span");
+      label.className = "eyebrow";
+      label.textContent = t.label;
+      var value = document.createElement("span");
+      value.className = "value" + (t.dim ? " dim" : "");
+      value.textContent = t.value;
+      wrap.appendChild(label);
+      wrap.appendChild(value);
+      host.appendChild(wrap);
+    });
+  }
+
+  /* ---------------- list ---------------- */
+
+  function sparkline(win) {
+    var width = 54, height = 22, pad = 2;
+    var values = win.context.concat(win.truth);
+    var finite = values.filter(function (v) { return v !== null; });
+    if (!finite.length) return el("svg", { width: width, height: height });
+    var min = Math.min.apply(null, finite), max = Math.max.apply(null, finite);
+    var span = (max - min) || 1;
+    var svg = el("svg", { width: width, height: height, "aria-hidden": "true" });
+    var x = function (i) { return pad + (i / (values.length - 1)) * (width - 2 * pad); };
+    var y = function (v) { return height - pad - ((v - min) / span) * (height - 2 * pad); };
+
+    var d = "", pen = false;
+    values.forEach(function (v, i) {
+      if (v === null) { pen = false; return; }
+      d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1) + " ";
+      pen = true;
+    });
+    svg.appendChild(el("path", { d: d, fill: "none", stroke: "currentColor", "stroke-width": 1.25, "stroke-linejoin": "round", opacity: .75 }));
+    svg.appendChild(el("line", {
+      x1: x(win.context.length - 0.5), x2: x(win.context.length - 0.5), y1: 1, y2: height - 1,
+      stroke: "currentColor", "stroke-width": 1, opacity: .3, "stroke-dasharray": "2 2"
+    }));
+    return svg;
+  }
+
+  function renderList() {
+    var host = $("list");
+    host.innerHTML = "";
+    if (!state.filtered.length) {
+      var empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "Kein Fenster passt auf diese Filter.";
+      host.appendChild(empty);
+      return;
+    }
+    state.filtered.forEach(function (win) {
+      var row = document.createElement("button");
+      row.className = "row";
+      row.type = "button";
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-current", win.id === state.selected ? "true" : "false");
+      row.setAttribute("aria-selected", win.id === state.selected ? "true" : "false");
+      row.appendChild(sparkline(win));
+
+      var mid = document.createElement("span");
+      var who = document.createElement("span");
+      who.className = "who";
+      who.textContent = win.crop || win.crop_group || "unbekannte Kultur";
+      var where = document.createElement("span");
+      where.className = "where";
+      var rating = ratingOf(win);
+      where.textContent = (PHASE_LABEL[win.phase] || win.phase) + " · " + win.start.slice(0, 7) +
+        (rating && rating.verdict ? " · " + VERDICT_BY_ID[rating.verdict].label : "");
+      mid.style.display = "grid";
+      mid.style.minWidth = "0";
+      mid.appendChild(who);
+      mid.appendChild(where);
+
+      var right = document.createElement("span");
+      right.style.display = "flex";
+      right.style.alignItems = "center";
+      right.style.gap = "7px";
+      var err = document.createElement("span");
+      err.className = "err";
+      err.textContent = fmt(metric(win, "tirex2_finetuned", "mae"), 2);
+      right.appendChild(err);
+      if (rating && rating.verdict) {
+        var dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = "var(" + VERDICT_BY_ID[rating.verdict].color + ")";
+        right.appendChild(dot);
+      }
+
+      row.appendChild(mid);
+      row.appendChild(right);
+      row.addEventListener("click", function () { select(win.id); });
+      host.appendChild(row);
+    });
+  }
+
+  function select(id) {
+    state.selected = id;
+    renderList();
+    renderDetail();
+    var active = $("list").querySelector('[aria-current="true"]');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
+  }
+
+  function step(delta) {
+    var index = -1;
+    for (var i = 0; i < state.filtered.length; i++) {
+      if (state.filtered[i].id === state.selected) { index = i; break; }
+    }
+    var next = Math.min(state.filtered.length - 1, Math.max(0, index + delta));
+    if (state.filtered[next]) select(state.filtered[next].id);
+  }
+
+  /* ---------------- charts ---------------- */
+
+  var PLOT = { width: 880, left: 46, right: 96, top: 14 };
+
+  function xScale(win, width) {
+    var n = win.context.length + win.truth.length;
+    return function (i) { return PLOT.left + (i / (n - 1)) * (width - PLOT.left - PLOT.right); };
+  }
+
+  function linePath(values, x, y, offset) {
+    var d = "", pen = false;
+    values.forEach(function (v, i) {
+      if (v === null || v === undefined) { pen = false; return; }
+      d += (pen ? "L" : "M") + x(i + offset).toFixed(2) + " " + y(v).toFixed(2) + " ";
+      pen = true;
+    });
+    return d;
+  }
+
+  function niceTicks(min, max, count) {
+    var span = (max - min) || 1;
+    var raw = span / count;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var step = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; })
+      .filter(function (s) { return s >= raw; })[0] || 10 * mag;
+    var ticks = [];
+    for (var v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) ticks.push(v);
+    return ticks;
+  }
+
+  /* Labels at the line ends collide when two models finish close together; push them
+     apart vertically rather than dropping any, since the direct label is what keeps
+     identity off colour alone. */
+  function placeLabels(entries, top, bottom) {
+    entries.sort(function (a, b) { return a.y - b.y; });
+    var minGap = 14;
+    for (var i = 1; i < entries.length; i++) {
+      if (entries[i].y - entries[i - 1].y < minGap) entries[i].y = entries[i - 1].y + minGap;
+    }
+    var overflow = entries.length ? entries[entries.length - 1].y - bottom : 0;
+    if (overflow > 0) {
+      for (var j = entries.length - 1; j >= 0; j--) {
+        entries[j].y -= overflow;
+        if (j > 0 && entries[j].y - entries[j - 1].y >= minGap) break;
+      }
+    }
+    entries.forEach(function (entry) { entry.y = Math.max(top, entry.y); });
+    return entries;
+  }
+
+  function valueExtent(win, indices, includeModels) {
+    var values = [];
+    indices.forEach(function (i) {
+      var v = i < win.context.length ? win.context[i] : win.truth[i - win.context.length];
+      if (v !== null && v !== undefined) values.push(v);
+    });
+    if (includeModels) {
+      MODELS.forEach(function (m) {
+        if (state.hidden[m] || !win.forecasts[m]) return;
+        win.forecasts[m].forEach(function (band) {
+          band.forEach(function (v) { if (v !== null) values.push(v); });
+        });
+      });
+    }
+    if (!values.length) return [0, 1];
+    var min = Math.min.apply(null, values), max = Math.max.apply(null, values);
+    var pad = (max - min) * 0.14 || 0.2;
+    return [Math.max(0, min - pad), max + pad];
+  }
+
+  function primaryModel(win) {
+    return MODELS.filter(function (m) { return !state.hidden[m] && win.forecasts[m]; })[0];
+  }
+
+  function drawBand(svg, win, model, x, y, offset) {
+    var fan = win.forecasts[model];
+    if (!fan) return;
+    var lower = fan[0], upper = fan[fan.length - 1];
+    var area = "";
+    for (var k = 0; k < upper.length; k++) {
+      if (upper[k] === null) continue;
+      area += (area ? "L" : "M") + x(offset + k).toFixed(2) + " " + y(upper[k]).toFixed(2) + " ";
+    }
+    for (var j = lower.length - 1; j >= 0; j--) {
+      if (lower[j] === null) continue;
+      area += "L" + x(offset + j).toFixed(2) + " " + y(lower[j]).toFixed(2) + " ";
+    }
+    if (area) svg.appendChild(el("path", { d: area + "Z", fill: "var(--band)", stroke: "none" }));
+  }
+
+  function mainChart(win, width) {
+    var height = 268;
+    var bottom = 26;
+    var ctxLen = win.context.length;
+    var x = xScale(win, width);
+    var n = ctxLen + win.truth.length;
+
+    var all = [];
+    for (var i = 0; i < n; i++) all.push(i);
+    var extent = valueExtent(win, all, true);
+    var min = extent[0], max = extent[1];
+    var y = function (v) { return PLOT.top + (1 - (v - min) / (max - min)) * (height - PLOT.top - bottom); };
+
+    var svg = el("svg", {
+      width: width, height: height, viewBox: "0 0 " + width + " " + height,
+      role: "img", "aria-label": "Ganzes Fenster: Kontext, Prognose und gemessener Verlauf"
+    });
+
+    niceTicks(min, max, 4).forEach(function (v) {
+      svg.appendChild(el("line", { x1: PLOT.left, x2: width - PLOT.right, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: PLOT.left - 8, y: y(v) + 3.5, "text-anchor": "end", fill: "var(--ink-3)", "font-size": 10, "font-family": "IBM Plex Mono, monospace" }, fmt(v, 1)));
+    });
+
+    for (var t = 0; t < n; t += 6) {
+      svg.appendChild(el("text", {
+        x: x(t), y: height - 8, "text-anchor": "middle", fill: "var(--ink-3)",
+        "font-size": 10, "font-family": "IBM Plex Mono, monospace"
+      }, dateLabel(dateAt(win, t)).slice(0, 6)));
+    }
+
+    var divider = x(ctxLen - 0.5);
+    svg.appendChild(el("rect", {
+      x: divider, y: PLOT.top, width: (width - PLOT.right) - divider, height: height - bottom - PLOT.top,
+      fill: "var(--ink-3)", opacity: .05
+    }));
+    svg.appendChild(el("line", { x1: divider, x2: divider, y1: PLOT.top, y2: height - bottom, stroke: "var(--line-strong)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+    svg.appendChild(el("text", { x: divider + 5, y: PLOT.top + 10, fill: "var(--ink-3)", "font-size": 10, "font-family": "IBM Plex Mono, monospace" }, "Prognose"));
+
+    var primary = primaryModel(win);
+    if (primary) drawBand(svg, win, primary, x, y, ctxLen);
+
+    svg.appendChild(el("path", {
+      d: linePath(win.context, x, y, 0), fill: "none", stroke: "var(--ink-2)",
+      "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"
+    }));
+    win.context.forEach(function (v, i) {
+      if (v === null) return;
+      if (win.series.observed && win.series.observed[i]) {
+        svg.appendChild(el("circle", { cx: x(i), cy: y(v), r: 2.4, fill: "var(--ink-2)" }));
+      }
+    });
+
+    var bridged = [win.context[ctxLen - 1]].concat(win.truth);
+    svg.appendChild(el("path", {
+      d: linePath(bridged, x, y, ctxLen - 1), fill: "none", stroke: "var(--ink)",
+      "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round"
+    }));
+    win.truth.forEach(function (v, i) {
+      if (v === null) return;
+      svg.appendChild(el("circle", { cx: x(ctxLen + i), cy: y(v), r: 3.6, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }));
+    });
+
+    var labels = [];
+    var lastTruth = -1;
+    win.truth.forEach(function (v, i) { if (v !== null) lastTruth = i; });
+    if (lastTruth >= 0) labels.push({ y: y(win.truth[lastTruth]), x: x(ctxLen + lastTruth) + 9, text: "gemessen", colour: "var(--ink)" });
+
+    MODELS.forEach(function (model) {
+      if (state.hidden[model] || !win.forecasts[model]) return;
+      var median = win.forecasts[model][BUNDLE.median_index];
+      var colour = "var(" + MODEL_VAR[model] + ")";
+      svg.appendChild(el("path", {
+        d: linePath([win.context[ctxLen - 1]].concat(median), x, y, ctxLen - 1), fill: "none",
+        stroke: colour, "stroke-width": 2, "stroke-dasharray": "5 3",
+        "stroke-linejoin": "round", "stroke-linecap": "round"
+      }));
+      var last = median.length - 1;
+      if (median[last] !== null) {
+        svg.appendChild(el("circle", { cx: x(ctxLen + last), cy: y(median[last]), r: 3.2, fill: colour, stroke: "var(--surface)", "stroke-width": 2 }));
+        labels.push({ y: y(median[last]), x: x(ctxLen + last) + 9, text: MODEL_LABEL[model].replace("TiRex-2 ", ""), colour: colour });
+      }
+    });
+
+    placeLabels(labels, PLOT.top + 6, height - bottom).forEach(function (label) {
+      svg.appendChild(el("text", {
+        x: Math.min(label.x, width - PLOT.right + 9), y: label.y + 3.5, fill: label.colour,
+        "font-size": 11, "font-weight": 600, "font-family": "Archivo, sans-serif"
+      }, label.text));
+    });
+
+    svg.appendChild(el("text", {
+      x: PLOT.left - 8, y: PLOT.top - 2, "text-anchor": "end", fill: "var(--ink-3)",
+      "font-size": 10, "font-family": "IBM Plex Mono, monospace"
+    }, win.target.toUpperCase()));
+
+    return { svg: svg, x: x, y: y, height: height, bottom: bottom, count: n };
+  }
+
+  /* The horizon is six steps against twenty-four of context, so on a linear axis the
+     part being judged occupies a fifth of the width. Rather than distort the time
+     axis, the horizon gets its own panel at its own scale — overview and detail. */
+  function horizonChart(win, width) {
+    var height = 232;
+    var bottom = 26;
+    var ctxLen = win.context.length;
+    var first = ctxLen - 2;
+    var count = win.truth.length + 2;
+    var x = function (i) { return PLOT.left + ((i - first) / (count - 1)) * (width - PLOT.left - PLOT.right); };
+
+    var indices = [];
+    for (var i = first; i < ctxLen + win.truth.length; i++) indices.push(i);
+    var extent = valueExtent(win, indices, true);
+    var min = extent[0], max = extent[1];
+    var y = function (v) { return PLOT.top + (1 - (v - min) / (max - min)) * (height - PLOT.top - bottom); };
+
+    var svg = el("svg", {
+      width: width, height: height, viewBox: "0 0 " + width + " " + height,
+      role: "img", "aria-label": "Horizont im Detail: jede Prognose gegen den gemessenen Verlauf"
+    });
+
+    niceTicks(min, max, 4).forEach(function (v) {
+      svg.appendChild(el("line", { x1: PLOT.left, x2: width - PLOT.right, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: PLOT.left - 8, y: y(v) + 3.5, "text-anchor": "end", fill: "var(--ink-3)", "font-size": 10, "font-family": "IBM Plex Mono, monospace" }, fmt(v, 2)));
+    });
+
+    indices.forEach(function (i) {
+      svg.appendChild(el("text", {
+        x: x(i), y: height - 8, "text-anchor": "middle", fill: "var(--ink-3)",
+        "font-size": 10, "font-family": "IBM Plex Mono, monospace"
+      }, dateLabel(dateAt(win, i)).slice(0, 6)));
+    });
+
+    var divider = x(ctxLen - 0.5);
+    svg.appendChild(el("line", { x1: divider, x2: divider, y1: PLOT.top, y2: height - bottom, stroke: "var(--line-strong)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+
+    var primary = primaryModel(win);
+    if (primary) drawBand(svg, win, primary, x, y, ctxLen);
+
+    var tail = win.context.slice(first);
+    svg.appendChild(el("path", {
+      d: linePath(tail, x, y, first), fill: "none", stroke: "var(--ink-2)",
+      "stroke-width": 2, "stroke-linecap": "round"
+    }));
+
+    var bridged = [win.context[ctxLen - 1]].concat(win.truth);
+    svg.appendChild(el("path", {
+      d: linePath(bridged, x, y, ctxLen - 1), fill: "none", stroke: "var(--ink)",
+      "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round"
+    }));
+
+    var labels = [];
+    win.truth.forEach(function (v, i) {
+      if (v === null) return;
+      svg.appendChild(el("circle", { cx: x(ctxLen + i), cy: y(v), r: 4.5, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 }));
+    });
+    var lastTruth = -1;
+    win.truth.forEach(function (v, i) { if (v !== null) lastTruth = i; });
+    if (lastTruth >= 0) labels.push({ y: y(win.truth[lastTruth]), x: x(ctxLen + lastTruth) + 10, text: "gemessen", colour: "var(--ink)" });
+
+    MODELS.forEach(function (model) {
+      if (state.hidden[model] || !win.forecasts[model]) return;
+      var median = win.forecasts[model][BUNDLE.median_index];
+      var colour = "var(" + MODEL_VAR[model] + ")";
+      svg.appendChild(el("path", {
+        d: linePath([win.context[ctxLen - 1]].concat(median), x, y, ctxLen - 1), fill: "none",
+        stroke: colour, "stroke-width": 2, "stroke-dasharray": "5 3", "stroke-linecap": "round"
+      }));
+      median.forEach(function (v, i) {
+        if (v === null) return;
+        svg.appendChild(el("circle", { cx: x(ctxLen + i), cy: y(v), r: 3, fill: colour, stroke: "var(--surface)", "stroke-width": 1.5 }));
+      });
+      var last = median.length - 1;
+      if (median[last] !== null) labels.push({ y: y(median[last]), x: x(ctxLen + last) + 10, text: MODEL_LABEL[model].replace("TiRex-2 ", ""), colour: colour });
+    });
+
+    placeLabels(labels, PLOT.top + 6, height - bottom).forEach(function (label) {
+      svg.appendChild(el("text", {
+        x: Math.min(label.x, width - PLOT.right + 10), y: label.y + 3.5, fill: label.colour,
+        "font-size": 11, "font-weight": 600, "font-family": "Archivo, sans-serif"
+      }, label.text));
+    });
+
+    return { svg: svg, x: x, y: y, height: height, bottom: bottom, first: first, count: count };
+  }
+
+  function stripChart(win, width, options) {
+    var height = options.height;
+    var bottom = 16;
+    var x = xScale(win, width);
+    var svg = el("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height, role: "img", "aria-label": options.label });
+    var ctxLen = win.context.length;
+
+    var values = [];
+    options.series.forEach(function (name) {
+      (win.series[name] || []).forEach(function (v) { if (v !== null) values.push(v); });
+    });
+    if (!values.length) return null;
+    var min = options.baseZero ? 0 : Math.min.apply(null, values);
+    var max = Math.max.apply(null, values);
+    if (max === min) max = min + 1;
+    var y = function (v) { return 12 + (1 - (v - min) / (max - min)) * (height - 12 - bottom); };
+
+    svg.appendChild(el("text", { x: PLOT.left - 8, y: 15, "text-anchor": "end", fill: "var(--ink-3)", "font-size": 10, "font-family": "IBM Plex Mono, monospace" }, fmt(max, 0)));
+    svg.appendChild(el("text", { x: PLOT.left - 8, y: height - bottom, "text-anchor": "end", fill: "var(--ink-3)", "font-size": 10, "font-family": "IBM Plex Mono, monospace" }, fmt(min, 0)));
+    svg.appendChild(el("line", { x1: PLOT.left, x2: width - PLOT.right, y1: height - bottom, y2: height - bottom, stroke: "var(--line)", "stroke-width": 1 }));
+
+    var divider = x(ctxLen - 0.5);
+    svg.appendChild(el("rect", {
+      x: divider, y: 8, width: (width - PLOT.right) - divider, height: height - bottom - 8,
+      fill: "var(--ink-3)", opacity: .05
+    }));
+    svg.appendChild(el("line", { x1: divider, x2: divider, y1: 8, y2: height - bottom, stroke: "var(--line-strong)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+
+    if (options.kind === "bars") {
+      var series = win.series[options.series[0]] || [];
+      var slot = (width - PLOT.left - PLOT.right) / (series.length - 1);
+      series.forEach(function (v, i) {
+        if (v === null || v <= 0) return;
+        svg.appendChild(el("rect", {
+          x: x(i) - slot * 0.28, y: y(v), width: Math.max(2, slot * 0.56),
+          height: Math.max(1, (height - bottom) - y(v)), fill: "var(--ink-3)", rx: 1
+        }));
+      });
+    } else {
+      var lower = win.series[options.series[0]] || [];
+      var upper = win.series[options.series[1]] || [];
+      var area = "";
+      upper.forEach(function (v, i) {
+        if (v === null) return;
+        area += (area ? "L" : "M") + x(i).toFixed(2) + " " + y(v).toFixed(2) + " ";
+      });
+      for (var k = lower.length - 1; k >= 0; k--) {
+        if (lower[k] === null) continue;
+        area += "L" + x(k).toFixed(2) + " " + y(lower[k]).toFixed(2) + " ";
+      }
+      if (area) svg.appendChild(el("path", { d: area + "Z", fill: "var(--ink-3)", opacity: .22 }));
+      svg.appendChild(el("path", { d: linePath(upper, x, y, 0), fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5 }));
+    }
+
+    svg.appendChild(el("text", {
+      x: width - 6, y: 16, "text-anchor": "end", fill: "var(--ink-3)",
+      "font-size": 10.5, "font-family": "IBM Plex Mono, monospace"
+    }, options.label));
+
+    return svg;
+  }
+
+  /* Crosshair and tooltip: a chart drawn in the browser should answer "what is the
+     value here" without the reader estimating it off the axis. */
+  function attachCrosshair(container, chart, win, indexRange) {
+    var svg = chart.svg;
+    var crosshair = el("line", {
+      y1: PLOT.top, y2: chart.height - chart.bottom, stroke: "var(--ink)",
+      "stroke-width": 1, opacity: 0, "pointer-events": "none"
+    });
+    svg.appendChild(crosshair);
+
+    var tip = document.createElement("div");
+    tip.className = "tooltip";
+    tip.setAttribute("role", "status");
+    tip.hidden = true;
+    container.appendChild(tip);
+
+    function valueAt(i) {
+      return i < win.context.length ? win.context[i] : win.truth[i - win.context.length];
+    }
+
+    function move(event) {
+      var box = svg.getBoundingClientRect();
+      var scale = box.width / svg.viewBox.baseVal.width;
+      var localX = (event.clientX - box.left) / scale;
+      var best = null, bestDistance = Infinity;
+      indexRange.forEach(function (i) {
+        var distance = Math.abs(chart.x(i) - localX);
+        if (distance < bestDistance) { bestDistance = distance; best = i; }
+      });
+      if (best === null) return;
+
+      crosshair.setAttribute("x1", chart.x(best));
+      crosshair.setAttribute("x2", chart.x(best));
+      crosshair.setAttribute("opacity", .28);
+
+      var ctxLen = win.context.length;
+      var rows = [
+        '<div class="tip-date">' + dateLabel(dateAt(win, best)) + "</div>"
+      ];
+      var actual = valueAt(best);
+      if (actual !== null && actual !== undefined) {
+        rows.push('<div class="tip-row"><span class="tip-swatch" style="background:var(--ink)"></span>' +
+          "<span>gemessen</span><b>" + fmt(actual, 2) + "</b></div>");
+      } else {
+        rows.push('<div class="tip-row tip-muted"><span></span><span>keine Beobachtung</span><b>—</b></div>');
+      }
+      if (best >= ctxLen) {
+        MODELS.forEach(function (model) {
+          if (state.hidden[model] || !win.forecasts[model]) return;
+          var value = win.forecasts[model][BUNDLE.median_index][best - ctxLen];
+          if (value === null) return;
+          rows.push('<div class="tip-row"><span class="tip-swatch" style="background:var(' + MODEL_VAR[model] + ')"></span>' +
+            "<span>" + MODEL_LABEL[model] + "</span><b>" + fmt(value, 2) + "</b></div>");
+        });
+      }
+      var rain = win.series.rain ? win.series.rain[best] : null;
+      if (rain !== null && rain !== undefined) {
+        rows.push('<div class="tip-row tip-muted"><span></span><span>Niederschlag</span><b>' + fmt(rain, 1) + " mm</b></div>");
+      }
+
+      tip.innerHTML = rows.join("");
+      tip.hidden = false;
+      var left = chart.x(best) * scale;
+      tip.style.left = Math.min(box.width - 190, Math.max(0, left + 12)) + "px";
+      tip.style.top = "8px";
+    }
+
+    function leave() {
+      crosshair.setAttribute("opacity", 0);
+      tip.hidden = true;
+    }
+
+    svg.addEventListener("mousemove", move);
+    svg.addEventListener("mouseleave", leave);
+    svg.addEventListener("touchstart", function (event) {
+      if (event.touches.length) move(event.touches[0]);
+    }, { passive: true });
+  }
+
+  function renderCharts(win) {
+    var host = $("charts");
+    host.innerHTML = "";
+    var width = Math.max(700, Math.min(PLOT.width, host.clientWidth || PLOT.width));
+
+    var overview = document.createElement("div");
+    overview.className = "plot";
+    var main = mainChart(win, width);
+    overview.appendChild(main.svg);
+    host.appendChild(overview);
+    var allIndices = [];
+    for (var i = 0; i < main.count; i++) allIndices.push(i);
+    attachCrosshair(overview, main, win, allIndices);
+
+    [
+      { series: ["rain"], kind: "bars", label: "Niederschlag mm", height: 62, baseZero: true },
+      { series: ["tmin", "tmax"], kind: "band", label: "Temperatur °C", height: 68, baseZero: false }
+    ].forEach(function (options) {
+      var chart = stripChart(win, width, options);
+      if (chart) host.appendChild(chart);
+    });
+
+    var heading = document.createElement("p");
+    heading.className = "eyebrow plot-heading";
+    heading.textContent = "Horizont im Detail — dieselben 30 Tage, eigener Maßstab";
+    host.appendChild(heading);
+
+    var detail = document.createElement("div");
+    detail.className = "plot";
+    var zoom = horizonChart(win, width);
+    detail.appendChild(zoom.svg);
+    host.appendChild(detail);
+    var zoomIndices = [];
+    for (var k = zoom.first; k < win.context.length + win.truth.length; k++) zoomIndices.push(k);
+    attachCrosshair(detail, zoom, win, zoomIndices);
+  }
+
+  /* ---------------- detail ---------------- */
+
+  function renderLegend() {
+    var host = $("legend");
+    host.innerHTML = "";
+    MODELS.forEach(function (model) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", state.hidden[model] ? "false" : "true");
+      var swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = "var(" + MODEL_VAR[model] + ")";
+      button.appendChild(swatch);
+      button.appendChild(document.createTextNode(MODEL_LABEL[model]));
+      button.addEventListener("click", function () {
+        state.hidden[model] = !state.hidden[model];
+        renderLegend();
+        var win = currentWindow();
+        if (win) renderCharts(win);
+      });
+      host.appendChild(button);
+    });
+  }
+
+  function renderMeta(win) {
+    var host = $("meta");
+    host.innerHTML = "";
+    var entries = [
+      ["Kultur", win.crop || "—"],
+      ["Gruppe", win.crop_group || "—"],
+      ["Region", (win.region || "—") + (win.bundesland ? ", " + win.bundesland : "")],
+      ["Phase", PHASE_LABEL[win.phase] || win.phase],
+      ["Kontext beobachtet", Math.round(win.observed_fraction * 100) + " %"],
+      ["Koordinate", fmt(win.lat, 4) + ", " + fmt(win.lon, 4)]
+    ];
+    entries.forEach(function (entry) {
+      var wrap = document.createElement("div");
+      var label = document.createElement("span");
+      label.className = "eyebrow";
+      label.textContent = entry[0];
+      var value = document.createElement("span");
+      value.className = "v";
+      value.textContent = entry[1];
+      wrap.appendChild(label);
+      wrap.appendChild(value);
+      host.appendChild(wrap);
+    });
+  }
+
+  function renderTable(win) {
+    var body = $("metrics-table").querySelector("tbody");
+    body.innerHTML = "";
+    var best = Infinity;
+    MODELS.forEach(function (m) {
+      var value = metric(win, m, "mae");
+      if (isFinite(value) && value < best) best = value;
+    });
+    MODELS.forEach(function (model) {
+      var row = document.createElement("tr");
+      if (metric(win, model, "mae") === best) row.className = "best";
+      var name = document.createElement("td");
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = "var(" + MODEL_VAR[model] + ")";
+      dot.style.marginRight = "7px";
+      name.appendChild(dot);
+      name.appendChild(document.createTextNode(MODEL_LABEL[model]));
+      row.appendChild(name);
+      ["mae", "crps", "bias", "mase"].forEach(function (key) {
+        var cell = document.createElement("td");
+        cell.className = "num";
+        cell.textContent = fmt(metric(win, model, key), key === "bias" ? 3 : 3);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+  }
+
+  function renderVerdicts() {
+    var win = currentWindow();
+    var host = $("verdicts");
+    host.innerHTML = "";
+    var current = win && ratingOf(win) ? ratingOf(win).verdict : null;
+    VERDICTS.forEach(function (verdict) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "verdict";
+      button.title = verdict.hint;
+      button.setAttribute("aria-pressed", current === verdict.id ? "true" : "false");
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = "var(" + verdict.color + ")";
+      button.appendChild(dot);
+      button.appendChild(document.createTextNode(verdict.label));
+      var key = document.createElement("kbd");
+      key.textContent = verdict.key;
+      button.appendChild(key);
+      button.addEventListener("click", function () { rate(verdict.id); });
+      host.appendChild(button);
+    });
+    $("note").value = win && ratingOf(win) ? (ratingOf(win).note || "") : "";
+  }
+
+  function rate(verdictId) {
+    var win = currentWindow();
+    if (!win) return;
+    var existing = ratingOf(win) || {};
+    if (verdictId === null || existing.verdict === verdictId) {
+      existing.verdict = null;
+    } else {
+      existing.verdict = verdictId;
+    }
+    state.ratings[ratingKey(win)] = existing;
+    persist();
+    renderVerdicts();
+    renderList();
+    renderTiles();
+  }
+
+  function renderDetail() {
+    var win = currentWindow();
+    if (!win) {
+      $("d-title").textContent = "Kein Fenster ausgewählt";
+      $("d-eyebrow").textContent = "—";
+      $("charts").innerHTML = "";
+      $("meta").innerHTML = "";
+      return;
+    }
+    $("d-eyebrow").textContent = "Fenster " + win.id + " · Horizont ab " + dateLabel(dateAt(win, win.context.length));
+    $("d-title").textContent = (win.crop || win.crop_group || "Fenster") + " — " + (win.region || win.bundesland || "");
+    renderMeta(win);
+    renderLegend();
+    renderCharts(win);
+    renderTable(win);
+    renderVerdicts();
+  }
+
+  /* ---------------- export ---------------- */
+
+  function ratingsCsv() {
+    var lines = ["window_key,lat,lon,start,crop,crop_group,bundesland,phase,mae_finetuned,mae_zeroshot,verdict,note"];
+    W.forEach(function (win) {
+      var rating = ratingOf(win);
+      if (!rating || (!rating.verdict && !rating.note)) return;
+      var note = (rating.note || "").replace(/"/g, '""');
+      lines.push([
+        ratingKey(win), win.lat, win.lon, win.start,
+        '"' + (win.crop || "") + '"', win.crop_group || "", win.bundesland || "", win.phase,
+        fmt(metric(win, "tirex2_finetuned", "mae"), 4), fmt(metric(win, "tirex2", "mae"), 4),
+        rating.verdict || "", '"' + note + '"'
+      ].join(","));
+    });
+    return lines.join("\n");
+  }
+
+  function setupExport() {
+    $("export").addEventListener("click", function () {
+      var csv = ratingsCsv();
+      if (csv.indexOf("\n") === -1) { setStatus("noch nichts bewertet"); return; }
+      if (!window.claude || !window.claude.use) { setStatus("Sichern hier nicht verfügbar"); return; }
+      window.claude.use("downloads").then(function (downloads) {
+        if (!downloads) { setStatus("Sichern hier nicht verfügbar"); return; }
+        return downloads.save({ filename: "pruefstand-urteile.csv", data: csv })
+          .then(function () { setStatus("CSV gesichert"); })
+          .catch(function () { setStatus("Sichern abgebrochen"); });
+      }).catch(function () { setStatus("Sichern hier nicht verfügbar"); });
+    });
+  }
+
+  /* ---------------- wiring ---------------- */
+
+  function setupKeys() {
+    document.addEventListener("keydown", function (event) {
+      var tag = event.target && event.target.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+      if (event.key === "ArrowDown" || event.key === "j") { event.preventDefault(); step(1); }
+      else if (event.key === "ArrowUp" || event.key === "k") { event.preventDefault(); step(-1); }
+      else if (event.key === "0") { rate(null); }
+      else {
+        VERDICTS.forEach(function (verdict) { if (event.key === verdict.key) rate(verdict.id); });
+      }
+    });
+
+    var noteTimer = null;
+    $("note").addEventListener("input", function () {
+      var win = currentWindow();
+      if (!win) return;
+      var existing = ratingOf(win) || {};
+      existing.note = $("note").value;
+      state.ratings[ratingKey(win)] = existing;
+      if (noteTimer) clearTimeout(noteTimer);
+      noteTimer = setTimeout(persist, 400);
+    });
+
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        var win = currentWindow();
+        if (win) renderCharts(win);
+      }, 150);
+    });
+  }
+
+  function boot() {
+    $("provenance").textContent =
+      "Alle " + BUNDLE.split.test + " Fenster, deren Punkte im Training nie vorkamen — punkt-disjunkt aus " +
+      (BUNDLE.split.train + BUNDLE.split.val + BUNDLE.split.test) + " Fenstern geteilt. " +
+      BUNDLE.spec + ". Checkpoint " + BUNDLE.checkpoint + ", exportiert " + BUNDLE.generated + ".";
+    if (BUNDLE.preview) {
+      var note = $("preview-note");
+      note.hidden = false;
+      note.textContent = "Vorschau: diese Fenster stammen aus einem kleinen Punktsatz, " +
+        "nicht aus dem echten Test-Split — einige davon hat der Checkpoint im Training gesehen. " +
+        "Zum Ausprobieren des Werkzeugs gedacht, nicht zum Beurteilen des Modells. " +
+        "Urteile bleiben erhalten: sie hängen am Punkt und Startdatum, nicht an der Position.";
+    }
+    bootstrapStorage();
+    setupFilters();
+    setupExport();
+    setupKeys();
+    applyFilters(true);
+  }
+
+  boot();
+})();
+</script>

@@ -1,0 +1,577 @@
+"""Backtest harness: how well can we predict a growth curve we already know?
+
+Scores every forecaster on the same windows so the comparison is like-for-like, and
+always includes the baselines. A foundation model that cannot beat persistence on
+this data is not earning its inference cost, and only running both reveals that.
+
+Results are reported per target, because a single averaged number across LAI and
+NDVI would be meaningless — they live on different scales.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import numpy as np
+import pandas as pd
+
+from remote_sensing_crop_forecast.collect import PointCollector
+from remote_sensing_crop_forecast.forecast.baselines import DEFAULT_BASELINES, Baseline
+from remote_sensing_crop_forecast.forecast.crop_cycle import cycle_bounds, season_bounds
+from remote_sensing_crop_forecast.forecast.dataset import (
+    ForecastWindow,
+    build_windows,
+    windows_at_origins,
+    windows_from_frame,
+    windows_over_history,
+)
+from remote_sensing_crop_forecast.forecast.features import FeatureSpec
+from remote_sensing_crop_forecast.forecast.metrics import evaluate_forecast
+from remote_sensing_crop_forecast.models import PointQuery
+
+if TYPE_CHECKING:
+    from remote_sensing_crop_forecast.sampling import SampleSite
+
+logger = logging.getLogger(__name__)
+
+
+def collect_point_year_windows(
+    point_years: Sequence[tuple[float, float, int]],
+    spec: FeatureSpec,
+    stride: int = 1,
+    green_up_focus_days: int | None = None,
+    progress_every: int | None = None,
+    restrict_to_cycle: bool = False,
+    include_radar: bool = False,
+    crop_by_point_year: Mapping[tuple[float, float, int], tuple[str | None, str | None]]
+    | None = None,
+) -> list[ForecastWindow]:
+    """Fetch each (lat, lon, year) exactly as given and slice it into windows.
+
+    Takes explicit point-years rather than a point list crossed with a year list,
+    because a stratified sample assigns each point its own year: crossing 473 sampled
+    points against eight years would request 3784 point-seasons of which 480 were
+    ever collected, and every one of the rest is an uncached live fetch. Everything
+    that *was* collected is cached, so re-running a sweep with a different
+    `FeatureSpec` costs no network at all.
+
+    `crop_by_point_year` maps `(lat, lon, year)` to `(crop_group, snar_code)` and
+    switches the fetch from the fixed calendar season to `cycle_bounds` — the range
+    `scripts/build_dataset.py collect --cycle` actually collected. It matters twice,
+    and both times only for autumn-sown crops (24 % of the nationwide sample):
+
+    * **Cache.** The requested dates are part of the cache key. A winter cereal
+      collected as 1 Aug 2023 - 31 Oct 2024 and then asked for as 1 Mar - 31 Oct 2024
+      is a guaranteed miss on every such point, which is the trap
+      `season_bounds`' own docstring describes. Spring crops are unaffected: their
+      cycle bounds are byte-identical to their season bounds.
+    * **Content.** A winter cereal is sown the previous September. Windowing from
+      1 March throws that establishment away — the half of the stand's history
+      docs/research/forecasting.md ("Die Saison ist nicht der Kulturzyklus") measured
+      as missing from every evaluation window.
+
+    Left off by default so an existing sweep keeps asking for exactly what it asked
+    for before; passing it is what makes a `--cycle` collection usable as it was
+    collected.
+    """
+    windows: list[ForecastWindow] = []
+
+    with PointCollector() as collector:
+        for i, (lat, lon, year) in enumerate(point_years):
+            if crop_by_point_year is not None and (lat, lon, year) in crop_by_point_year:
+                group, snar_code = crop_by_point_year[(lat, lon, year)]
+                start, end = cycle_bounds(year, group, snar_code)
+            else:
+                start, end = season_bounds(year, spec.season)
+            query = PointQuery(lat=lat, lon=lon, start=start, end=end)
+            bundle = collector.collect(query, include_soil=False, include_radar=include_radar)
+            if bundle.errors:
+                logger.warning("(%s, %s) %s: %s", lat, lon, year, bundle.errors)
+            found = build_windows(
+                bundle,
+                spec,
+                stride=stride,
+                green_up_focus_days=green_up_focus_days,
+                restrict_to_cycle=restrict_to_cycle,
+            )
+            logger.info("(%s, %s) %s -> %d windows", lat, lon, year, len(found))
+            windows.extend(found)
+            if progress_every and (i + 1) % progress_every == 0:
+                print(
+                    f"  collected {i + 1}/{len(point_years)} point-years, "
+                    f"{len(windows)} windows so far",
+                    flush=True,
+                )
+
+    return windows
+
+
+def collect_windows(
+    points: Sequence[tuple[float, float]],
+    years: Sequence[int],
+    spec: FeatureSpec,
+    stride: int = 1,
+    green_up_focus_days: int | None = None,
+    restrict_to_cycle: bool = False,
+) -> list[ForecastWindow]:
+    """Fetch every given point in every given season and slice them into windows."""
+    return collect_point_year_windows(
+        [(lat, lon, year) for lat, lon in points for year in years],
+        spec,
+        stride=stride,
+        green_up_focus_days=green_up_focus_days,
+        restrict_to_cycle=restrict_to_cycle,
+    )
+
+
+def load_site_windows(
+    series_dir: Path | str,
+    sites: Sequence[SampleSite],
+    spec: FeatureSpec,
+    *,
+    years: Sequence[int] | None = None,
+    stride: int = 1,
+    green_up_focus_days: int | None = None,
+    restrict_to_cycle: bool = False,
+    require_vegetation_horizon: bool = False,
+    history_context: bool = False,
+    progress_every: int | None = None,
+) -> list[ForecastWindow]:
+    """Windows from the v3 site series on disk — no fetching, no cache reads.
+
+    One site is one continuous multi-year frame carrying a crop *rotation*, but
+    `windows_from_frame` scores against a single declared crop: it measures that
+    crop's canopy collapse and emergence to decide which windows are defensible. So
+    the frame is cut per year before it is sliced, and each cut is handed its own
+    year's SNAR code. Cutting is what makes the rotation usable rather than a
+    contradiction.
+
+    Each year's cut opens on **1 August of the previous year**, the same bound
+    `build_sites._collect_site` fetches on. A winter cereal's establishment happens
+    in the autumn before the harvest year, and a context that starts in January
+    would begin mid-stand — which is exactly the truncation the v3 layout exists to
+    remove. Spring crops simply carry a longer run of bare-soil context, and that is
+    site memory, not contamination.
+
+    `history_context` decides how far back the context may reach. Off, the cut bounds
+    both ends, so the context cannot exceed the season and tops out around 15 months.
+    On, the horizon stays inside the cut but the context is drawn from the site's
+    whole series, so `spec.context_length` can ask for years of previous cycles —
+    which is the point of collecting sites continuously in the first place. See
+    `windows_over_history`, including its note on `min_observed_fraction`.
+    """
+    series_dir = Path(series_dir)
+    wanted = set(years) if years is not None else None
+    windows: list[ForecastWindow] = []
+    skipped_missing = 0
+
+    for index, site in enumerate(sites, start=1):
+        path = series_dir / f"{site.site_id}.csv.gz"
+        if not path.exists():
+            skipped_missing += 1
+            continue
+
+        frame = pd.read_csv(path, index_col="date", parse_dates=True)
+        frame = frame.drop(columns=["site_id"], errors="ignore")
+        per_site: list[ForecastWindow] = []
+
+        for year, snar in sorted(site.crop_by_year.items()):
+            if wanted is not None and year not in wanted:
+                continue
+            cut = frame.loc[f"{year - 1}-08-01" : f"{year}-12-31"]
+            if cut.empty:
+                continue
+            if history_context:
+                per_site.extend(
+                    windows_over_history(
+                        frame,
+                        spec,
+                        latitude=site.lat,
+                        longitude=site.lon,
+                        cycle_frame=cut,
+                        crop_name=site.crop_names.get(year),
+                        snar_code=snar,
+                        stride=stride,
+                        restrict_to_cycle=restrict_to_cycle,
+                        require_vegetation_horizon=require_vegetation_horizon,
+                    )
+                )
+            else:
+                per_site.extend(
+                    windows_from_frame(
+                        cut,
+                        spec,
+                        latitude=site.lat,
+                        longitude=site.lon,
+                        crop_name=site.crop_names.get(year),
+                        snar_code=snar,
+                        stride=stride,
+                        green_up_focus_days=green_up_focus_days,
+                        restrict_to_cycle=restrict_to_cycle,
+                        require_vegetation_horizon=require_vegetation_horizon,
+                    )
+                )
+
+        windows.extend(_dedupe_overlap(per_site))
+
+        if progress_every and index % progress_every == 0:
+            print(f"[{index}/{len(sites)}] {len(windows)} windows", flush=True)
+
+    if skipped_missing:
+        logger.warning("%d of %d sites have no series on disk", skipped_missing, len(sites))
+    return windows
+
+
+def load_origin_windows(
+    series_dir: Path | str,
+    sites: Sequence[SampleSite],
+    spec: FeatureSpec,
+    *,
+    years: Sequence[int],
+    origins: Sequence[tuple[str, tuple[int, int]]],
+    horizon_end: tuple[int, int],
+    snar_codes: Sequence[str] | None = None,
+    progress_every: int | None = None,
+) -> list[ForecastWindow]:
+    """Calendar-anchored windows from the site series on disk.
+
+    One window per site, harvest year and forecast date. `origins` and `horizon_end`
+    are `(month, day)` pairs applied inside each year, so "mid-April to the end of
+    July" is stated once and means the same date in every season — which is what
+    makes the seasons comparable and what a sliding sweep cannot give.
+
+    The context is the site's **whole** series, not the year's cut: the point of a
+    continuous multi-year record is that a field's previous cycles are available to
+    the forecast, and `spec.context_length` decides how much of it is used.
+
+    `snar_codes` restricts which years of a site are scored — a rotation site carries
+    maize in some years, and a winter-wheat study must not quietly score those.
+    """
+    series_dir = Path(series_dir)
+    wanted_years = set(years)
+    wanted_codes = frozenset(snar_codes) if snar_codes else None
+    windows: list[ForecastWindow] = []
+    skipped_missing = 0
+
+    for index, site in enumerate(sites, start=1):
+        path = series_dir / f"{site.site_id}.csv.gz"
+        if not path.exists():
+            skipped_missing += 1
+            continue
+
+        frame = pd.read_csv(path, index_col="date", parse_dates=True)
+        frame = frame.drop(columns=["site_id"], errors="ignore")
+
+        for year, snar in sorted(site.crop_by_year.items()):
+            if year not in wanted_years:
+                continue
+            if wanted_codes is not None and snar not in wanted_codes:
+                continue
+            found = windows_at_origins(
+                frame,
+                spec,
+                origins=[(label, date(year, month, day)) for label, (month, day) in origins],
+                horizon_end=date(year, horizon_end[0], horizon_end[1]),
+                latitude=site.lat,
+                longitude=site.lon,
+                crop_name=site.crop_names.get(year),
+                snar_code=snar,
+            )
+            history = {int(y): str(code) for y, code in site.crop_by_year.items()}
+            windows.extend(dataclasses.replace(w, crop_history=history) for w in found)
+
+        if progress_every and index % progress_every == 0:
+            print(f"[{index}/{len(sites)}] {len(windows)} windows", flush=True)
+
+    if skipped_missing:
+        logger.warning("%d of %d sites have no series on disk", skipped_missing, len(sites))
+    return windows
+
+
+def load_crop_curves(
+    series_dir: Path | str,
+    sites: Sequence[SampleSite],
+    *,
+    years: Sequence[int],
+    snar_codes: Sequence[str],
+    targets: Sequence[str] = ("lai",),
+    season_start: tuple[int, int] = (10, 1),
+    season_end: tuple[int, int] = (8, 31),
+    start_in_previous_year: bool = True,
+) -> dict[str, list[pd.Series]]:
+    """Observed target values per site-year of a crop, for fitting a climatology.
+
+    One series per (site, harvest year) carrying one of `snar_codes`, cut from
+    `season_start` of the previous year to `season_end` of the harvest year — the
+    autumn-sown cycle and nothing of the crops either side of it. A spring-sown crop
+    passes `start_in_previous_year=False`, so its cut starts in the harvest year and
+    the previous crop's summer stays out. Only steps flagged
+    `observed` are kept: an interpolated value is our own estimate, and a
+    climatology of it would partly be a climatology of the interpolator.
+
+    The caller picks `years`, and they must not include a scored season.
+    """
+    series_dir = Path(series_dir)
+    wanted_years = set(years)
+    wanted_codes = frozenset(snar_codes)
+    curves: dict[str, list[pd.Series]] = {target: [] for target in targets}
+
+    for site in sites:
+        hits = [
+            year
+            for year, snar in site.crop_by_year.items()
+            if year in wanted_years and snar in wanted_codes
+        ]
+        if not hits:
+            continue
+        path = series_dir / f"{site.site_id}.csv.gz"
+        if not path.exists():
+            continue
+        frame = pd.read_csv(path, index_col="date", parse_dates=True)
+        observed = frame["observed"] > 0 if "observed" in frame.columns else None
+        for year in sorted(hits):
+            start = pd.Timestamp(year - 1 if start_in_previous_year else year, *season_start)
+            end = pd.Timestamp(year, *season_end)
+            for target in targets:
+                if target not in frame.columns:
+                    continue
+                values = frame[target] if observed is None else frame[target].where(observed)
+                curves[target].append(values.loc[start:end])
+    return curves
+
+
+def paired_bootstrap(
+    differences: Sequence[float] | np.ndarray,
+    n_resamples: int = 2000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Mean of paired differences and its percentile bootstrap interval.
+
+    Paired, because two forecasters scored on the same windows share every hard
+    window: the spread of each one's error is mostly the windows, and an unpaired
+    interval would call a consistent 3 % gain noise. Resample the unit the windows
+    are independent in — one difference per site-year and origin here; sliding
+    windows from one series are not independent and need a block per series.
+    """
+    values = np.asarray(differences, dtype=float)
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return float("nan"), float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, values.size, size=(n_resamples, values.size))
+    means = values[draws].mean(axis=1)
+    tail = 100.0 * (1.0 - confidence) / 2.0
+    low, high = np.percentile(means, [tail, 100.0 - tail])
+    return float(values.mean()), float(low), float(high)
+
+
+def _dedupe_overlap(windows: Sequence[ForecastWindow]) -> list[ForecastWindow]:
+    """One window per start date, keeping the crop that is actually standing.
+
+    Consecutive years' cuts share the autumn between them, because each opens on 1
+    August of the previous year so an autumn-sown stand is not truncated. A window
+    starting in that autumn is therefore built twice: once as year Y's post-harvest
+    stubble, once as year Y+1's establishment. They are the same 48 steps of
+    reflectance under two different declared crops, and scoring both would count the
+    site twice and label half of it wrong.
+
+    `regime` already encodes which reading is the real one — `classify_window` calls
+    a horizon past the declared crop's canopy collapse something other than
+    `standing` — so the standing one wins and ties fall to the first, which is the
+    earlier harvest year.
+    """
+    from remote_sensing_crop_forecast.forecast.crop_cycle import STANDING
+
+    best: dict[pd.Timestamp, ForecastWindow] = {}
+    for window in windows:
+        key = window.timestamps[0]
+        held = best.get(key)
+        if held is None or (held.regime != STANDING and window.regime == STANDING):
+            best[key] = window
+    return [best[k] for k in sorted(best)]
+
+
+def score_forecaster(
+    forecaster: object,
+    windows: Sequence[ForecastWindow],
+    batch_size: int = 32,
+) -> pd.DataFrame:
+    """Score one forecaster on every window, one row per (window, target).
+
+    Windows already carry their own targets, context and horizon, so no FeatureSpec
+    is needed here — which also means a set of windows can be re-scored by any
+    forecaster without re-deriving how they were built.
+    """
+    predictions = _predict_all(forecaster, windows, batch_size)
+
+    rows: list[dict[str, object]] = []
+    for window, quantiles in zip(windows, predictions, strict=True):
+        if quantiles is None:
+            continue
+        for index, target in enumerate(window.target_names):
+            metrics = evaluate_forecast(
+                truth=window.target_horizon[index],
+                quantiles=quantiles[index],
+                context=window.target_context[index],
+            )
+            rows.append(
+                {
+                    "model": getattr(forecaster, "name", type(forecaster).__name__),
+                    "target": target,
+                    "label": window.label,
+                    "start": window.start_date(),
+                    "origin": window.timestamps[window.context_length].date(),
+                    "horizon_steps": window.horizon,
+                    "crop": window.crop_name,
+                    "phase": window.phase,
+                    "context_phase": window.context_phase,
+                    "regime": window.regime,
+                    "lat": window.latitude,
+                    "lon": window.longitude,
+                    "observed_fraction": window.observed_fraction,
+                    **metrics,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def backtest(
+    windows: Sequence[ForecastWindow],
+    forecasters: Iterable[object],
+    include_baselines: bool = True,
+    batch_size: int = 32,
+) -> pd.DataFrame:
+    """Score several forecasters plus the baselines on identical windows."""
+    models: list[object] = list(forecasters)
+    if include_baselines:
+        models.extend(DEFAULT_BASELINES)
+
+    frames = []
+    for model in models:
+        name = getattr(model, "name", type(model).__name__)
+        logger.info("scoring %s on %d windows", name, len(windows))
+        frame = score_forecaster(model, windows, batch_size=batch_size)
+        if not frame.empty:
+            frames.append(frame)
+
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def summarise(results: pd.DataFrame) -> pd.DataFrame:
+    """Mean metrics per model and target, sorted so the best MAE leads each target.
+
+    The median is reported alongside the mean because a handful of windows spanning
+    the seasonal turning point produce large errors and drag the mean around.
+    """
+    if results.empty:
+        return results
+
+    grouped = results.groupby(["target", "model"]).agg(
+        mae=("mae", "mean"),
+        mae_median=("mae", "median"),
+        rmse=("rmse", "mean"),
+        mase=("mase", "mean"),
+        bias=("bias", "mean"),
+        crps=("crps", "mean"),
+        coverage_80=("coverage_80", "mean"),
+        n_windows=("mae", "size"),
+    )
+    return grouped.sort_values(["target", "mae"]).reset_index()
+
+
+def summarise_by_phase(results: pd.DataFrame) -> pd.DataFrame:
+    """Mean MAE per model, target and growth phase.
+
+    The stratification that makes the aggregate interpretable: a model can lose on
+    average while winning decisively on the phases that matter.
+    """
+    if results.empty:
+        return results
+    grouped = results.groupby(["target", "phase", "model"]).agg(
+        mae=("mae", "mean"),
+        mase=("mase", "mean"),
+        crps=("crps", "mean"),
+        n=("mae", "size"),
+    )
+    return grouped.sort_values(["target", "phase", "mae"]).reset_index()
+
+
+def skill_vs_baseline(summary: pd.DataFrame, baseline: str = "last_value") -> pd.DataFrame:
+    """Relative MAE improvement over a baseline, per target.
+
+    Positive is better. This is the number that decides whether the foundation model
+    is worth using at all.
+    """
+    if summary.empty:
+        return summary
+
+    rows = []
+    for target, group in summary.groupby("target"):
+        reference = group.loc[group["model"] == baseline, "mae"]
+        if reference.empty:
+            continue
+        base_mae = float(reference.iloc[0])
+        for _, row in group.iterrows():
+            if row["model"] == baseline or base_mae <= 0:
+                continue
+            rows.append(
+                {
+                    "target": target,
+                    "model": row["model"],
+                    "mae": row["mae"],
+                    "baseline_mae": base_mae,
+                    "skill_pct": 100.0 * (base_mae - row["mae"]) / base_mae,
+                }
+            )
+    return pd.DataFrame(rows).sort_values(["target", "skill_pct"], ascending=[True, False])
+
+
+def _predict_all(
+    forecaster: object, windows: Sequence[ForecastWindow], batch_size: int
+) -> list[np.ndarray | None]:
+    """Use batched prediction when the forecaster offers it, else one at a time."""
+    predict_batch = getattr(forecaster, "predict_batch", None)
+    if predict_batch is not None:
+        out: list[np.ndarray | None] = []
+        for start in range(0, len(windows), batch_size):
+            chunk = list(windows[start : start + batch_size])
+            try:
+                out.extend(predict_batch(chunk))
+            except Exception:
+                logger.exception("batch prediction failed; falling back to per-window")
+                out.extend(_predict_each(forecaster, chunk))
+        return out
+    return _predict_each(forecaster, windows)
+
+
+def _predict_each(forecaster: object, windows: Sequence[ForecastWindow]) -> list[np.ndarray | None]:
+    results: list[np.ndarray | None] = []
+    for window in windows:
+        try:
+            results.append(forecaster.predict(window))  # type: ignore[attr-defined]
+        except Exception:
+            logger.exception("prediction failed for window starting %s", window.start_date())
+            results.append(None)
+    return results
+
+
+__all__ = [
+    "Baseline",
+    "backtest",
+    "collect_point_year_windows",
+    "collect_windows",
+    "load_crop_curves",
+    "load_origin_windows",
+    "load_site_windows",
+    "paired_bootstrap",
+    "score_forecaster",
+    "skill_vs_baseline",
+    "summarise",
+    "summarise_by_phase",
+]

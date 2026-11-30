@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">How the season forecaster works</title>
+  <desc id="d">A field's leaf-area history, the usual curve of its crop and the field's crop rotation feed five building blocks, weather and soil go straight to the features: the crop calendar anchored at the field, TiRex-2 on the field's departure from the calendar, TiRex-2 on the raw curve, the last clear scenes, and the field's history against earlier crops' calendars. They become 32 features per forecast step; gradient-boosted trees predict how wrong the anchored calendar will be at each step, and that correction shifts the anchored calendar's band. Below: the trees are trained on seasons forecast without themselves, and scored once on 2024 to 2026.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .fg { fill: #1b211e; } .fgs { stroke: #1b211e; }
+    .mu { fill: #5a6560; } .mus { stroke: #8a948f; }
+    .box { fill: #f2f5f3; stroke: #d5dcd8; }
+    .card { fill: #ffffff; }
+    .hi { fill: #e7f0fc; }
+    .blue { fill: #257de0; } .blues { stroke: #257de0; }
+    .orange { fill: #f47230; } .oranges { stroke: #f47230; }
+    .teal { fill: #00a383; } .teals { stroke: #00a383; }
+    .grey { fill: #9aa29e; }
+    .band { fill: #257de0; fill-opacity: 0.18; }
+    .rule { stroke: #d5dcd8; }
+    text { font-size: 13px; }
+    .h { font-weight: 600; font-size: 13.5px; }
+    .s { font-size: 11.5px; }
+    .cap { font-size: 11px; letter-spacing: 0.08em; }
+    .num { font-weight: 700; font-size: 12px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .fg { fill: #e6edf3; } .fgs { stroke: #e6edf3; }
+      .mu { fill: #9aa4ad; } .mus { stroke: #6e7781; }
+      .box { fill: #161b22; stroke: #30363d; }
+      .card { fill: #0d1117; }
+      .hi { fill: #12263d; }
+      .blue { fill: #4a94ec; } .blues { stroke: #4a94ec; }
+      .orange { fill: #e8702e; } .oranges { stroke: #e8702e; }
+      .teal { fill: #1fad8b; } .teals { stroke: #1fad8b; }
+      .grey { fill: #6e7781; }
+      .band { fill: #4a94ec; fill-opacity: 0.22; }
+      .rule { stroke: #30363d; }
+    }
+  </style>
+  <defs>
+    <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="grey"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="blue"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="orange"/></marker>
+    <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="fg"/></marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1000" height="560" rx="8"/>
+
+  <!-- column heads -->
+  <g class="mu cap">
+    <text x="24" y="30">WHAT GOES IN</text>
+    <text x="262" y="30">BUILDING BLOCKS</text>
+    <text x="524" y="30">FEATURES</text>
+    <text x="706" y="30">CORRECTION</text>
+    <text x="846" y="30">WHAT COMES OUT</text>
+  </g>
+
+  <!-- inputs -->
+  <rect class="box" x="24" y="50" width="196" height="74" rx="6"/>
+  <text class="fg h" x="36" y="72">The field's leaf area</text>
+  <text class="mu s" x="36" y="91">LAI from Sentinel-2, every</text>
+  <text class="mu s" x="36" y="106">5 days, up to six years back</text>
+
+  <rect class="box" x="24" y="178" width="196" height="74" rx="6"/>
+  <text class="fg h" x="36" y="200">Crop calendar</text>
+  <text class="mu s" x="36" y="219">what this crop usually does on</text>
+  <text class="mu s" x="36" y="234">each day of the year (12 crops)</text>
+
+  <rect class="box" x="24" y="316" width="196" height="74" rx="6"/>
+  <text class="fg h" x="36" y="338">Rotation, weather, soil</text>
+  <text class="mu s" x="36" y="357">crop per year (subsidy registry),</text>
+  <text class="mu s" x="36" y="372">daily weather, soil map</text>
+
+  <!-- bus -->
+  <g class="mus" stroke-width="1.5" fill="none">
+    <path d="M220 87 H238"/>
+    <path d="M220 215 H238"/>
+    <path d="M238 64 V318"/>
+    <path d="M238 64 H258" marker-end="url(#am)"/>
+    <path d="M238 136 H258" marker-end="url(#am)"/>
+    <path d="M238 198 H258" marker-end="url(#am)"/>
+    <path d="M238 256 H258" marker-end="url(#am)"/>
+    <path d="M238 318 H258" marker-end="url(#am)"/>
+    <path d="M220 360 H258" marker-end="url(#am)"/>
+  </g>
+
+  <!-- building blocks -->
+  <rect class="card oranges" x="260" y="40" width="230" height="50" rx="6" stroke-width="2"/>
+  <text class="fg h" x="272" y="61">Calendar, anchored at the field</text>
+  <text class="mu s" x="272" y="79">starts at the last scene, drifts back</text>
+
+  <rect class="card teals" x="260" y="110" width="230" height="50" rx="6" stroke-width="2"/>
+  <text class="fg h" x="272" y="131">TiRex-2 on the departure</text>
+  <text class="mu s" x="272" y="149">forecasts field minus calendar</text>
+
+  <rect class="card teals" x="260" y="178" width="230" height="40" rx="6" stroke-width="2" stroke-dasharray="5 4"/>
+  <text class="fg h" x="272" y="203">TiRex-2 on the raw curve</text>
+
+  <rect class="card" x="260" y="236" width="230" height="42" rx="6" stroke-width="1.5" style="stroke: #8a948f"/>
+  <text class="fg h" x="272" y="253">Last clear scenes</text>
+  <text class="mu s" x="272" y="270">how old, how steep, how high</text>
+
+  <rect class="card" x="260" y="296" width="230" height="86" rx="6" stroke-width="1.5" style="stroke: #8a948f"/>
+  <text class="fg h" x="272" y="317">Field history</text>
+  <text class="mu s" x="272" y="336">how far earlier seasons ran from</text>
+  <text class="mu s" x="272" y="351">their own crop's calendar: the maize</text>
+  <text class="mu s" x="272" y="366">year is compared with maize</text>
+
+  <!-- blocks to features -->
+  <g class="mus" stroke-width="1.5" fill="none">
+    <path d="M490 65 H506 V128 H520" marker-end="url(#am)"/>
+    <path d="M490 135 H520" marker-end="url(#am)"/>
+    <path d="M490 198 H520" marker-end="url(#am)"/>
+    <path d="M490 257 H520" marker-end="url(#am)"/>
+    <path d="M490 338 H506 V300 H520" marker-end="url(#am)"/>
+  </g>
+
+  <!-- features -->
+  <rect class="box" x="522" y="112" width="164" height="216" rx="6"/>
+  <text class="fg h" x="534" y="136">43 features</text>
+  <text class="mu s" x="534" y="153">for every forecast step</text>
+  <g class="mu s">
+    <text x="534" y="182">days ahead, day of year</text>
+    <text x="534" y="200">calendar: 10 / 50 / 90 %</text>
+    <text x="534" y="218">the anchor's departure</text>
+    <text x="534" y="236">TiRex-2 forecasts</text>
+    <text x="534" y="254">last clear scenes</text>
+    <text x="534" y="272">field history, # seasons</text>
+    <text x="534" y="290">weather, soil, place</text>
+    <text x="534" y="308">which crop</text>
+  </g>
+  <!-- weather and soil straight to the features -->
+  <path d="M122 390 V400 H604 V330" class="mus" stroke-width="1.5" fill="none" marker-end="url(#am)"/>
+  <text class="mu s" x="508" y="396">heat, rain, water, soil</text>
+
+  <!-- trees -->
+  <path d="M686 214 H704" class="blues" stroke-width="2.5" fill="none" marker-end="url(#ab)"/>
+  <rect class="hi blues" x="706" y="168" width="124" height="96" rx="6" stroke-width="2.5"/>
+  <text class="fg h" x="718" y="191">Boosted trees</text>
+  <text class="mu s" x="718" y="209">learn the anchored</text>
+  <text class="mu s" x="718" y="224">calendar's error,</text>
+  <text class="mu s" x="718" y="239">step by step</text>
+  <text class="blue num" x="718" y="256">= correction Δ</text>
+
+  <!-- anchored band to the sum -->
+  <path d="M490 52 H752" class="oranges" stroke-width="2.5" fill="none" marker-end="url(#ao)"/>
+  <text class="mu s" x="560" y="44">its band: 10–90 %</text>
+  <path d="M768 168 V70" class="blues" stroke-width="2.5" fill="none" marker-end="url(#ab)"/>
+  <text class="blue num" x="776" y="122">shift by Δ</text>
+  <circle class="card fgs" cx="768" cy="52" r="14" stroke-width="1.5"/>
+  <text class="fg" x="768" y="58" text-anchor="middle" font-size="18" font-weight="600">+</text>
+  <path d="M782 52 H838" class="fgs" stroke-width="2" fill="none" marker-end="url(#af)"/>
+
+  <!-- output with a small picture of a forecast -->
+  <rect class="card fgs" x="840" y="40" width="140" height="210" rx="6" stroke-width="1.5"/>
+  <text class="fg h" x="852" y="61">Season forecast</text>
+  <text class="mu s" x="852" y="79">median and 10–90 %</text>
+  <text class="mu s" x="852" y="94">band, scaled per crop</text>
+  <!-- mini chart: 852..968 x, 110..230 y -->
+  <line x1="852" y1="226" x2="968" y2="226" class="rule" stroke-width="1"/>
+  <line x1="900" y1="112" x2="900" y2="226" class="mus" stroke-width="1" stroke-dasharray="3 3"/>
+  <g class="grey">
+    <circle cx="856" cy="221" r="2.2"/><circle cx="864" cy="219" r="2.2"/><circle cx="872" cy="212" r="2.2"/>
+    <circle cx="880" cy="198" r="2.2"/><circle cx="888" cy="181" r="2.2"/><circle cx="896" cy="166" r="2.2"/>
+  </g>
+  <path d="M900 166 L912 146 L924 132 L936 136 L948 158 L958 192 L968 214 L968 222 L958 214 L948 196 L936 178 L924 170 L912 172 L900 166 Z" class="band"/>
+  <polyline points="900,166 912,158 924,151 936,157 948,177 958,203 968,218" fill="none" class="blues" stroke-width="2"/>
+  <polyline points="900,186 912,170 924,160 936,162 948,180 958,205 968,219" fill="none" class="oranges" stroke-width="1.5" stroke-dasharray="2 3"/>
+  <text class="mu" x="900" y="242" text-anchor="middle" font-size="10">forecast date</text>
+
+  <!-- fallback note -->
+  <text class="mu s" x="706" y="292">No TiRex-2 installed, or a target</text>
+  <text class="mu s" x="706" y="307">other than LAI: Δ = 0, the anchored</text>
+  <text class="mu s" x="706" y="322">calendar is the forecast.</text>
+
+  <!-- divider -->
+  <line x1="24" y1="416" x2="976" y2="416" class="rule" stroke-width="1"/>
+  <text class="mu cap" x="24" y="440">HOW IT IS TRAINED AND TESTED</text>
+
+  <!-- seasons strip -->
+  <g text-anchor="middle" font-size="13">
+    <rect class="box oranges" x="24" y="456" width="74" height="30" rx="5"/><text class="fg" x="61" y="476">2019</text>
+    <rect class="box oranges" x="106" y="456" width="74" height="30" rx="5"/><text class="fg" x="143" y="476">2020</text>
+    <rect class="box oranges" x="188" y="456" width="74" height="30" rx="5"/><text class="fg" x="225" y="476">2021</text>
+    <rect class="card mus" x="270" y="456" width="74" height="30" rx="5" stroke-dasharray="4 3"/><text class="mu" x="307" y="476">2022</text>
+    <rect class="box oranges" x="352" y="456" width="74" height="30" rx="5"/><text class="fg" x="389" y="476">2023</text>
+    <rect class="hi blues" x="596" y="456" width="74" height="30" rx="5"/><text class="fg" x="633" y="476">2024</text>
+    <rect class="hi blues" x="678" y="456" width="74" height="30" rx="5"/><text class="fg" x="715" y="476">2025</text>
+    <rect class="hi blues" x="760" y="456" width="74" height="30" rx="5"/><text class="fg" x="797" y="476">2026</text>
+  </g>
+  <path d="M440 471 H584" class="mus" stroke-width="1.5" fill="none" marker-end="url(#am)"/>
+  <text class="mu s" x="512" y="464" text-anchor="middle">model frozen</text>
+  <text class="fg s" x="24" y="510">Training seasons: each one is forecast with calendars fitted <tspan font-weight="600">without it</tspan>,</text>
+  <text class="fg s" x="24" y="526">so the trees never learn from a calendar that already knew the answer.</text>
+  <text class="mu s" x="24" y="542">2022 is missing from the satellite archive used.</text>
+  <text class="fg s" x="596" y="510">Test seasons: scored once,</text>
+  <text class="fg s" x="596" y="526">1994 forecasts on ~320 fields.</text>
+  <text class="mu s" x="596" y="542">The shipped model is refitted on all seven.</text>
+</svg>

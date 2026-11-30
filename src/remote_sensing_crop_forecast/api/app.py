@@ -1,0 +1,1267 @@
+"""FastAPI application for the field explorer.
+
+Thin by design. Every endpoint validates, delegates to the library, and shapes the
+response; none of them contain remote-sensing logic. That keeps the API from becoming
+a second, divergent implementation of what the package already does.
+
+Two endpoints do real work and are slow on a cold cache: parcel lookup is a live
+INVEKOS query, and grid extraction reads Sentinel-2. Both are cached on disk, so the
+second request for the same field is fast. The frontend is expected to show that
+waiting honestly rather than pretending it is instant.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+from collections.abc import Callable
+from datetime import date, timedelta
+from typing import TYPE_CHECKING, Annotated, Any, Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from shapely.errors import ShapelyError
+
+from remote_sensing_crop_forecast.api.schemas import (
+    MAX_HORIZON,
+    CellResponse,
+    ContextResponse,
+    CropYear,
+    ForecastRequest,
+    ForecastResponse,
+    GridRequest,
+    GridResponse,
+    HealthResponse,
+    HistoryResponse,
+    ParcelProperties,
+    SoilLayerResponse,
+    SoilResponse,
+    WeatherSeriesResponse,
+)
+from remote_sensing_crop_forecast.config import settings
+from remote_sensing_crop_forecast.field import FieldExtractor
+from remote_sensing_crop_forecast.models import PointQuery, SoilProfile, WeatherSeries
+from remote_sensing_crop_forecast.sources import (
+    EbodSource,
+    GeoSphereSource,
+    InvekosSource,
+    OpenMeteoSource,
+    SoilGridsSource,
+)
+from remote_sensing_crop_forecast.sources.base import SourceError
+from remote_sensing_crop_forecast.sources.crop import crop_group, has_single_growth_curve
+
+if TYPE_CHECKING:
+    from remote_sensing_crop_forecast.forecast.crops import CropCalendar
+from remote_sensing_crop_forecast.sources.weather import growing_degree_days
+
+logger = logging.getLogger(__name__)
+
+#: Licence notices that must accompany anything shown to a user.
+ATTRIBUTIONS = [
+    "Contains modified Copernicus Sentinel data",
+    "Crop parcels: Agrarmarkt Austria (AMA), CC BY 4.0",
+    "Basemap: basemap.at, CC BY 4.0",
+]
+
+#: The largest bbox we will hand to INVEKOS, in square degrees. A whole-country
+#: request would return hundreds of thousands of polygons and help nobody.
+MAX_BBOX_AREA = 0.05
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="remote-sensing-crop-forecast field explorer",
+        description="Sentinel-2, weather, soil and crop data for Austrian fields.",
+        version="0.1.0",
+    )
+
+    # The frontend is served from a different origin in development.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
+    extractor = FieldExtractor()
+    invekos = InvekosSource()
+
+    @app.get("/api/health", response_model=HealthResponse)
+    def health() -> HealthResponse:
+        return HealthResponse(
+            status="ok",
+            collection=settings.s2_collection,
+            cache_dir=str(settings.cache_dir),
+            forecasting_available=_forecasting_available(),
+        )
+
+    @app.get("/api/parcels")
+    def parcels(
+        min_lon: float = Query(..., ge=-180, le=180),
+        min_lat: float = Query(..., ge=-90, le=90),
+        max_lon: float = Query(..., ge=-180, le=180),
+        max_lat: float = Query(..., ge=-90, le=90),
+        year: int = Query(default=2024, ge=2015, le=2026),
+        limit: int = Query(default=300, ge=1, le=2000),
+    ) -> dict[str, Any]:
+        """INVEKOS parcels intersecting a bbox, as GeoJSON.
+
+        Proxied rather than called from the browser: the LFRZ service sends no CORS
+        headers, and going through here also means the response is cached once for
+        every user instead of once per browser.
+        """
+        if max_lon <= min_lon or max_lat <= min_lat:
+            raise HTTPException(400, "max_lon/max_lat must exceed min_lon/min_lat")
+
+        area = (max_lon - min_lon) * (max_lat - min_lat)
+        if area > MAX_BBOX_AREA:
+            raise HTTPException(
+                400,
+                f"bbox covers {area:.3f} square degrees, limit is {MAX_BBOX_AREA}. "
+                "Zoom in — a wider view would return more parcels than can be drawn.",
+            )
+
+        collection_keys = invekos.collection_keys(year)
+        for key in collection_keys:
+            collection = settings.invekos_collection_template.format(key=key)
+            try:
+                payload = invekos.get_json(
+                    f"{settings.invekos_url}/collections/{collection}/items",
+                    {
+                        "bbox": f"{min_lon},{min_lat},{max_lon},{max_lat}",
+                        "limit": limit,
+                        "f": "application/geo+json",
+                    },
+                )
+            except SourceError as exc:
+                logger.info("INVEKOS %s unavailable: %s", key, exc)
+                continue
+
+            features = [_to_feature(feature) for feature in (payload.get("features") or [])]
+            if features:
+                return {
+                    "type": "FeatureCollection",
+                    "features": features,
+                    "year": year,
+                    "release": key,
+                    "attributions": ATTRIBUTIONS,
+                }
+
+        return {
+            "type": "FeatureCollection",
+            "features": [],
+            "year": year,
+            "release": collection_keys[0],
+            "attributions": ATTRIBUTIONS,
+        }
+
+    @app.post("/api/grid", response_model=GridResponse)
+    def grid(request: GridRequest) -> GridResponse:
+        """Evaluate one field on a grid.
+
+        Slow on a cold cache — tens of seconds for a season — because it reads one
+        window per band per scene from Sentinel-2. Warm it is under a second.
+        """
+        if request.end < request.start:
+            raise HTTPException(400, "end must not precede start")
+        if (request.end - request.start).days > 400:
+            raise HTTPException(400, "date range is limited to 400 days per request")
+
+        unknown = [m for m in request.metrics if m not in _known_metrics()]
+        if unknown:
+            raise HTTPException(400, f"unknown metrics: {unknown}")
+
+        try:
+            result = extractor.extract(
+                request.geometry,
+                request.start,
+                request.end,
+                cell_size_m=request.cell_size_m,
+                metrics=request.metrics,
+                max_scenes=request.max_scenes,
+                edge_buffer_m=request.edge_buffer_m,
+            )
+        except (ShapelyError, ValueError, AttributeError, KeyError, TypeError) as exc:
+            # ShapelyError is the one that is easy to miss: a bad `type` field raises
+            # GeometryTypeError, which is none of the builtin exception types, so
+            # without it a malformed geometry becomes a 500 instead of a clear 400.
+            raise HTTPException(400, f"invalid geometry: {exc}") from exc
+
+        return GridResponse(
+            rows=result.rows,
+            cols=result.cols,
+            cell_size_m=request.cell_size_m,
+            bounds=result.bounds,
+            dates=result.dates,
+            metrics=result.metrics,
+            cells=[
+                CellResponse(
+                    row=cell.row,
+                    col=cell.col,
+                    bounds=cell.bounds,
+                    polygon=cell.polygon,
+                    coverage=round(cell.coverage, 3),
+                    pixels=cell.pixel_count,
+                    extrapolated=cell.extrapolated,
+                    metrics=cell.metrics,
+                )
+                for cell in result.cells
+            ],
+            field_mean={m: result.field_mean(m) for m in result.metrics},
+            scene_count=result.scene_count,
+            usable_scene_count=result.usable_scene_count,
+            edge_buffer_m=result.edge_buffer_m,
+            extrapolated_cells=sum(1 for cell in result.cells if cell.extrapolated),
+            attributions=ATTRIBUTIONS,
+        )
+
+    @app.post("/api/forecast", response_model=ForecastResponse)
+    def forecast(request: ForecastRequest) -> ForecastResponse:
+        """Forecast a series forward with TiRex-2.
+
+        Takes the series the client already has rather than recomputing it, so the
+        user can forecast a single cell or the field mean without another extraction.
+        """
+        if len(request.dates) != len(request.values):
+            raise HTTPException(400, "dates and values must have equal length")
+
+        observed = [v for v in request.values if v is not None]
+        if len(observed) < 4:
+            raise HTTPException(
+                400,
+                f"only {len(observed)} observed values — need at least 4 to forecast. "
+                "Widen the date range or pick a less cloudy period.",
+            )
+
+        try:
+            season = _run_season_forecast(request)
+            if season is not None:
+                return season
+            return _run_forecast(request)
+        except ImportError as exc:
+            raise HTTPException(
+                503,
+                "forecasting is not installed — run `uv sync --all-extras` to add "
+                "TiRex-2 and torch",
+            ) from exc
+
+    @app.get("/api/context", response_model=ContextResponse)
+    def context(
+        lat: float = Query(..., ge=-90, le=90),
+        lon: float = Query(..., ge=-180, le=180),
+        year: int = Query(default=2024, ge=1961, le=2026),
+        history_years: int = Query(
+            default=10, ge=1, le=12, description="How far back the crop rotation goes"
+        ),
+    ) -> ContextResponse:
+        """Weather, soil and crop rotation for one point.
+
+        Everything that explains a growth curve but is not the curve itself. Failures
+        are reported per source rather than raised: a missing soil profile should not
+        cost the user their weather.
+        """
+        query = PointQuery(lat=lat, lon=lon, start=date(year, 1, 1), end=date(year, 12, 31))
+        errors: dict[str, str] = {}
+
+        weather: list[WeatherSeriesResponse] = []
+        daily: WeatherSeries | None = None
+        weather_sources: list[tuple[str, Callable[[], WeatherSeries]]] = [
+            ("geosphere", lambda: GeoSphereSource().fetch_daily(query)),
+            ("open_meteo", lambda: OpenMeteoSource().fetch_daily(query)),
+        ]
+        for label, fetch_weather in weather_sources:
+            try:
+                series = fetch_weather()
+            except (SourceError, ValueError) as exc:
+                errors[label] = str(exc)
+                continue
+            if label == "geosphere":
+                daily = series
+            weather.append(
+                WeatherSeriesResponse(
+                    source=series.source,
+                    resource=series.resource,
+                    dates=[stamp.date() for stamp in series.timestamps],
+                    variables=series.variables,
+                    units=series.units,
+                )
+            )
+
+        soil: list[SoilResponse] = []
+        soil_sources: list[tuple[str, Callable[[], SoilProfile]]] = [
+            ("soilgrids", lambda: SoilGridsSource().fetch(query)),
+            ("ebod", lambda: EbodSource().fetch(query)),
+        ]
+        for label, fetch_soil in soil_sources:
+            try:
+                profile = fetch_soil()
+            except (SourceError, ValueError) as exc:
+                errors[label] = str(exc)
+                continue
+            soil.append(
+                SoilResponse(
+                    source=profile.source,
+                    layers=[
+                        SoilLayerResponse(
+                            top_cm=layer.top_cm,
+                            bottom_cm=layer.bottom_cm,
+                            properties=layer.properties,
+                        )
+                        for layer in profile.layers
+                    ],
+                    site=profile.site,
+                    units=profile.units,
+                )
+            )
+
+        crops: list[CropYear] = []
+        try:
+            history = PointQuery(
+                lat=lat,
+                lon=lon,
+                start=date(year - history_years + 1, 1, 1),
+                end=date(year, 12, 31),
+            )
+            for parcel in InvekosSource().fetch(history):
+                crops.append(
+                    CropYear(
+                        year=parcel.year,
+                        snar_code=parcel.snar_code,
+                        crop_name=parcel.crop_name,
+                        crop_group=crop_group(parcel.snar_code),
+                        area_ha=parcel.area_ha,
+                        organic=parcel.organic,
+                    )
+                )
+        except (SourceError, ValueError) as exc:
+            errors["invekos"] = str(exc)
+
+        return ContextResponse(
+            lat=lat,
+            lon=lon,
+            weather=weather,
+            soil=soil,
+            crops=crops,
+            derived=_derived_weather(daily),
+            errors=errors,
+            attributions=ATTRIBUTIONS,
+        )
+
+    @app.get("/api/history", response_model=HistoryResponse)
+    def history(
+        start: Annotated[date, Query(description="Start of the range being forecast")],
+        lat: float = Query(..., ge=-90, le=90),
+        lon: float = Query(..., ge=-180, le=180),
+        end: Annotated[date | None, Query(description="End of that range")] = None,
+        years: int = Query(default=DEFAULT_HISTORY_YEARS, ge=1, le=6),
+        metric: str = "lai",
+    ) -> HistoryResponse:
+        """The field centre's earlier seasons, for a season forecast to use.
+
+        Slow on a cold cache — minutes for several years of Sentinel-2 at one point —
+        which is why the web app calls it in the background as soon as a field is open
+        and asks for a forecast with `history_years` only once it has answered. It warms
+        exactly the caches that forecast reads.
+        """
+        from remote_sensing_crop_forecast.forecast.correction import field_memory
+        from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+
+        errors: dict[str, str] = {}
+        dates: list[date] = []
+        values: list[float | None] = []
+        try:
+            dates, values = _point_history(round(lat, 5), round(lon, 5), start.year, years, metric)
+        except (SourceError, ValueError) as exc:
+            errors["sentinel2"] = str(exc)
+        crops: dict[int, str] = {}
+        attributions: list[str] = []
+        try:
+            bundle = _site_bundle(
+                round(lat, 5), round(lon, 5), start.year - years, (end or start).year
+            )
+            crops = {p.year: p.snar_code for p in bundle.crops if p.snar_code}
+            errors.update(bundle.errors)
+            attributions = bundle.attributions()
+        except (SourceError, ValueError) as exc:
+            errors["site"] = str(exc)
+
+        seasons = 0
+        model = _season_model()
+        if dates and model is not None:
+            import numpy as np
+            import pandas as pd
+
+            stamps = pd.DatetimeIndex([pd.Timestamp(d) for d in dates] + [pd.Timestamp(start)])
+            window = ForecastWindow(
+                target_context=np.asarray([[np.nan if v is None else v for v in values]]),
+                target_horizon=np.full((1, 1), np.nan),
+                past_context=None,
+                future_full=None,
+                target_names=(metric,),
+                timestamps=stamps,
+                observed_context=np.ones(len(dates)),
+                observed_horizon=np.zeros(1),
+                latitude=lat,
+                longitude=lon,
+            )
+            seasons = field_memory(window, crops, model.climatologies(), metric)[1]
+        if dates:
+            attributions = ["Contains modified Copernicus Sentinel data", *attributions]
+        return HistoryResponse(
+            lat=lat,
+            lon=lon,
+            metric=metric,
+            dates=dates,
+            values=[None if v is None else round(v, 4) for v in values],
+            crops=crops,
+            seasons=seasons,
+            errors=errors,
+            attributions=list(dict.fromkeys(attributions)),
+        )
+
+    return app
+
+
+def _derived_weather(series: WeatherSeries | None) -> dict[str, list[float | None]]:
+    """Growing degree days and their running total.
+
+    Phenology follows accumulated warmth rather than elapsed days, so the cumulative
+    curve is the one that lines up with what the crop is actually doing — far more
+    than a calendar axis does.
+    """
+    if series is None:
+        return {}
+
+    tn = series.variables.get("TN")
+    tx = series.variables.get("TX")
+    if tn is None or tx is None:
+        return {}
+
+    daily = growing_degree_days(tn, tx, base=5.0)
+    cumulative: list[float | None] = []
+    running = 0.0
+    for value in daily:
+        if value is not None:
+            running += value
+        cumulative.append(round(running, 1))
+
+    return {
+        "gdd": [None if v is None else round(v, 2) for v in daily],
+        "gdd_cumulative": cumulative,
+    }
+
+
+#: Horizon in steps when the client asks for "to the end of the season" (0) and the
+#: crop has no calendar to say where that is.
+DEFAULT_AUTO_HORIZON = 18
+
+
+@functools.cache
+def _season_model() -> Any:
+    """The crop-calendar model shipped with the package, loaded once."""
+    from remote_sensing_crop_forecast.forecast.season_model import CropSeasonModel
+
+    return CropSeasonModel.load_default()
+
+
+@functools.cache
+def _tirex() -> Any:
+    """One TiRex-2 instance per process: loading 82.5M parameters per request would
+    dominate every forecast. Raises ImportError without the `forecast` extra."""
+    import tirex2  # noqa: F401  — fail here, not inside the first prediction
+
+    from remote_sensing_crop_forecast.forecast.tirex import TiRexForecaster
+
+    return TiRexForecaster()
+
+
+def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
+    """Forecast in the crop's calendar, or `None` when the crop or metric has none.
+
+    The model measured best on held-out seasons for every crop
+    (`scripts/crop_backtest.py`, `docs/results/`): the climatology anchored at the
+    last clear scene, shifted by a correction learned from TiRex-2's forecasts and the
+    field's earlier seasons. Without TiRex-2 installed it is the anchored climatology
+    alone, which is still the strongest baseline measured — so a forecast is
+    available without torch.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
+    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, field_memory
+    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+    from remote_sensing_crop_forecast.forecast.season_model import (
+        CORRECTION_TARGET,
+        CropSeasonForecaster,
+    )
+
+    model = _season_model()
+    profile = None if model is None else model.profile_for(request.snar_code)
+    if profile is None or request.metric not in profile.climatology.tables:
+        return None
+
+    step = timedelta(days=request.freq_days)
+    hindcast_from = None
+    if not request.horizon:
+        hindcast_from = _hindcast_origin(request, profile.calendar)
+        if hindcast_from is not None:
+            keep = [i for i, day in enumerate(request.dates) if day <= hindcast_from]
+            request = request.model_copy(
+                update={
+                    "dates": [request.dates[i] for i in keep],
+                    "values": [request.values[i] for i in keep],
+                }
+            )
+    grid_dates, grid_values = _to_regular_grid(request.dates, request.values, step)
+    horizon = request.horizon or _steps_to_season_end(
+        grid_dates[-1], profile.calendar.horizon_end, step
+    )
+    capped = not request.horizon and horizon == MAX_HORIZON
+    model_dates, model_values, covariates, crop_history, field_errors = _field_context(
+        request, profile.crop, grid_dates, step
+    )
+    observed = np.array([v is not None and np.isfinite(v) for v in model_values], dtype=float)
+    context = np.asarray([_interpolate_interior(model_values)], dtype=float)
+    timestamps = pd.DatetimeIndex(
+        [pd.Timestamp(d) for d in model_dates]
+        + [pd.Timestamp(grid_dates[-1] + step * (i + 1)) for i in range(horizon)]
+    )
+
+    from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+
+    window = ForecastWindow(
+        target_context=context,
+        target_horizon=np.full((1, horizon), np.nan),
+        future_full=None,
+        target_names=(request.metric,),
+        timestamps=timestamps,
+        observed_context=observed,
+        observed_horizon=np.zeros(horizon),
+        latitude=request.lat or 0.0,
+        longitude=request.lon or 0.0,
+        snar_code=request.snar_code,
+        crop_history=crop_history,
+        past_context=covariates,
+        past_covariate_names=SITE_COVARIATES if covariates is not None else (),
+    )
+
+    try:
+        tirex = _tirex()
+    except ImportError:
+        tirex = None
+    forecaster = CropSeasonForecaster(model, tirex)
+    quantiles = forecaster.predict(window)[0]
+    if not np.isfinite(quantiles).all():
+        # The calendar has no value on these dates at all — deep in the off-season.
+        # Not "no calendar": handing over to the raw path would claim exactly that.
+        label = profile.calendar.label.lower()
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"The forecast dates lie outside the {label} season, where its calendar "
+                f"has no data. End the date range inside the season (it ends on "
+                f"{date(2001, *profile.calendar.horizon_end):%d %B})."
+            ),
+        )
+    calendar = climatology_curve(profile.climatology, request.metric, timestamps[-horizon:])
+
+    last_observed = next(
+        (v for v in reversed(grid_values) if v is not None and np.isfinite(v)), 0.0
+    )
+    label = profile.calendar.label
+    corrected = forecaster.corrects(window)
+    _, memory_seasons = field_memory(
+        window, window.crop_history, model.climatologies(), request.metric
+    )
+    kind: Literal["crop_season", "crop_calendar"] = "crop_season" if corrected else "crop_calendar"
+    if corrected:
+        note = (
+            f"{label} season forecast: the {label.lower()} calendar anchored at the last "
+            f"clear scene, corrected by what TiRex-2 makes of this field's departure "
+            f"from it"
+            + (
+                f" and by how this field ran in {memory_seasons} earlier "
+                f"season{'s' if memory_seasons != 1 else ''}."
+                if memory_seasons
+                else ". No earlier season of this field is in the series, so how it "
+                "ran before is not used (on test seasons the correction gained 11 % "
+                "without that history, 13 % with it)."
+            )
+            + " The correction was learned on earlier seasons only."
+        )
+    else:
+        note = (
+            f"{label} calendar anchored at the last clear scene: this field's departure "
+            f"from what {label.lower()} usually does fades over "
+            f"{profile.timescale_days:.0f} days."
+            + (
+                " TiRex-2 is not installed, so the learned correction is off."
+                if tirex is None
+                else f" The learned correction is trained on LAI only, not on "
+                f"{request.metric.upper()}."
+                if request.metric != CORRECTION_TARGET
+                else " This model has no learned correction."
+            )
+        )
+    note += (
+        f" Calendar from {profile.n_curves} {label.lower()} site-years "
+        f"({min(profile.fit_years)}-{max(profile.fit_years)})."
+    )
+    if profile.calendar.multi_cut:
+        note += " Cutting dates are farm decisions; the calendar is their average."
+    if corrected and field_errors:
+        note += (
+            f" Some field data could not be fetched ({', '.join(sorted(field_errors))}); "
+            "the correction ran without it."
+        )
+    if capped:
+        note += (
+            f" The forecast stops after {MAX_HORIZON} steps of {request.freq_days} days, "
+            f"before the season end; a longer step reaches it."
+        )
+    season_end = date(grid_dates[-1].year, *profile.calendar.horizon_end)
+    if hindcast_from is not None:
+        note = (
+            f"The {label.lower()} season in this range ended on {season_end:%d %B}, so "
+            f"this is the forecast as it would have been made on "
+            f"{hindcast_from:%d %B %Y}, from the observations up to then; the crosses "
+            f"are what happened after. " + note
+        )
+    elif grid_dates[-1] >= season_end:
+        note = (
+            f"The {label.lower()} season ended on {season_end:%d %B}: this forecasts the "
+            f"field after harvest, which the calendar knows little about. Move the end "
+            f"of the date range into the season for a real season forecast. " + note
+        )
+
+    return ForecastResponse(
+        dates=list(timestamps[-horizon:].date),
+        context_dates=grid_dates,
+        context=[None if v is None else round(v, 4) for v in grid_values],
+        median=[round(float(v), 4) for v in quantiles[MEDIAN_INDEX]],
+        lower=[round(float(v), 4) for v in quantiles[0]],
+        upper=[round(float(v), 4) for v in quantiles[-1]],
+        baseline=[round(float(last_observed), 4)] * horizon,
+        model=kind,
+        crop_calendar=profile.crop,
+        crop_label=label,
+        calendar_median=[None if not np.isfinite(v) else round(float(v), 4) for v in calendar],
+        memory_seasons=memory_seasons if corrected else None,
+        hindcast_from=hindcast_from,
+        note=note,
+    )
+
+
+def _steps_to_season_end(last: date, horizon_end: tuple[int, int], step: timedelta) -> int:
+    """Steps from `last` to the crop's season end in that year; a short default when
+    the season is already over (a forecast of stubble to the end of the year helps
+    nobody, but the client asked for one). Capped at the longest horizon a client may
+    ask for explicitly, so a 1-day step cannot turn into a year of TiRex-2 steps."""
+    end = date(last.year, *horizon_end)
+    if end <= last:
+        return 6
+    return min(MAX_HORIZON, max(1, -(-(end - last).days // step.days)))
+
+
+#: Context the hindcast keeps before its forecast date, at the least.
+MIN_HINDCAST_CONTEXT = timedelta(days=60)
+
+
+def _hindcast_origin(request: ForecastRequest, calendar: CropCalendar) -> date | None:
+    """The calendar forecast date to hindcast from, when the season is already over.
+
+    With a range that runs past the crop's season end (the web app's default ends in
+    late October, after every harvest), "forecast to the end of the season" has no
+    future left to forecast. The useful answer is the forecast the field would have
+    had on one of the crop's own forecast dates. The middle one is tried first (it
+    has the most typical horizon), then the earlier and the later ones; one needs
+    `MIN_HINDCAST_CONTEXT` of observations before it.
+    """
+    observed = [
+        day for day, value in zip(request.dates, request.values, strict=True) if value is not None
+    ]
+    if not observed:
+        return None
+    last = max(observed)
+    season_end = date(last.year, *calendar.horizon_end)
+    if last < season_end:
+        return None
+    origins = calendar.origins
+    middle = len(origins) // 2
+    order = [middle, *range(middle - 1, -1, -1), *range(middle + 1, len(origins))]
+    for index in order:
+        origin = date(last.year, *origins[index][1])
+        before = [day for day in observed if day <= origin]
+        if len(before) >= 3 and origin - min(observed) >= MIN_HINDCAST_CONTEXT:
+            return origin
+    return None
+
+
+def _run_forecast(request: ForecastRequest) -> ForecastResponse:
+    import numpy as np
+
+    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+
+    if request.horizon == 0:
+        request = request.model_copy(update={"horizon": DEFAULT_AUTO_HORIZON})
+
+    # Resample onto the regular grid TiRex-2 expects. The client's dates are actual
+    # acquisition dates, which are irregular, so a fixed step is imposed here and the
+    # gaps are filled from within the context only.
+    step = timedelta(days=request.freq_days)
+    grid_dates, grid_values = _to_regular_grid(request.dates, request.values, step)
+    context = _interpolate(grid_values)
+
+    past, covariate_names = _weather_covariates(request, grid_dates, step)
+    calendar = _calendar_covariates(grid_dates, request.horizon, step)
+    forecast_weather, forecast_names = _forecast_weather_covariates(
+        request, grid_dates, request.horizon, step
+    )
+    future = calendar if forecast_weather is None else np.vstack([calendar, forecast_weather])
+
+    forecaster = _tirex()
+    quantiles = forecaster.predict_batch(
+        [_window(context, request.horizon, grid_dates, step, past, future)]
+    )[0]
+
+    median = [round(float(v), 4) for v in quantiles[0][MEDIAN_INDEX]]
+    lower = [round(float(v), 4) for v in quantiles[0][0]]
+    upper = [round(float(v), 4) for v in quantiles[0][8]]
+
+    last_observed = next(
+        (v for v in reversed(grid_values) if v is not None and np.isfinite(v)), 0.0
+    )
+    future_dates = [grid_dates[-1] + step * (i + 1) for i in range(request.horizon)]
+
+    forecast_note = (
+        f" The first steps additionally use a real AROME weather forecast "
+        f"({', '.join(forecast_names)}); it only reaches ~60h ahead, so later steps "
+        f"fall back to calendar-only future covariates."
+        if forecast_names
+        else " Future covariates are calendar-only: a real weather forecast reaches "
+        "a few days out, not the full horizon, so inventing the rest would be "
+        "dishonest."
+    )
+
+    return ForecastResponse(
+        dates=future_dates,
+        context_dates=grid_dates,
+        context=[None if v is None else round(v, 4) for v in grid_values],
+        median=median,
+        lower=lower,
+        upper=upper,
+        baseline=[round(float(last_observed), 4)] * request.horizon,
+        covariates=covariate_names,
+        forecast_covariates=list(forecast_names),
+        note=(
+            "TiRex-2 zero-shot on the raw curve — this crop has no calendar in the "
+            "shipped season model, so the stronger crop-calendar forecast is not "
+            "available here"
+            + (
+                f", conditioned on {len(covariate_names)} weather covariates"
+                if covariate_names
+                else ", on the index history alone"
+            )
+            + ". Measured on 2638 Austrian windows it is level with persistence on "
+            "point accuracy and ahead on calibrated uncertainty; the 10-90% band is "
+            "the honest part of this forecast." + forecast_note
+        ),
+    )
+
+
+def _window(
+    context: list[float],
+    horizon: int,
+    dates: list[date],
+    step: timedelta,
+    past: Any = None,
+    future: Any = None,
+) -> Any:
+    """Build the single-target ForecastWindow the adapter expects."""
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+
+    array = np.asarray([context], dtype=float)
+    return ForecastWindow(
+        target_context=array,
+        target_horizon=np.full((1, horizon), np.nan),
+        past_context=past,
+        future_full=future,
+        target_names=("value",),
+        timestamps=pd.DatetimeIndex(
+            [pd.Timestamp(d) for d in dates]
+            + [pd.Timestamp(dates[-1] + step * (i + 1)) for i in range(horizon)]
+        ),
+        observed_context=np.isfinite(array[0]).astype(float),
+        observed_horizon=np.zeros(horizon),
+        latitude=0.0,
+        longitude=0.0,
+    )
+
+
+#: Weather variables fed to the forecast as past covariates. Temperature drives
+#: development, rain and evapotranspiration drive water supply and demand, and
+#: sunshine drives assimilation — between them they are most of what makes a canopy
+#: grow or stop growing.
+FORECAST_COVARIATES = ("TN", "TX", "RR", "SA")
+
+
+def _weather_covariates(
+    request: ForecastRequest, grid_dates: list[date], step: timedelta
+) -> tuple[Any, list[str]]:
+    """Weather on the forecast's own grid, as past covariates.
+
+    Returns `(None, [])` when the caller gave no location, asked to skip weather, or
+    the weather service is unavailable — a forecast without covariates is worse but
+    still valid, so this degrades rather than failing.
+    """
+    import numpy as np
+
+    if not request.use_weather or request.lat is None or request.lon is None:
+        return None, []
+
+    try:
+        with GeoSphereSource() as source:
+            series = source.fetch_daily(
+                PointQuery(
+                    lat=request.lat,
+                    lon=request.lon,
+                    start=grid_dates[0],
+                    end=grid_dates[-1] + step,
+                ),
+                parameters=list(FORECAST_COVARIATES),
+            )
+    except (SourceError, ValueError) as exc:
+        logger.warning("weather covariates unavailable: %s", exc)
+        return None, []
+
+    # Daily weather onto the (coarser) forecast grid: sums accumulate, states average.
+    by_day = {stamp.date(): index for index, stamp in enumerate(series.timestamps)}
+    rows: list[list[float]] = []
+    names: list[str] = []
+
+    for name in FORECAST_COVARIATES:
+        values = series.variables.get(name)
+        if values is None:
+            continue
+        accumulating = name in ("RR", "SA")
+        row: list[float] = []
+        for start_of_bin in grid_dates:
+            bucket: list[float] = []
+            for offset in range(step.days):
+                index = by_day.get(start_of_bin + timedelta(days=offset))
+                if index is None:
+                    continue
+                value = values[index]
+                if value is not None:
+                    bucket.append(float(value))
+            if not bucket:
+                row.append(float("nan"))
+            else:
+                row.append(sum(bucket) if accumulating else sum(bucket) / len(bucket))
+        rows.append(row)
+        names.append(name)
+
+    if not rows:
+        return None, []
+    return np.asarray(rows, dtype=float), names
+
+
+def _calendar_covariates(grid_dates: list[date], horizon: int, step: timedelta) -> Any:
+    """Day-of-year as a sine/cosine pair, over context and horizon.
+
+    The only future covariate that is honestly known: the calendar. Real weather
+    forecasts reach a few days, not the thirty this horizon spans, so putting weather
+    here would be telling the model something nobody knows.
+    """
+    import numpy as np
+
+    all_dates = grid_dates + [grid_dates[-1] + step * (i + 1) for i in range(horizon)]
+    day_of_year = np.asarray([d.timetuple().tm_yday for d in all_dates], dtype=float)
+    angle = 2 * np.pi * day_of_year / 365.25
+    return np.vstack([np.sin(angle), np.cos(angle)])
+
+
+#: AROME parameters used as real future covariates. Kept small and cheap: temperature
+#: and accumulated precipitation are the two variables most directly tied to
+#: near-term canopy development.
+FORECAST_WEATHER_PARAMETERS = ("t2m", "rr_acc")
+
+#: Those of the above that arrive accumulated since the forecast's reference time
+#: rather than per step, and so must be differenced rather than summed.
+ACCUMULATED_FORECAST_PARAMETERS = frozenset({"rr_acc"})
+
+
+def rise_per_bin(totals: list[float | None]) -> list[float]:
+    """Per-bin increments of a cumulative series such as AROME's `rr_acc`.
+
+    `rr_acc` is precipitation accumulated since the forecast's reference time, not a
+    per-step total — docs/research/data-sources.md calls it "akkumulierter
+    Niederschlag", and a live series is monotone non-decreasing. Summing its samples
+    would add cumulative readings to one another, yielding a figure that grows with
+    elapsed forecast hours whether or not it rains; the rain that fell within a bin is
+    the *rise* in the accumulation across it.
+
+    SPARTACUS `RR`, aggregated in `_weather_covariates`, genuinely is a per-day total,
+    so the plain `sum` there is correct — the near-identical meaning of the two names
+    is what makes this easy to get wrong.
+
+    A bin with no samples is NaN and leaves the baseline untouched, so the next bin
+    with data measures its rise from the last bin that had any. A *fall* means the
+    series crossed into a newer issuance that restarted its counter, so the baseline
+    resets rather than reporting negative rainfall.
+    """
+    row: list[float] = []
+    baseline: float | None = None
+    for total in totals:
+        if total is None:
+            row.append(float("nan"))
+            continue
+        if baseline is None or total < baseline:
+            # No baseline yet (the first bin carrying data), or a fall — the series
+            # crossed into a newer issuance that restarted its counter. Either way the
+            # accumulation is measured from zero.
+            row.append(total)
+        else:
+            row.append(total - baseline)
+        baseline = total
+    return row
+
+
+def _forecast_weather_covariates(
+    request: ForecastRequest, grid_dates: list[date], horizon: int, step: timedelta
+) -> tuple[Any, list[str]]:
+    """Real AROME forecast values as future covariates, where the forecast reaches.
+
+    AROME (`nwp-v1`) covers only ~60h ahead, refreshed every 3h — far short of a
+    multi-week horizon. This is therefore the one place in the pipeline that puts a
+    real future weather value into a future covariate, and only for grid steps the
+    forecast actually spans; every other step (all of context, and horizon steps
+    beyond ~60h) stays NaN, which TiRex-2 handles natively. See
+    docs/research/data-sources.md #2.1 for the verified horizon and
+    docs/research/forecasting.md for why this cannot be offline-backtested — GeoSphere
+    keeps no archive of past forecast issuances, only the current one.
+    """
+    import numpy as np
+
+    if not request.use_weather or request.lat is None or request.lon is None:
+        return None, []
+
+    # AROME only ever covers the next ~60h, so a horizon ending in the past cannot
+    # overlap it and the fetch would return an all-NaN block to be discarded. Skipping
+    # it keeps replays of historical seasons — the common case in a backtest — from
+    # paying a round trip against a keyless, rate-limited service for nothing.
+    horizon_end = grid_dates[-1] + step * horizon
+    if horizon_end < date.today() - timedelta(days=1):
+        return None, []
+
+    try:
+        with GeoSphereSource() as source:
+            series = source.fetch_forecast(
+                PointQuery(
+                    lat=request.lat,
+                    lon=request.lon,
+                    start=grid_dates[0],
+                    end=grid_dates[-1] + step,
+                ),
+                parameters=list(FORECAST_WEATHER_PARAMETERS),
+            )
+    except (SourceError, ValueError) as exc:
+        logger.warning("forecast weather covariates unavailable: %s", exc)
+        return None, []
+
+    if not series.timestamps:
+        return None, []
+
+    future_dates = [grid_dates[-1] + step * (i + 1) for i in range(horizon)]
+    all_dates = grid_dates + future_dates
+
+    by_day: dict[date, list[int]] = {}
+    for index, stamp in enumerate(series.timestamps):
+        by_day.setdefault(stamp.date(), []).append(index)
+
+    rows: list[list[float]] = []
+    names: list[str] = []
+    for name in FORECAST_WEATHER_PARAMETERS:
+        values = series.variables.get(name)
+        if values is None:
+            continue
+        buckets: list[list[float]] = []
+        for bin_start in all_dates:
+            bucket: list[float] = []
+            for offset in range(step.days):
+                for i in by_day.get(bin_start + timedelta(days=offset), []):
+                    value = values[i]
+                    if value is not None:
+                        bucket.append(float(value))
+            buckets.append(bucket)
+
+        if name in ACCUMULATED_FORECAST_PARAMETERS:
+            row = rise_per_bin([max(b) if b else None for b in buckets])
+        else:
+            row = [sum(b) / len(b) if b else float("nan") for b in buckets]
+        rows.append(row)
+        names.append(f"forecast_{name}")
+
+    if not rows or not any(np.isfinite(v) for row in rows for v in row):
+        return None, []
+    return np.asarray(rows, dtype=float), names
+
+
+#: Seasons of the field centre's history `/api/history` fetches by default.
+DEFAULT_HISTORY_YEARS = 4
+
+#: Sources whose failure leaves the correction short of features: GeoSphere weather
+#: (heat, rain, water balance), eBod soil, INVEKOS rotation.
+SITE_SOURCES = frozenset({"geosphere", "ebod", "invekos"})
+
+
+def _field_context(
+    request: ForecastRequest, crop: str, grid_dates: list[date], step: timedelta
+) -> tuple[list[date], list[float | None], Any, dict[int, str] | None, dict[str, str]]:
+    """The season forecast's context: the request's series, reaching back further.
+
+    With `lat`/`lon` the grid starts at the crop's season start at the latest — the
+    correction sums weather from there — and, with `history_years`, at the field
+    centre's earliest Sentinel-2 scene in those seasons. Weather and soil come for the
+    same grid (`dataset.site_covariates`), the crop rotation from INVEKOS. Without a
+    location it is the request's own grid, as before. Steps before the first
+    observation stay empty: training windows had the same leading gap where a series
+    began, and holding the first value flat would invent a canopy.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, season_start
+    from remote_sensing_crop_forecast.forecast.dataset import site_covariates
+
+    grid_values = _to_regular_grid(request.dates, request.values, step)[1]
+    crop_history = dict(request.crop_history or {}) or None
+    errors: dict[str, str] = {}
+    if request.lat is None or request.lon is None:
+        return grid_dates, grid_values, None, crop_history, errors
+
+    first = min(grid_dates[0], season_start(crop, pd.Timestamp(grid_dates[-1] + step)).date())
+    history: tuple[list[date], list[float | None]] = ([], [])
+    if request.history_years:
+        try:
+            found = _point_history(
+                round(request.lat, 5),
+                round(request.lon, 5),
+                grid_dates[0].year,
+                request.history_years,
+                request.metric,
+            )
+            keep = [i for i, day in enumerate(found[0]) if day < grid_dates[0]]
+            history = ([found[0][i] for i in keep], [found[1][i] for i in keep])
+        except (SourceError, ValueError) as exc:
+            errors["sentinel2"] = str(exc)
+        if history[0]:
+            first = min(first, history[0][0])
+    back = -(-(grid_dates[0] - first).days // step.days)
+    start = grid_dates[0] - step * back
+    dates, values = _to_regular_grid(
+        history[0] + list(request.dates), history[1] + list(request.values), step, start=start
+    )
+
+    covariates = None
+    try:
+        # Whole years, the same span `/api/history` fetches for this range, so its
+        # background call has already warmed this one — with or without history.
+        years = (
+            min(
+                dates[0].year,
+                grid_dates[0].year - (request.history_years or DEFAULT_HISTORY_YEARS),
+            ),
+            dates[-1].year,
+        )
+        bundle = _site_bundle(round(request.lat, 5), round(request.lon, 5), *years)
+        frame = site_covariates(bundle, pd.DatetimeIndex(dates))
+        covariates = np.vstack(
+            [
+                frame[name].to_numpy(dtype=float) if name in frame else np.full(len(dates), np.nan)
+                for name in SITE_COVARIATES
+            ]
+        )
+        rotation = {parcel.year: parcel.snar_code for parcel in bundle.crops if parcel.snar_code}
+        crop_history = {**rotation, **(crop_history or {})} or None
+        # Only the sources the correction reads: SoilGrids, say, is not one of them.
+        errors.update({k: v for k, v in bundle.errors.items() if k in SITE_SOURCES})
+    except (SourceError, ValueError) as exc:
+        errors["site"] = str(exc)
+    return dates, values, covariates, crop_history, errors
+
+
+@functools.lru_cache(maxsize=64)
+def _point_history(
+    lat: float, lon: float, before_year: int, years: int, metric: str
+) -> tuple[list[date], list[float | None]]:
+    """Clear Sentinel-2 scenes of `metric` at a point, over the `years` whole years
+    before `before_year`, despiked as the training series were. Cached on disk by the
+    source and here per process, keyed on whole years so `/api/history` warms exactly
+    what a forecast will ask for."""
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.collect import PointCollector, observations_to_frame
+    from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, despike_frame
+
+    query = PointQuery(
+        lat=lat, lon=lon, start=date(before_year - years, 1, 1), end=date(before_year - 1, 12, 31)
+    )
+    with PointCollector() as collector:
+        bundle = collector.collect(
+            query, include_weather=False, include_soil=False, include_crop=False
+        )
+    if "sentinel2" in bundle.errors and not bundle.observations:
+        raise SourceError(bundle.errors["sentinel2"])
+    frame = observations_to_frame(bundle, usable_only=True)
+    if frame.empty or metric not in frame:
+        return [], []
+    numeric = frame.select_dtypes(include="number")
+    numeric.index = pd.DatetimeIndex(numeric.index).tz_localize(None)
+    numeric, _ = despike_frame(
+        numeric,
+        columns=[c for c in DEFAULT_MIN_DEVIATION if c in numeric.columns],
+        min_absolute_deviation=DEFAULT_MIN_DEVIATION,
+    )
+    series = numeric[metric].dropna()
+    return [stamp.date() for stamp in series.index], [float(v) for v in series]
+
+
+@functools.lru_cache(maxsize=64)
+def _site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any:
+    """Weather, soil and crop rotation at a point over whole years, for the correction."""
+    from remote_sensing_crop_forecast.collect import PointCollector
+
+    query = PointQuery(lat=lat, lon=lon, start=date(first_year, 1, 1), end=date(last_year, 12, 31))
+    with PointCollector() as collector:
+        return collector.collect(query, include_satellite=False, include_soil=True)
+
+
+def _interpolate_interior(values: list[float | None]) -> list[float]:
+    """Fill gaps between observations linearly; leave the steps before the first and
+    after the last observation empty, as the training windows had them."""
+    import numpy as np
+
+    array = np.asarray([np.nan if v is None else v for v in values], dtype=float)
+    finite = np.flatnonzero(np.isfinite(array))
+    if finite.size == 0:
+        return [float("nan")] * len(values)
+    inside = np.arange(finite[0], finite[-1] + 1)
+    array[inside] = np.interp(inside, finite, array[finite])
+    return [float(v) for v in array]
+
+
+def _to_regular_grid(
+    dates: list[date], values: list[float | None], step: timedelta, start: date | None = None
+) -> tuple[list[date], list[float | None]]:
+    """Bin irregular observations onto a fixed step, averaging collisions.
+
+    The grid begins at `start` when given (on or before the first date), else at the
+    first date.
+    """
+    if not dates:
+        return [], []
+
+    start, end = (min(dates) if start is None else start), max(dates)
+    grid: list[date] = []
+    moment = start
+    while moment <= end:
+        grid.append(moment)
+        moment = moment + step
+
+    buckets: list[list[float]] = [[] for _ in grid]
+    for observed_date, value in zip(dates, values, strict=True):
+        if value is None:
+            continue
+        index = min(len(grid) - 1, (observed_date - start).days // step.days)
+        buckets[index].append(value)
+
+    binned: list[float | None] = [
+        (sum(bucket) / len(bucket)) if bucket else None for bucket in buckets
+    ]
+    return grid, binned
+
+
+def _interpolate(values: list[float | None]) -> list[float]:
+    """Fill gaps linearly using only the values present.
+
+    TiRex-2 accepts NaN, but measurement showed a dense context does better — LAI MAE
+    0.640 to 0.580 over 131 windows. See docs/research/forecasting.md.
+    """
+    import numpy as np
+
+    array = np.asarray([np.nan if v is None else v for v in values], dtype=float)
+    finite = np.flatnonzero(np.isfinite(array))
+    if finite.size == 0:
+        return [0.0] * len(values)
+    positions = np.arange(array.size, dtype=float)
+    return [float(v) for v in np.interp(positions, positions[finite], array[finite])]
+
+
+def _to_feature(feature: dict[str, Any]) -> dict[str, Any]:
+    """Reshape an INVEKOS feature into what the map needs, dropping the rest.
+
+    The raw features carry GML blobs and internal keys that would triple the payload
+    without telling the user anything.
+    """
+    properties = feature.get("properties") or {}
+    snar = _as_str(properties.get("snar_code"))
+
+    return {
+        "type": "Feature",
+        "geometry": feature.get("geometry"),
+        "properties": ParcelProperties(
+            parcel_id=_as_str(properties.get("geo_id")),
+            field_block_id=_as_str(properties.get("fs_kennung")),
+            snar_code=snar,
+            crop_name=properties.get("snar_bezeichnung"),
+            crop_group=crop_group(snar),
+            area_ha=_as_float(properties.get("sl_flaeche_brutto_ha")),
+            organic=(
+                None
+                if properties.get("kz_bio_oepul_jn") is None
+                else str(properties["kz_bio_oepul_jn"]).upper() == "J"
+            ),
+            single_growth_curve=has_single_growth_curve(snar),
+        ).model_dump(),
+    }
+
+
+def _known_metrics() -> set[str]:
+    from remote_sensing_crop_forecast.biophysical import VARIABLES
+    from remote_sensing_crop_forecast.indices import INDEX_FUNCTIONS
+
+    return set(INDEX_FUNCTIONS) | set(VARIABLES)
+
+
+def _forecasting_available() -> bool:
+    try:
+        import tirex2  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _as_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _as_float(value: Any) -> float | None:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+app = create_app()
+
+__all__ = ["ATTRIBUTIONS", "app", "create_app"]

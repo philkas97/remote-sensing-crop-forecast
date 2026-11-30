@@ -1,0 +1,13 @@
+crop,fit_curves,fit_windows,test_windows,timescale_days
+winter_wheat,268,792,630,20.0
+winter_barley,96,287,129,20.0
+winter_rye_triticale,75,210,69,20.0
+winter_rapeseed,24,72,51,45.0
+spring_cereal,26,75,48,20.0
+grain_maize,260,780,426,60.0
+silage_maize,160,477,216,45.0
+soybean,47,140,156,30.0
+sunflower_pumpkin,18,54,57,20.0
+sugar_beet,28,83,63,45.0
+potato,8,23,30,20.0
+grassland_forage,109,313,119,45.0

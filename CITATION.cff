@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software or its results, please cite it as below."
+title: "remote-sensing-crop-forecast: season forecasts of crop canopies in Austria from free satellite, weather, soil and crop data"
+type: software
+authors:
+  - family-names: Kastenhofer
+    given-names: Philipp
+repository-code: "https://github.com/philkas97/remote-sensing-crop-forecast"
+license: MIT
+version: 0.1.0
+date-released: 2026-11-28
+keywords:
+  - remote sensing
+  - Sentinel-2
+  - leaf area index
+  - crop forecasting
+  - TiRex-2
+  - Austria
