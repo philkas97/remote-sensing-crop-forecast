@@ -24,7 +24,8 @@ are **picked** good cases, two below and two above the usual curve (43 of 131 fi
 pass the filter in [`scripts/make_showcase.py`](scripts/make_showcase.py); the median
 field's error is 0.63, against 0.13–0.23 here). The bars are the honest part: mean
 error over every held-out forecast of all 12 crops. Typical cases, one per crop, are
-under [Results](#results).*
+under [Results](#results); forecasts that failed are under
+[Where it fails](#where-it-fails).*
 
 ## How it works
 
@@ -153,7 +154,18 @@ length and in the part of the cycle they cross — so they are not averaged. 15 
 worse. CRPS and all pairings: [`docs/results/`](docs/results). Reproduce with
 `scripts/crop_backtest.py`.
 
-**Where it is weak — read this before using it:**
+### Where it fails
+
+Read this before using it. A quarter of the 1994 held-out forecasts are off by more
+than 1 LAI on average — three in four for sugar beet, one in two for grassland, one in
+eleven for winter wheat.
+
+![Three held-out forecasts that missed: a grassland field mown days after the 5 May 2025 forecast, a soybean field that stayed bare until August 2024 while the forecast grew it normally, and a sugar beet field that peaked in early July 2024 and fell by September while the forecast kept rising](docs/figures/limitations.png)
+
+*Three forecasts that went wrong, picked from the worst of their crop to show how it
+fails: a cut, a field that stayed bare (sown late, or re-sown — the data does not say),
+and a beet canopy that peaked and fell weeks early. Drawn by
+[`scripts/make_showcase.py`](scripts/make_showcase.py) with the model as scored.*
 
 - **Sugar beet from July on.** Beet keeps its canopy until a harvest that can fall
   anywhere from September to November, so its calendar is a poor reference: from

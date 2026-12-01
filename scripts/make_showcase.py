@@ -11,6 +11,11 @@ forecast error below 0.55, chosen to show a field below and fields above the usu
 curve. `--list` prints every candidate with its error, so the pick can be checked.
 The bar chart underneath is the honest part: mean error over all 1,994 held-out
 forecasts, read from `docs/results/crop_season_summary.csv`.
+
+It also draws `docs/figures/limitations.png` for the README's "Where it fails": three
+held-out forecasts of other crops that missed (`FAILURES`, picked from the worst of
+their crop), under the share of all held-out forecasts off by more than 1 LAI, read
+from `data/experiments/crop_season/windows.csv`.
 """
 
 # ruff: noqa: RUF001 — figure text uses typographic dashes on purpose.
@@ -48,12 +53,28 @@ PICKS = [
     (48.68484, 15.83207, 2025),
     (48.01490, 13.45687, 2025),
 ]
+# Three held-out forecasts that went wrong, for `docs/figures/limitations.png`:
+# (crop, forecast date, latitude, longitude, year, title, what happened).
+FAILURES = [
+    ("grassland_forage", "may01", 47.34474, 11.66140, 2025, "Grassland", "mown days later"),
+    ("soybean", "jun01", 47.05787, 16.46515, 2024, "Soybean", "stayed bare until August"),
+    ("sugar_beet", "jun01", 48.20742, 15.88166, 2024, "Sugar beet", "peaked and fell early"),
+]
 SITE_DIRS = ("data/sites", "data/wheat")
 BLUE, ORANGE, GREY = "#257de0", "#e8692a", "#9aa29e"
 INK, MUTED, BG, RULE = "#16201b", "#5a6560", "#f7f9f8", "#c9d1cd"
+MISS = "#b3261e"
 
 
-def forecasts(scored: Path, device: str) -> list[dict]:
+def forecasts(
+    scored: Path,
+    device: str,
+    crop: str = "winter_wheat",
+    origin: str | None = None,
+    years: tuple[int, ...] = (2024, 2025),
+    sites: tuple[tuple[float, float], ...] | None = None,
+) -> list[dict]:
+    """Every held-out season of `crop` forecast from `origin` (default: its first)."""
     spec = FeatureSpec(
         targets=("lai",),
         past_covariates=SITE_COVARIATES,
@@ -64,23 +85,30 @@ def forecasts(scored: Path, device: str) -> list[dict]:
         interpolate_targets=True,
         min_observed_fraction=0.15,
     )
-    calendar = CROP_CALENDARS["winter_wheat"]
+    calendar = CROP_CALENDARS[crop]
+    origins = [o for o in calendar.origins if origin in (None, o[0])][:1]
     windows = []
     for folder in SITE_DIRS:
         lines = Path(folder, "sites.jsonl").read_text().splitlines()
-        sites = [SampleSite(**json.loads(line)) for line in lines]
+        found = [SampleSite(**json.loads(line)) for line in lines]
+        if sites is not None:
+            found = [
+                s
+                for s in found
+                if any(abs(s.lat - a) < 1e-3 and abs(s.lon - b) < 1e-3 for a, b in sites)
+            ]
         windows += load_origin_windows(
             Path(folder) / "series",
-            sites,
+            found,
             spec,
-            years=[2024, 2025],
-            origins=[calendar.origins[0]],
+            years=list(years),
+            origins=origins,
             horizon_end=calendar.horizon_end,
             snar_codes=calendar.snar_codes,
         )
     windows = [w for w in windows if np.isfinite(w.target_horizon).sum() >= 8]
     model = CropSeasonModel.load(scored)
-    profile = model.profiles["winter_wheat"]
+    profile = model.profiles[crop]
     predictions = CropSeasonForecaster(model, TiRexForecaster(device=device)).predict_batch(windows)
     out = []
     for window, fan in zip(windows, predictions, strict=True):
@@ -351,11 +379,69 @@ def draw(rows: list[dict], summary: pd.DataFrame, out: Path) -> None:
     plt.close(fig)
 
 
+def draw_limitations(rows: list[dict], windows: pd.DataFrame, out: Path) -> None:
+    """Three forecasts that missed, under the share of held-out forecasts that miss."""
+    scored = windows[windows.model == "crop_season"]
+    off = scored.groupby("crop_key").mae.apply(lambda e: float((e > 1).mean()))
+    fig = plt.figure(figsize=(12, 6.4), dpi=100, facecolor=BG)
+    fig.text(
+        0.06, 0.94, "Where the forecast fails", fontsize=26, fontweight="bold", color=INK, va="top"
+    )
+    fig.text(
+        0.06,
+        0.855,
+        (
+            f"{(scored.mae > 1).mean():.0%} of the {len(scored):,} held-out forecasts are off "
+            f"by more than 1 LAI on average: sugar beet {off['sugar_beet']:.0%},\n"
+            f"grassland {off['grassland_forage']:.0%}, winter wheat {off['winter_wheat']:.0%}. "
+            "When to mow, sow or harvest is the farmer's decision —\n"
+            "the satellite cannot see it coming."
+        ).replace("%", " %"),
+        fontsize=15,
+        color=MUTED,
+        va="top",
+        linespacing=1.45,
+    )
+    for x, (row, pick) in zip((0.08, 0.40, 0.72), zip(rows, FAILURES, strict=True), strict=True):
+        ax = fig.add_axes((x, 0.11, 0.25, 0.44))
+        origin = _panel(ax, row, big=False)
+        name, note = pick[-2:]
+        ax.set_title(f"{name} · {origin:%-d %b %Y}", loc="left", fontsize=16, color=INK, pad=30)
+        ax.text(
+            0,
+            1.04,
+            f"missed: {note}",
+            transform=ax.transAxes,
+            fontsize=16,
+            color=MISS,
+            fontweight="bold",
+            va="bottom",
+        )
+        ax.tick_params(labelsize=12)
+    fig.text(
+        0.06,
+        0.025,
+        "Grey: satellite before the forecast date · blue: forecast and 80 % band · "
+        "dashed: the crop's usual curve · ×: what happened",
+        fontsize=12,
+        color=MUTED,
+        va="center",
+    )
+    fig.savefig(out, dpi=100, facecolor=BG)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scored-model", default="data/experiments/crop_season/scored_model.json")
     parser.add_argument("--results", default="docs/results/crop_season_summary.csv")
     parser.add_argument("--out", default="docs/figures/showcase.png")
+    parser.add_argument("--limitations-out", default="docs/figures/limitations.png")
+    parser.add_argument(
+        "--windows",
+        default="data/experiments/crop_season/windows.csv",
+        help="Per-forecast scores from crop_backtest.py, for the share that misses",
+    )
     parser.add_argument("--device", default="cpu", help="TiRex-2 device: cpu, mps or cuda")
     parser.add_argument("--list", action="store_true", help="Print the candidates and stop")
     args = parser.parse_args()
@@ -383,6 +469,12 @@ def main() -> None:
         return
     draw(rows, pd.read_csv(args.results), Path(args.out))
     print(f"wrote {args.out}")
+    failures = [
+        _find(forecasts(scored, args.device, crop, origin, (year,), ((lat, lon),)), lat, lon, year)
+        for crop, origin, lat, lon, year, *_ in FAILURES
+    ]
+    draw_limitations(failures, pd.read_csv(args.windows), Path(args.limitations_out))
+    print(f"wrote {args.limitations_out}")
 
 
 if __name__ == "__main__":
