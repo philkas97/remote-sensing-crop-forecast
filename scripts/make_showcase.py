@@ -34,7 +34,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES
+from remote_sensing_crop_forecast.forecast.correction import window_covariates
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
 from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
@@ -75,9 +75,10 @@ def forecasts(
     sites: tuple[tuple[float, float], ...] | None = None,
 ) -> list[dict]:
     """Every held-out season of `crop` forecast from `origin` (default: its first)."""
+    model = CropSeasonModel.load(scored)
     spec = FeatureSpec(
         targets=("lai",),
-        past_covariates=SITE_COVARIATES,
+        past_covariates=window_covariates(model.correction.groups),
         future_covariates=(),
         freq="5D",
         context_length=460,
@@ -107,7 +108,6 @@ def forecasts(
             snar_codes=calendar.snar_codes,
         )
     windows = [w for w in windows if np.isfinite(w.target_horizon).sum() >= 8]
-    model = CropSeasonModel.load(scored)
     profile = model.profiles[crop]
     predictions = CropSeasonForecaster(model, TiRexForecaster(device=device)).predict_batch(windows)
     out = []

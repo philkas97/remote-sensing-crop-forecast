@@ -258,7 +258,7 @@ def season(
 
     from remote_sensing_crop_forecast.forecast.baselines import AnchoredClimatology, LastValue
     from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
-    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, field_memory
+    from remote_sensing_crop_forecast.forecast.correction import field_memory, window_covariates
     from remote_sensing_crop_forecast.forecast.crops import calendar_for
     from remote_sensing_crop_forecast.forecast.dataset import (
         build_feature_frame,
@@ -310,9 +310,10 @@ def season(
     with PointCollector() as collector:
         # Weather and soil feed the correction (never TiRex-2), as in training.
         bundle = collector.collect(query, include_soil=True)
+    groups = () if model.correction is None else model.correction.groups
     spec = FeatureSpec(
         targets=(target,),
-        past_covariates=SITE_COVARIATES,
+        past_covariates=window_covariates(groups),
         future_covariates=(),
         freq="5D",
         context_length=history_days // 5,

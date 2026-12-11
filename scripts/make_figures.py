@@ -190,7 +190,7 @@ def example_forecasts(
     `model` must be the scored one, fitted on the fit seasons only: the shipped model
     has seen 2024-2026, and its examples would look better than the table says.
     """
-    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES
+    from remote_sensing_crop_forecast.forecast.correction import window_covariates
     from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
     from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows
     from remote_sensing_crop_forecast.forecast.features import FeatureSpec
@@ -200,7 +200,8 @@ def example_forecasts(
 
     spec = FeatureSpec(
         targets=("lai",),
-        past_covariates=SITE_COVARIATES,  # weather and soil for the correction
+        # Weather and soil for the correction, plus what its feature groups read.
+        past_covariates=window_covariates(model.correction.groups),
         future_covariates=(),
         freq="5D",
         context_length=460,

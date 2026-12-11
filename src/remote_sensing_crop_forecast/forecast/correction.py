@@ -112,6 +112,8 @@ class FeatureGroup:
     name: str
     columns: tuple[str, ...]
     compute: Callable[[ForecastWindow, str], Mapping[str, Any]]
+    #: Past covariates the window must carry beyond `SITE_COVARIATES`.
+    covariates: tuple[str, ...] = ()
 
 
 #: Every known group, by name (`register_group`).
@@ -146,6 +148,14 @@ def feature_names(groups: Sequence[str] = ()) -> tuple[str, ...]:
     names = list(FEATURES)
     for name in groups:
         names.extend(_group(name).columns)
+    return tuple(names)
+
+
+def window_covariates(groups: Sequence[str] = ()) -> tuple[str, ...]:
+    """The past covariates a window needs for the correction with `groups` on."""
+    names = list(SITE_COVARIATES)
+    for name in groups:
+        names.extend(c for c in _group(name).covariates if c not in names)
     return tuple(names)
 
 
@@ -556,4 +566,5 @@ __all__ = [
     "season_start",
     "site_features",
     "step_features",
+    "window_covariates",
 ]

@@ -42,10 +42,10 @@ import pandas as pd
 from remote_sensing_crop_forecast.forecast.baselines import AnchoredClimatology, SeasonalClimatology
 from remote_sensing_crop_forecast.forecast.climatology import ClimatologyResidual
 from remote_sensing_crop_forecast.forecast.correction import (
-    SITE_COVARIATES,
     TreeEnsemble,
     feature_names,
     fit_band_scales,
+    window_covariates,
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
@@ -118,7 +118,7 @@ def main() -> None:
         targets=(args.target,),
         # Weather and soil for the correction only: the forecaster strips them before
         # TiRex-2 sees a window, and the TiRex-2 baselines are wrapped in `_Plain`.
-        past_covariates=SITE_COVARIATES,
+        past_covariates=window_covariates(args.features),
         future_covariates=(),
         freq="5D",
         context_length=args.context,

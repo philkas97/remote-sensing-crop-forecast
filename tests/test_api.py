@@ -653,3 +653,41 @@ def test_interior_interpolation_leaves_the_edges_empty():
     out = _interpolate_interior([None, 1.0, None, 3.0, None])
     assert math.isnan(out[0]) and math.isnan(out[-1])
     assert out[1:4] == [1.0, 2.0, 3.0]
+
+
+def test_a_located_forecast_fetches_what_the_models_feature_groups_read(
+    client: TestClient, monkeypatch
+):
+    from remote_sensing_crop_forecast.api import app as app_module
+    from remote_sensing_crop_forecast.forecast import season_model
+    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, TreeEnsemble
+    from remote_sensing_crop_forecast.forecast.phenology import TEMPERATURE_COLUMNS
+
+    def with_phenology():
+        model = _season_model_stub()
+        model.correction = TreeEnsemble(baseline=0.0, trees=[], groups=("phenology",))
+        return model
+
+    seen = []
+    predict = season_model.CropSeasonForecaster.predict
+
+    def spy(self, window):
+        seen.append(window.past_covariate_names)
+        return predict(self, window)
+
+    monkeypatch.setattr(season_model.CropSeasonForecaster, "predict", spy)
+    monkeypatch.setattr(app_module, "_season_model", with_phenology)
+    monkeypatch.setattr(app_module, "_tirex", _ZeroTirex)
+    _stub_site(monkeypatch, app_module)
+    request = {
+        "dates": [f"2024-04-{day:02d}" for day in range(1, 30, 5)],
+        "values": [2.0, 2.4, None, 3.1, 3.5, 3.9],
+        "snar_code": "138",
+        "horizon": 6,
+        "lat": 48.2,
+        "lon": 16.7,
+    }
+
+    assert client.post("/api/forecast", json=request).status_code == 200
+    assert seen[0][: len(SITE_COVARIATES)] == SITE_COVARIATES
+    assert set(TEMPERATURE_COLUMNS) <= set(seen[0])

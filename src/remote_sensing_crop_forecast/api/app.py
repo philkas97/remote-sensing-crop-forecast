@@ -490,7 +490,7 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
     import pandas as pd
 
     from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
-    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, field_memory
+    from remote_sensing_crop_forecast.forecast.correction import field_memory, window_covariates
     from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
     from remote_sensing_crop_forecast.forecast.season_model import (
         CORRECTION_TARGET,
@@ -519,8 +519,11 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
         grid_dates[-1], profile.calendar.horizon_end, step
     )
     capped = not request.horizon and horizon == MAX_HORIZON
+    # The site covariates plus whatever the model's feature groups read (ADR-0010).
+    groups = model.correction.groups if model.correction is not None else ()
+    covariate_names = window_covariates(groups)
     model_dates, model_values, covariates, crop_history, field_errors = _field_context(
-        request, profile.crop, grid_dates, step
+        request, profile.crop, grid_dates, step, covariate_names
     )
     observed = np.array([v is not None and np.isfinite(v) for v in model_values], dtype=float)
     context = np.asarray([_interpolate_interior(model_values)], dtype=float)
@@ -544,7 +547,7 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
         snar_code=request.snar_code,
         crop_history=crop_history,
         past_context=covariates,
-        past_covariate_names=SITE_COVARIATES if covariates is not None else (),
+        past_covariate_names=covariate_names if covariates is not None else (),
     )
 
     try:
@@ -1021,7 +1024,11 @@ SITE_SOURCES = frozenset({"geosphere", "ebod", "invekos"})
 
 
 def _field_context(
-    request: ForecastRequest, crop: str, grid_dates: list[date], step: timedelta
+    request: ForecastRequest,
+    crop: str,
+    grid_dates: list[date],
+    step: timedelta,
+    covariate_names: tuple[str, ...],
 ) -> tuple[list[date], list[float | None], Any, dict[int, str] | None, dict[str, str]]:
     """The season forecast's context: the request's series, reaching back further.
 
@@ -1036,7 +1043,7 @@ def _field_context(
     import numpy as np
     import pandas as pd
 
-    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, season_start
+    from remote_sensing_crop_forecast.forecast.correction import season_start
     from remote_sensing_crop_forecast.forecast.dataset import site_covariates
 
     grid_values = _to_regular_grid(request.dates, request.values, step)[1]
@@ -1084,7 +1091,7 @@ def _field_context(
         covariates = np.vstack(
             [
                 frame[name].to_numpy(dtype=float) if name in frame else np.full(len(dates), np.nan)
-                for name in SITE_COVARIATES
+                for name in covariate_names
             ]
         )
         rotation = {parcel.year: parcel.snar_code for parcel in bundle.crops if parcel.snar_code}

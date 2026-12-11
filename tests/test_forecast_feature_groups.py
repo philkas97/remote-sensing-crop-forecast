@@ -131,3 +131,71 @@ def test_fit_records_the_groups(toy_group):
     fitted = TreeEnsemble.fit(rows, target, groups=("toy",))
     assert fitted.groups == ("toy",)
     assert fitted.features == names
+
+
+def test_a_group_asks_the_window_for_its_covariates_once():
+    from remote_sensing_crop_forecast.forecast.correction import SITE_COVARIATES, window_covariates
+
+    group = FeatureGroup("needs", ("n",), lambda w, c: {}, covariates=("geosphere_TX", "gdd"))
+    register_group(group)
+    try:
+        assert window_covariates(()) == SITE_COVARIATES
+        assert window_covariates(("needs",)) == (*SITE_COVARIATES, "geosphere_TX")
+    finally:
+        correction.FEATURE_GROUPS.pop("needs", None)
+
+
+# -- built-in groups ---------------------------------------------------------------------
+
+
+def _weather_window(origin: str = "2025-05-16", warm: float = 0.0) -> ForecastWindow:
+    """Seven years of 5-day temperatures; `warm` degrees added to the current season."""
+    timestamps = pd.date_range("2018-09-01", origin, freq="5D")
+    n = len(timestamps)
+    doy = timestamps.dayofyear.to_numpy()
+    tm = 10 - 10 * np.cos(2 * np.pi * (doy - 15) / 365)
+    tm = np.where(timestamps >= pd.Timestamp("2024-10-01"), tm + warm, tm)
+    names = ("geosphere_TN", "geosphere_TM", "geosphere_TX")
+    timestamps = timestamps.append(pd.date_range(timestamps[-1], periods=5, freq="5D")[1:])
+    return ForecastWindow(
+        target_context=np.ones((1, n)),
+        target_horizon=np.ones((1, 4)),
+        past_context=np.vstack([tm - 5, tm, tm + 5]),
+        future_full=None,
+        target_names=("lai",),
+        timestamps=timestamps,
+        observed_context=np.ones(n),
+        observed_horizon=np.ones(4),
+        latitude=48.2,
+        longitude=16.7,
+        snar_code="138",
+        label="may15",
+        past_covariate_names=names,
+    )
+
+
+def test_phenology_is_a_built_in_group_that_reads_temperature():
+    names = feature_names(("phenology",))
+    assert names[len(FEATURES) :] == ("dev_origin", "dev_anom", "vern_frac")
+    from remote_sensing_crop_forecast.forecast.correction import window_covariates
+
+    assert {"geosphere_TN", "geosphere_TM", "geosphere_TX"} <= set(
+        window_covariates(("phenology",))
+    )
+
+
+def test_phenology_runs_ahead_in_a_warm_season_and_vernalises_winter_crops_only():
+    normal = group_features(_weather_window(), "winter_wheat", ("phenology",))[0]
+    warm = group_features(_weather_window(warm=2.0), "winter_wheat", ("phenology",))[0]
+    maize = group_features(_weather_window(warm=2.0), "grain_maize", ("phenology",))[0]
+    dev_origin, dev_anom, vern = 0, 1, 2
+    assert warm[dev_origin] > normal[dev_origin] > 0
+    assert warm[dev_anom] > 5.0
+    assert abs(normal[dev_anom]) < 3.0
+    assert 0.9 < normal[vern] <= 1.0  # by mid-May a winter has vernalised wheat
+    assert np.isnan(maize[vern])
+
+
+def test_phenology_without_temperature_is_nan():
+    block = group_features(_window(), "winter_wheat", ("phenology",))
+    assert np.isnan(block).all()

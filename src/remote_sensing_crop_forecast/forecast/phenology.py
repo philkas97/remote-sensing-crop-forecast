@@ -14,7 +14,8 @@ crops. Development units are its sum from the season start (r_max = 1 per day).
 
 The quantity of interest is the **anomaly**: units reached by the forecast date minus
 the mean the same site reached by the same date in its *earlier* seasons, all read
-from a window's own context. **Not wired into the correction**: in the backtest
+from a window's own context. The correction gets it as the optional feature group
+`phenology` (`forecast/feature_groups.py`, ADR-0010). As `dev_anom` alone, in the backtest
 (`crop_backtest.py`, fit 2019-2023, test 2024-2026, 1994 windows) it cost 0.5 % MAE
 [-1.0, -0.1]. Its gain shows only once the trees have seen another warm season
 (forward-chained: 2025 +10.5 % after training on 2024, 2026 -4.4 %), see
@@ -136,6 +137,33 @@ def development_units(
     return float(np.nansum(f_t * f_p * f_v) * step_days)
 
 
+def vernalisation_fraction(
+    timestamps: pd.DatetimeIndex,
+    temperature: np.ndarray,
+    crop: str,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+) -> float:
+    """How far a winter crop's cold requirement is met by `end`, 0 to 1.
+
+    Wang-Engel vernalisation: effective days from the response to the mean
+    temperature, summed from `start`, through the same sigmoid `development_units`
+    applies. NaN for crops that need no vernalisation or where the span is not covered.
+    """
+    if crop not in WINTER or len(timestamps) < 2:
+        return float("nan")
+    picked = (timestamps >= start) & (timestamps <= end)
+    if not picked.any() or timestamps[0] > start:
+        return float("nan")
+    tm = np.asarray(temperature[1], dtype=float)[picked]
+    if np.isnan(tm).mean() > 1 / 3:
+        return float("nan")
+    step_days = float(np.median(np.diff(timestamps.values).astype("timedelta64[s]").astype(float)))
+    step_days /= 86_400.0
+    days = float(np.nansum(beta_response(tm, *VERNALISATION)) * step_days)
+    return days**5 / (VERNALISATION_HALF_DAYS**5 + days**5)
+
+
 def development_anomaly(
     timestamps: pd.DatetimeIndex,
     temperature: np.ndarray,
@@ -174,4 +202,5 @@ __all__ = [
     "development_anomaly",
     "development_units",
     "season_start",
+    "vernalisation_fraction",
 ]
