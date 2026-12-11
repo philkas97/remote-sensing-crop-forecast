@@ -42,6 +42,7 @@ import pandas as pd
 from remote_sensing_crop_forecast.forecast.baselines import AnchoredClimatology, SeasonalClimatology
 from remote_sensing_crop_forecast.forecast.climatology import ClimatologyResidual
 from remote_sensing_crop_forecast.forecast.correction import (
+    FEATURES,
     TreeEnsemble,
     feature_names,
     fit_band_scales,
@@ -88,6 +89,11 @@ def main() -> None:
     parser.add_argument("--context", type=int, default=460, help="Context steps of 5 days")
     parser.add_argument("--min-observed", type=float, default=0.15)
     parser.add_argument("--no-tirex", action="store_true")
+    parser.add_argument(
+        "--band-by-lead",
+        action="store_true",
+        help="calibrate the band per crop and lead bucket (correction.LEAD_EDGES)",
+    )
     parser.add_argument(
         "--per-crop",
         action="store_true",
@@ -186,6 +192,7 @@ def main() -> None:
             *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args),
             args.features,
             args.per_crop,
+            args.band_by_lead,
         )
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
@@ -404,7 +411,8 @@ def _fit_correction(
     anchored: np.ndarray,
     groups: Sequence[str] = (),
     per_crop: bool = False,
-) -> tuple[TreeEnsemble, dict[str, float], dict[str, TreeEnsemble]]:
+    band_by_lead: bool = False,
+) -> tuple[TreeEnsemble, dict[str, Any], dict[str, TreeEnsemble]]:
     """The shared correction, band scales from a season-by-season cross-fit and, with
     `per_crop`, a correction per crop where one beats the shared one.
 
@@ -437,7 +445,9 @@ def _fit_correction(
             crop_corrections[crop] = TreeEnsemble.fit(rows[mine], target[mine], groups, params)
             out_of_fold[mine] = oof
     truth = target + anchored[:, MEDIAN_INDEX]
-    return correction, fit_band_scales(crops, truth, anchored, out_of_fold), crop_corrections
+    leads = rows[:, FEATURES.index("lead")] if band_by_lead else None
+    bands = fit_band_scales(crops, truth, anchored, out_of_fold, leads=leads)
+    return correction, bands, crop_corrections
 
 
 def _leave_season_out(
@@ -513,6 +523,7 @@ def _refit_for_deployment(
             *_out_of_fold(curves, windows_by_crop, years, tirex, args),
             args.features,
             args.per_crop,
+            args.band_by_lead,
         )
         print(f"deployed band scales {band_scales}")
         return CropSeasonModel(deployed, correction, band_scales, crop_corrections)

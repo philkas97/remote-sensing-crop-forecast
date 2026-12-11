@@ -44,6 +44,7 @@ from remote_sensing_crop_forecast.forecast.correction import (
     field_memory,
     group_features,
     site_features,
+    step_band_scale,
     step_features,
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar, calendar_for
@@ -86,7 +87,7 @@ class CropSeasonModel:
         self,
         profiles: Mapping[str, CropProfile],
         correction: TreeEnsemble | None = None,
-        band_scales: Mapping[str, float] | None = None,
+        band_scales: Mapping[str, float | list[float]] | None = None,
         crop_corrections: Mapping[str, TreeEnsemble] | None = None,
     ) -> None:
         self.profiles = dict(profiles)
@@ -170,7 +171,10 @@ class CropSeasonModel:
         return cls(
             profiles,
             None if correction is None else TreeEnsemble.from_dict(correction),
-            {k: float(v) for k, v in payload.get("band_scales", {}).items()},
+            {
+                k: [float(x) for x in v] if isinstance(v, list) else float(v)
+                for k, v in payload.get("band_scales", {}).items()
+            },
             {
                 key: TreeEnsemble.from_dict(raw)
                 for key, raw in payload.get("crop_corrections", {}).items()
@@ -276,8 +280,12 @@ class CropSeasonForecaster:
             scale = self.model.band_scales.get(profile.crop, 1.0)
             for i, rows in zip(corrected, features, strict=True):
                 shift = ensemble.predict(rows)
+                window = windows[i]
+                stamps = window.timestamps
+                n = window.context_length
+                leads = (stamps[n : n + window.horizon] - stamps[n - 1]).days.to_numpy()
                 fans[i] = fans[i].copy()
-                fans[i][0] = apply_correction(fans[i][0], shift, scale)
+                fans[i][0] = apply_correction(fans[i][0], shift, step_band_scale(scale, leads))
         return [fill_gaps(fan) for fan in fans]
 
 

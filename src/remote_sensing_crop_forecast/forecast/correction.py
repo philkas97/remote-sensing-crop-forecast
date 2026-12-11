@@ -184,6 +184,11 @@ MIN_MEMORY_SCENES = 3
 #: its 10-90 % range (`fit_band_scales`).
 TARGET_COVERAGE = 0.80
 BAND_SCALES: tuple[float, ...] = tuple(round(0.8 + 0.05 * i, 2) for i in range(45))
+#: Lead times (days) that split the band scale of a crop into buckets, when it is fitted
+#: per lead (v2): up to 30 days, 30-60, 60-90, beyond.
+LEAD_EDGES: tuple[float, ...] = (30.0, 60.0, 90.0)
+#: Steps a lead bucket needs for its own scale; fewer keep the crop's scale.
+MIN_BUCKET_STEPS = 200
 
 #: scikit-learn settings the correction is fitted with. Fixed, not tuned on the
 #: scored seasons: chosen once on the fit seasons with leave-one-year-out, see
@@ -502,7 +507,7 @@ class TreeEnsemble:
 
 
 def apply_correction(
-    anchored: np.ndarray, correction: np.ndarray, band_scale: float = 1.0
+    anchored: np.ndarray, correction: np.ndarray, band_scale: float | np.ndarray = 1.0
 ) -> np.ndarray:
     """The anchored fan `(n_levels, horizon)` shifted by `correction` per step, its
     spread around the median scaled by `band_scale`.
@@ -515,6 +520,18 @@ def apply_correction(
     return np.asarray(median[None, :] + band_scale * (fan - fan[MEDIAN_INDEX][None, :]))
 
 
+def lead_buckets(leads: np.ndarray) -> np.ndarray:
+    """The `LEAD_EDGES` bucket of each lead in days (0 up to and including 30 days)."""
+    return np.asarray(np.digitize(np.asarray(leads, dtype=float), LEAD_EDGES, right=True))
+
+
+def step_band_scale(scale: float | Sequence[float], leads: np.ndarray) -> np.ndarray | float:
+    """A crop's band scale per horizon step: one number, or one per lead bucket."""
+    if isinstance(scale, (int, float)):
+        return float(scale)
+    return np.asarray(np.asarray(scale, dtype=float)[lead_buckets(leads)])
+
+
 def fit_band_scales(
     crops: Sequence[str],
     truth: np.ndarray,
@@ -522,7 +539,8 @@ def fit_band_scales(
     correction: np.ndarray,
     target: float = TARGET_COVERAGE,
     scales: Sequence[float] = BAND_SCALES,
-) -> dict[str, float]:
+    leads: np.ndarray | None = None,
+) -> dict[str, Any]:
     """Per crop, the smallest scale whose 10-90 % band holds `target` of the truths.
 
     `anchored` is `(n_steps, n_levels)`, `correction` the out-of-fold correction per
@@ -532,19 +550,31 @@ def fit_band_scales(
     """
     labels = np.asarray(crops)
     keep = np.isfinite(truth) & np.isfinite(anchored).all(axis=1)
-    out: dict[str, float] = {}
-    for crop in sorted(set(labels[keep].tolist())):
-        rows = keep & (labels == crop)
+
+    def smallest(rows: np.ndarray) -> float:
         y = truth[rows]
         fan = anchored[rows].T
         shift = np.where(np.isfinite(correction[rows]), correction[rows], 0.0)
-        chosen = scales[-1]
         for scale in scales:
             band = apply_correction(fan, shift, scale)
             if np.mean((y >= band[0]) & (y <= band[-1])) >= target:
-                chosen = scale
-                break
-        out[str(crop)] = float(chosen)
+                return float(scale)
+        return float(scales[-1])
+
+    out: dict[str, Any] = {}
+    for crop in sorted(set(labels[keep].tolist())):
+        rows = keep & (labels == crop)
+        overall = smallest(rows)
+        if leads is None:
+            out[str(crop)] = overall
+            continue
+        buckets = lead_buckets(leads)
+        out[str(crop)] = [
+            smallest(rows & (buckets == b))
+            if (rows & (buckets == b)).sum() >= MIN_BUCKET_STEPS
+            else overall
+            for b in range(len(LEAD_EDGES) + 1)
+        ]
     return out
 
 
@@ -552,6 +582,7 @@ __all__ = [
     "CROP_KEYS",
     "FEATURES",
     "FEATURE_GROUPS",
+    "LEAD_EDGES",
     "SITE_COVARIATES",
     "SITE_FEATURES",
     "TREE_PARAMS",
@@ -562,9 +593,11 @@ __all__ = [
     "field_memory",
     "fit_band_scales",
     "group_features",
+    "lead_buckets",
     "register_group",
     "season_start",
     "site_features",
+    "step_band_scale",
     "step_features",
     "window_covariates",
 ]

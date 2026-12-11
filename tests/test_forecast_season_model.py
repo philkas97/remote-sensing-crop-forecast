@@ -535,3 +535,48 @@ def test_crop_corrections_round_trip_and_a_v1_file_has_none(tmp_path):
     plain = CropSeasonModel({"winter_wheat": profile}, TreeEnsemble(0.1, []))
     assert "crop_corrections" not in plain.to_dict()
     assert CropSeasonModel.from_dict(plain.to_dict()).crop_corrections == {}
+
+
+# -- band scales per lead (v2) ----------------------------------------------------------
+
+
+def test_band_scales_per_lead_widen_only_the_leads_that_need_it():
+    from remote_sensing_crop_forecast.forecast.correction import LEAD_EDGES, fit_band_scales
+
+    rng = np.random.default_rng(0)
+    n = 4000
+    fan = np.tile(np.linspace(-1, 1, N_LEVELS), (2 * n, 1))
+    early = rng.normal(0, 0.5, n)  # short leads: the band is wide enough
+    late = rng.normal(0, 1.5, n)  # long leads: it needs ~1.9x
+    leads = np.concatenate([np.full(n, 10.0), np.full(n, 100.0)])
+    scales = fit_band_scales(
+        np.array(["a"] * 2 * n),
+        np.concatenate([early, late]),
+        fan,
+        np.zeros(2 * n),
+        leads=leads,
+    )
+    assert len(scales["a"]) == len(LEAD_EDGES) + 1
+    assert scales["a"][0] == pytest.approx(0.8)
+    assert 1.8 <= scales["a"][-1] <= 2.05
+
+
+def test_band_scales_per_lead_round_trip_and_apply_by_step(tmp_path):
+    from remote_sensing_crop_forecast.forecast.correction import LEAD_EDGES
+
+    model = _model(shift=0.0)
+    per_lead = [1.0] + [2.0] * len(LEAD_EDGES)
+    model.band_scales = {"winter_wheat": per_lead}
+    model.save(tmp_path / "model.json")
+    loaded = CropSeasonModel.load(tmp_path / "model.json")
+    assert loaded.band_scales == {"winter_wheat": per_lead}
+
+    window = _window(horizon=10)  # 5-day steps: leads 5 .. 50 days
+    anchored = AnchoredClimatology(loaded.profiles["winter_wheat"].climatology, 20.0).predict(
+        window
+    )[0]
+    result = CropSeasonForecaster(loaded, _ConstantModel(0.0)).predict(window)[0]
+    width, usual = result[-1] - result[0], anchored[-1] - anchored[0]
+    leads = 5 * np.arange(1, 11)
+    assert np.allclose(width[leads <= LEAD_EDGES[0]], usual[leads <= LEAD_EDGES[0]])
+    assert np.allclose(width[leads > LEAD_EDGES[0]], 2 * usual[leads > LEAD_EDGES[0]])
