@@ -15,7 +15,11 @@ import numpy as np
 import pandas as pd
 
 from remote_sensing_crop_forecast.forecast import phenology
-from remote_sensing_crop_forecast.forecast.correction import FeatureGroup, register_group
+from remote_sensing_crop_forecast.forecast.correction import (
+    RECENT_DAYS,
+    FeatureGroup,
+    register_group,
+)
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.outlook import OutlookTable
 
@@ -97,5 +101,64 @@ register_group(
         name="weather_outlook",
         columns=("fc_tm_anom", "fc_rr_anom", "fc_tm_sd", "fc_cover"),
         compute=_weather_outlook,
+    )
+)
+
+
+# -- field_analog: the field's own earlier seasons of the same crop ---------------------
+
+#: Days around a date whose scenes count as "on that date" in an earlier season.
+ANALOG_DAYS = 10
+
+
+def _field_analog(window: ForecastWindow, crop: str) -> dict[str, Any]:
+    """What this field's earlier seasons of the same crop looked like on each step's date.
+
+    `analog_lai`: the mean, over those seasons, of the observed target within
+    `ANALOG_DAYS` of the step's date shifted into that season; `analog_dep`: this
+    season's last month against the same seasons on the forecast date (how far ahead or
+    behind it runs); `analog_n`: how many seasons there were. The existing `memory`
+    feature is one departure from the calendar over whole seasons of any crop; this is
+    the same crop only, per step, in the field's own units.
+    """
+    from remote_sensing_crop_forecast.forecast.crops import calendar_for
+
+    n = window.context_length
+    timestamps = pd.DatetimeIndex(window.timestamps)
+    context = timestamps[:n]
+    origin = pd.Timestamp(context[-1])
+    values = np.asarray(window.target_context[0], dtype=float)
+    seen = (np.asarray(window.observed_context) > 0) & np.isfinite(values)
+    years = sorted(
+        int(year)
+        for year, snar in (window.crop_history or {}).items()
+        if int(year) < origin.year and (cal := calendar_for(snar)) is not None and cal.key == crop
+    )
+
+    def around(day: pd.Timestamp) -> float:
+        near = seen & (np.abs((context - day).days) <= ANALOG_DAYS)
+        return float(np.mean(values[near])) if near.any() else float("nan")
+
+    def analog(day: pd.Timestamp) -> float:
+        found = [around(day - pd.DateOffset(years=origin.year - year)) for year in years]
+        found = [v for v in found if np.isfinite(v)]
+        return float(np.mean(found)) if found else float("nan")
+
+    steps = timestamps[n : n + window.horizon]
+    recent = seen & (context > origin - pd.Timedelta(days=RECENT_DAYS))
+    now = float(np.mean(values[recent])) if recent.any() else float("nan")
+    return {
+        "analog_lai": np.array([analog(pd.Timestamp(step)) for step in steps]),
+        # The earlier seasons at the middle of `now`'s window, so both span the same days.
+        "analog_dep": now - analog(origin - pd.Timedelta(days=RECENT_DAYS / 2)),
+        "analog_n": float(len(years)),
+    }
+
+
+register_group(
+    FeatureGroup(
+        name="field_analog",
+        columns=("analog_lai", "analog_dep", "analog_n"),
+        compute=_field_analog,
     )
 )

@@ -223,3 +223,51 @@ def test_weather_outlook_reads_the_table_at_the_site(tmp_path, monkeypatch):
     block = group_features(may, "winter_wheat", ("weather_outlook",))
     assert np.allclose(block[:, 0], 2.0)  # 2025 against 2024
     assert np.allclose(block[:, 3], 1.0)
+
+
+def _rotation_window() -> ForecastWindow:
+    """Wheat (SNAR 138) in 2022, 2024 and now 2025; maize (173) in 2023.
+
+    LAI is 3 in 2022, 5 in 2024 and 4 this season; maize stands at 1.
+    """
+    timestamps = pd.date_range("2021-09-01", "2025-05-15", freq="5D")
+    n = len(timestamps)
+    harvest_year = np.where(timestamps.month >= 9, timestamps.year + 1, timestamps.year)
+    lai = np.select(
+        [harvest_year == 2022, harvest_year == 2023, harvest_year == 2024],
+        [3.0, 1.0, 5.0],
+        default=4.0,
+    )
+    horizon = 3
+    all_times = timestamps.append(pd.date_range(timestamps[-1], periods=horizon + 1, freq="5D")[1:])
+    return ForecastWindow(
+        target_context=lai[None, :],
+        target_horizon=np.full((1, horizon), 4.0),
+        past_context=None,
+        future_full=None,
+        target_names=("lai",),
+        timestamps=all_times,
+        observed_context=np.ones(n),
+        observed_horizon=np.ones(horizon),
+        latitude=48.2,
+        longitude=16.7,
+        snar_code="138",
+        label="may15",
+        crop_history={2022: "138", 2023: "173", 2024: "138", 2025: "138"},
+    )
+
+
+def test_field_analog_averages_the_fields_earlier_seasons_of_the_same_crop():
+    names = feature_names(("field_analog",))
+    assert names[len(FEATURES) :] == ("analog_lai", "analog_dep", "analog_n")
+    block = group_features(_rotation_window(), "winter_wheat", ("field_analog",))
+    assert np.allclose(block[:, 0], 4.0)  # mean of 3 (2022) and 5 (2024), maize left out
+    assert np.allclose(block[:, 1], 0.0)  # this season (4) against them at the forecast date
+    assert np.allclose(block[:, 2], 2)
+
+
+def test_field_analog_without_earlier_seasons_of_the_crop_is_nan():
+    window = ForecastWindow(**{**_rotation_window().__dict__, "crop_history": {2023: "173"}})
+    block = group_features(window, "winter_wheat", ("field_analog",))
+    assert np.isnan(block[:, :2]).all()
+    assert np.allclose(block[:, 2], 0)
