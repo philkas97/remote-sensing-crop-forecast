@@ -24,7 +24,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 4 | `dev_anom` (Phänologie, Weizenkurve) | Hilft der Entwicklungsvorsprung der Saison? | −0,5 % [−1,0; −0,1] | verworfen |
 | 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
-| 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | *in der Warteschlange* | — |
+| 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | *in der Warteschlange* (2026 lädt noch) | — |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | *in der Warteschlange* | — |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | *in der Warteschlange* | — |
@@ -97,6 +97,21 @@ einem einzigen Jahr. 2024 war warm und früh, und mit 2022 im Fit kennen die Bä
 solches Jahr; 2025 wird gesichert schlechter. Zwei Kulturen verlieren gesichert. Die
 Regel (gepoolter Gewinn **und** keine Kultur gesichert schlechter) ist verfehlt; die
 Gruppe bleibt abschaltbar im Code. Wieder ansehen mit 2027 als Testjahr.
+
+### 7. Korrektur je Kultur (`--per-crop`)
+
+Je Kultur mit mindestens 2000 bewerteten Schritten: die gemeinsamen Bäume oder eigene
+mit einer von vier Einstellungen (v1, kleinere Bäume, feinere Blätter, stärkere
+Schrumpfung), gewählt nach dem Leave-one-season-out-Fehler auf den Fit-Saisonen.
+Gewählt haben im bewerteten Modell nur Körnermais (kleine, stark geschrumpfte Bäume) und
+Grünland, in der Auslieferungs-Refit zusätzlich Soja und Winterweizen.
+
+Gegen Lauf B: **−0,2 %** [−0,8; 0,3]; Körnermais −1,4 % [−3,3; 0,7], Grünland +1,3 %
+[−2,3; 4,3]. Die gemeinsamen Bäume mit der Kultur als Merkmal sind so gut wie eigene:
+Was sich je Kultur unterscheidet, lernen sie über die Kultur-Spalten und den Kalender
+schon. Das bestätigt den v1-Befund „nicht ein Modell je Kultur“
+(`forecasting.md`). Verworfen; `--per-crop` und `crop_corrections` im Modellformat
+bleiben.
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
