@@ -23,7 +23,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 3 | Wetter-Orakel | Was wäre perfektes Wissen über das Horizontwetter wert? | +4,2 % [3,4; 5,2]; sechs Wochen +2,9 % | Obergrenze: realistisch < 1 % |
 | 4 | `dev_anom` (Phänologie, Weizenkurve) | Hilft der Entwicklungsvorsprung der Saison? | −0,5 % [−1,0; −0,1] | verworfen |
 | 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
-| 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | *in der Warteschlange* | — |
+| 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | *in der Warteschlange* | — |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | *in der Warteschlange* (2026 lädt noch) | — |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | *in der Warteschlange* | — |
@@ -75,6 +75,28 @@ Zuckerrübe gewinnen, Soja verliert. Die Datenregel (nicht gesichert schlechter)
 B gepoolt klar; Soja ist die eine Kultur, die gesichert schlechter wird. Eine
 Fit-Jahr-Auswahl je Kultur wäre auf den Testjahren gewählt und deshalb unzulässig. B ist
 die Basis aller weiteren Läufe.
+
+### 6. Phänologie je Kultur (`--features phenology`)
+
+Gegen Lauf B, gepaart auf denselben 2021 Fenstern:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 2021 | **+4,7 %** [2,8; 6,4] (CRPS +4,1 %) |
+| 2024 | 893 | +11,8 % [8,6; 14,8] |
+| 2025 | 885 | **−2,1 %** [−3,6; −0,7] |
+| 2026 | 243 | −0,1 % [−1,8; 1,6] |
+| Zuckerrübe / Körnermais | 66 / 429 | +22,5 % [8,9; 32,4] / +12,9 % [9,2; 16,7] |
+| Wintergerste / Silomais | 129 / 216 | +5,9 % [0,9; 10,6] / +5,7 % [1,3; 9,8] |
+| Winterweizen | 642 | +1,4 % [−0,4; 3,3] |
+| **Soja** | 159 | **−11,2 %** [−15,8; −6,1] |
+| **Sonnenblume/Kürbis** | 57 | **−13,9 %** [−23,5; −3,8] |
+
+Dasselbe Muster wie `dev_anom` in v1 (Abschnitt 4), nur stärker: Der Gewinn kommt aus
+einem einzigen Jahr. 2024 war warm und früh, und mit 2022 im Fit kennen die Bäume ein
+solches Jahr; 2025 wird gesichert schlechter. Zwei Kulturen verlieren gesichert. Die
+Regel (gepoolter Gewinn **und** keine Kultur gesichert schlechter) ist verfehlt; die
+Gruppe bleibt abschaltbar im Code. Wieder ansehen mit 2027 als Testjahr.
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
