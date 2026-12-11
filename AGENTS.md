@@ -5,7 +5,7 @@ Given **any point in Austria and any date**, the project assembles satellite spe
 weather, soil and crop-type data into a time series, and forecasts that series forward
 with TiRex-2.
 
-## Project state (v0.1)
+## Project state (v2.0.0)
 
 1. Data collection — point and whole-field queries over all four data domains. ✅
 2. Time-series assembly + vegetation indices and LAI/FAPAR/FCOVER. ✅
@@ -14,6 +14,14 @@ with TiRex-2.
    `forecast/correction.py`) — the crop calendar anchored at the field, shifted by a
    tree correction learned from TiRex-2's forecasts and the field's earlier seasons. ✅
 4. Field explorer: FastAPI backend + MapLibre frontend, forecast and downloads. ✅
+5. Weekly weather outlook for Austrian regions (`subseasonal.py`,
+   `subseasonal_calibration.py`, `sources/s2s.py`): research, not wired into the
+   season model (ADR-0009, ADR-0011). 🔬
+
+v2 fitted the same model on more data (2022, extra sites, 13 crops); every new
+feature tried for it ships switched off as a feature group (ADR-0010, ADR-0012).
+`docs/research/v2-experiments.md` is the record; a new input ships only by the rule
+there.
 
 The shipped season model is `src/remote_sensing_crop_forecast/forecast/crop_season_model.json`,
 written by `scripts/crop_backtest.py`; regenerate it there, never by hand. Its scores
@@ -73,6 +81,8 @@ src/remote_sensing_crop_forecast/
     soil.py        SoilGrids REST + BFW eBOD vector tiles
     crop.py        AMA INVEKOS via LFRZ OGC API Features
     nuts.py        Eurostat GISCO NUTS boundaries -> region label + strata
+    subseasonal.py EC46 via Open-Meteo: today's run, daily members, weekly anomalies
+    s2s.py         ECMWF S2S archive (ECDS, free account): EC46, reforecasts, other models
     yield_stats.py Eurostat apro_cpshr — the *validation target*, not an input
   indices.py       Vegetation index formulas — pure functions over reflectance
   biophysical.py   LAI / FAPAR / FCOVER via the ESA S2ToolBox networks
@@ -88,11 +98,16 @@ src/remote_sensing_crop_forecast/
     app.py         FastAPI endpoints: parcels, grid, forecast
     schemas.py     Wire format, deliberately separate from models.py
   zones.py         Management zones inside one field — pure, over a FieldGrid
+  subseasonal.py   Weekly outlooks: regions, quintiles, RPS, baselines — pure
+  subseasonal_calibration.py  Ensembles onto quintile probabilities, one normal scale — pure
   forecast/
     features.py    FeatureSpec — the one object an experiment varies
     crops.py       Crop calendars: SNAR codes grouped by timing, origins, season end
     season_model.py  The season forecaster: anchored crop calendar + learned correction
     correction.py  Its correction: features, field memory, trees as plain arrays
+    feature_groups.py  Optional correction inputs, off in the shipped model (ADR-0010)
+    phenology.py   Thermal time per crop (Wang-Engel), vernalisation — pure
+    outlook.py     EC46 runs as a table, anomalies at a site and forecast date
     season.py      The winter-wheat season experiment: origins, horizon end, arms
     relational.py  Scoring the pattern inside a field, with the level removed
     dataset.py     Bundles → supervised ForecastWindows
@@ -147,10 +162,10 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 - **Every crop gets its own calendar, grouped by timing, not by `CROP_GROUPS`.**
   `oilseed` pools winter rapeseed (harvested July) with soybean (sown May); one
   climatology over both is the average of two crops never green at the same time.
-  Measured over 12 crops and 1994 held-out forecasts (`scripts/crop_backtest.py`,
-  seasons 2024-2026), the season forecaster beats the anchored calendar by 11 %
-  [10, 13] (each test season significant on its own), zero-shot TiRex-2 by 41 % and
-  persistence by 60 %; its 80 % band covers 81 %. A fixed TiRex-2 blend weight per
+  Measured over 13 crops and 3416 held-out forecasts (`scripts/crop_backtest.py`,
+  seasons 2024-2026), the season forecaster beats the anchored calendar by 16 %
+  [15, 17] (each test season significant on its own), zero-shot TiRex-2 by 36 % and
+  persistence by 61 %; its 80 % band covers 87 %. A fixed TiRex-2 blend weight per
   date had gained only 1.6 %: the gain is in the *correction* (`forecast/correction.py`),
   which reads TiRex-2's two forecasts, the field's earlier seasons against their own
   crops' calendars and its last scenes. Its training rows must stay out of fold (each
