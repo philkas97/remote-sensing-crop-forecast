@@ -25,7 +25,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
-| 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | *in der Warteschlange* (2026 lädt noch) | — |
+| 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | *in der Warteschlange* | — |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | *in der Warteschlange* | — |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
@@ -112,6 +112,24 @@ Was sich je Kultur unterscheidet, lernen sie über die Kultur-Spalten und den Ka
 schon. Das bestätigt den v1-Befund „nicht ein Modell je Kultur“
 (`forecasting.md`). Verworfen; `--per-crop` und `crop_corrections` im Modellformat
 bleiben.
+
+### 8. Wetteraussicht aus EC46 (`--features weather_outlook`), vorläufig
+
+Die EC46-Läufe von 2026 laden noch; bis dahin auf den Testjahren 2024–2025 (1778 der
+2021 Fenster), sonst wie Lauf B:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 1778 | **+1,3 %** [0,7; 1,9] (CRPS +0,9 %) |
+| 2024 / 2025 | 893 / 885 | +3,3 % [2,4; 4,2] / **−0,8 %** [−1,6; −0,1] |
+| Termin 1. August / 15. Mai / 1. Juni | 358 / 218 / 335 | +3,6 / +2,7 / +1,5 % |
+| Zuckerrübe / Körnermais | 66 / 429 | +4,6 % [0,9; 8,6] / +3,9 % [2,8; 5,0] |
+| **Soja / Sommergetreide** | 159 / 48 | **−2,8 %** [−4,6; −0,7] / **−3,2 %** [−5,4; −1,2] |
+
+Die Größenordnung passt zur Obergrenze des Orakels (realistisch etwa 1 %), und der
+Gewinn sitzt bei den Sommerkulturen und späten Terminen, wo EC46 Skill hat. Aber wie
+bei der Phänologie trägt 2024 alles und 2025 wird schlechter; zwei Kulturen verlieren
+gesichert. Urteil nach dem vollen Lauf mit 2026.
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
