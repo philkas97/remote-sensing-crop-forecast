@@ -1,0 +1,90 @@
+# v2: Alle Experimente seit v1
+
+Stand: 2026-12-11, Zweig `release/v2`. Eine Zeile je Experiment seit `main` a2e8971
+(v1, 2026-12-01), auch die verworfenen. Die Details stehen in den verlinkten Dokumenten;
+hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
+
+## Spielregeln (Spec v2, ADR-0006)
+
+- Fit 2019–2023, Test 2024–2026, gepaart je Prognosefenster gegen das ausgelieferte
+  Modell, Bootstrap-95 %-Intervall über Site-Saisonen.
+- **Merkmale und Methoden** kommen ins ausgelieferte Modell nur mit gesichertem Gewinn
+  (Intervall über 0) und ohne Kultur, die gesichert schlechter wird.
+- **Daten** (2022 im Fit, Zusatz-Sites) nur „nicht gesichert schlechter“.
+- Was scheitert, bleibt als abschaltbare Merkmalsgruppe im Code (ADR-0010) und steht
+  hier.
+
+## Saisonprognose (LAI bis Saisonende)
+
+| # | Experiment | Frage | Ergebnis (MAE-Gewinn [95 %]) | Urteil |
+|---|---|---|---|---|
+| 1 | Daten neu gelesen (Bugfix S2-Cache) | Ändert die Reparatur der 7465 verlorenen Szenen die v1-Zahlen? | v1 reproduziert, je Kultur meist leicht besser, siehe unten | übernommen |
+| 2 | 2022 als Fit-Saison | Hilft eine fünfte Fit-Saison? | *läuft* | — |
+| 3 | Wetter-Orakel | Was wäre perfektes Wissen über das Horizontwetter wert? | +4,2 % [3,4; 5,2]; sechs Wochen +2,9 % | Obergrenze: realistisch < 1 % |
+| 4 | `dev_anom` (Phänologie, Weizenkurve) | Hilft der Entwicklungsvorsprung der Saison? | −0,5 % [−1,0; −0,1] | verworfen |
+| 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
+| 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | *in der Warteschlange* | — |
+| 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | *in der Warteschlange* | — |
+| 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | *in der Warteschlange* (2026 lädt noch) | — |
+| 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | *in der Warteschlange* | — |
+| 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | *in der Warteschlange* | — |
+| 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
+
+### 1. Daten neu gelesen
+
+Lesefehler im Netz wurden als „kein Pixel“ gecacht (`sources/sentinel2.py`, behoben mit
+`TransientReadError`); 7465 Einträge in `data/sites` und `data/wheat` gingen so verloren.
+Neu gelesen (2026-12-10/11) und 2022 aus `sentinel-2-l2a` aufgefüllt
+(Harmonisierungs-Check: LAI-Medianabweichung 0,00002, MAE 0,02 auf 1217 Paaren,
+`docs/results/harmonization.csv`):
+
+| Datensatz | Beobachtungen 2022 vorher → nachher | andere Jahre | verloren |
+|---|---|---|---|
+| `data/sites` (200) | 407 → 7131 | +59 | 0 |
+| `data/wheat` (120) | 246 → 4157 | +311 | 0 |
+
+Backtest mit v1-Einstellungen auf den neuen Daten (Lauf A): MAE je Kultur und Termin
+meist innerhalb von ±0,04 der v1-Tabellen und öfter darunter als darüber; am stärksten
+Raps 15. April 0,820 → 0,733 (18 statt 17 Testfenster). Gewinn gegen den verankerten
+Kalender bei Winterweizen 23,8 / 28,5 / 21,2 % (15.4. / 15.5. / 15.6.; v1 23,8 / 28,9 /
+23,6 %).
+
+### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
+
+Siehe [`v2-weather-outlook.md`](v2-weather-outlook.md). Kurz: Selbst perfektes Wetter
+des Horizonts ist nur 4 % wert, weil der LAI-Verlauf mehr am Feld hängt als am Wetter
+der kommenden Wochen; `dev_anom` gewann im großzügigen Experiment +3,4 %, im ehrlichen
+Backtest −0,5 % (der Zusammenhang wird erst nach einem warmen Jahr im Training gelernt
+und kippt im nächsten); die AlphaEarth-Einbettungen wissen nichts, was die eigene
+Sentinel-2-Reihe und eBOD nicht schon sagen.
+
+## Subsaisonaler Wochenausblick (Österreich, EC46)
+
+Details: [`subseasonal-austria.md`](subseasonal-austria.md). Bewertet gegen SPARTACUS,
+Echtzeitläufe 2015–2025, RPSS gegen Klimatologie und gegen den Trend.
+
+| # | Experiment | Ergebnis | Urteil |
+|---|---|---|---|
+| S1 | EC46 roh, bias-korrigiert (`ec46_cal`) | Temperatur Woche 1 RPSS 0,50, Woche 3–4 0,08; Niederschlag ab Woche 3 ≈ 0 | Referenz |
+| S2 | Gradient Boosting, Beobachtungs-Prädiktoren | kein Gewinn; Beobachtungen schaden (Vorzeichenwechsel Jahr/innerjährig) | verworfen |
+| S3 | `blend40`: EC46 mit 40-jährigem Trend gemischt, ein Gewicht je Vorlaufzeit | Temperatur Woche 3–4 RPSS 0,085 gegen 0,068 | **bestes Verfahren** |
+| S4 | EMOS (gepoolt, MLE oder RPS) | gesichert schlechter als `blend40` (−0,006 bis −0,015) | verworfen |
+| S5 | Mehrmodell (NCEP, CNRM, ECCC) | gleichgewichtet gesichert schlechter; freie Gewichte geben den anderen 0 | verworfen |
+| S6 | Rückvorhersagen (Modellklima, 20× Trainingsfälle) | alle Arme 0,01–0,03 unter `blend40`, im Winter gesichert | verworfen |
+| S7 | Wirkungsgrößen | Hitzetage (TX ≥ 30) Woche 3–4 Sommer RPSS +0,126; Frost und Wasserbilanz ohne Skill ab Woche 3 | Hitzetage brauchbar |
+| S8 | Zeitfenster der Vorhersagbarkeit | bei \|NAO\| ≥ 1 trägt EC46 in Woche 4–6 deutlich mehr | Hinweis |
+
+## Reproduzieren
+
+```bash
+# Saisonprognose, je Experiment ein Lauf (data/experiments/crop_season_<name>/)
+uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps \
+    --fit-years 2019 2020 2021 2022 2023 [--features phenology|weather_outlook|field_analog] \
+    [--per-crop] [--band-by-lead]
+uv run --extra s2s python scripts/ec46_outlook_table.py     # Tabelle für weather_outlook
+# Orakel, dev_anom, Einbettungen
+uv run --extra train --extra forecast python scripts/experiments/v2_weather_oracle.py rows --device mps
+uv run python scripts/experiments/v2_weather_oracle.py score
+uv run python scripts/experiments/v3_embeddings.py fetch && uv run python scripts/experiments/v3_embeddings.py score
+# Wochenausblick: siehe subseasonal-austria.md, Abschnitt "Reproduzieren"
+```
