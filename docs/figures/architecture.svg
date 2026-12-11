@@ -61,7 +61,7 @@
   <rect class="box" x="24" y="178" width="196" height="74" rx="6"/>
   <text class="fg h" x="36" y="200">Crop calendar</text>
   <text class="mu s" x="36" y="219">what this crop usually does on</text>
-  <text class="mu s" x="36" y="234">each day of the year (12 crops)</text>
+  <text class="mu s" x="36" y="234">each day of the year (13 crops)</text>
 
   <rect class="box" x="24" y="316" width="196" height="74" rx="6"/>
   <text class="fg h" x="36" y="338">Rotation, weather, soil</text>
@@ -179,7 +179,7 @@
     <rect class="box oranges" x="24" y="456" width="74" height="30" rx="5"/><text class="fg" x="61" y="476">2019</text>
     <rect class="box oranges" x="106" y="456" width="74" height="30" rx="5"/><text class="fg" x="143" y="476">2020</text>
     <rect class="box oranges" x="188" y="456" width="74" height="30" rx="5"/><text class="fg" x="225" y="476">2021</text>
-    <rect class="card mus" x="270" y="456" width="74" height="30" rx="5" stroke-dasharray="4 3"/><text class="mu" x="307" y="476">2022</text>
+    <rect class="box oranges" x="270" y="456" width="74" height="30" rx="5"/><text class="fg" x="307" y="476">2022</text>
     <rect class="box oranges" x="352" y="456" width="74" height="30" rx="5"/><text class="fg" x="389" y="476">2023</text>
     <rect class="hi blues" x="596" y="456" width="74" height="30" rx="5"/><text class="fg" x="633" y="476">2024</text>
     <rect class="hi blues" x="678" y="456" width="74" height="30" rx="5"/><text class="fg" x="715" y="476">2025</text>
@@ -189,8 +189,8 @@
   <text class="mu s" x="512" y="464" text-anchor="middle">model frozen</text>
   <text class="fg s" x="24" y="510">Training seasons: each one is forecast with calendars fitted <tspan font-weight="600">without it</tspan>,</text>
   <text class="fg s" x="24" y="526">so the trees never learn from a calendar that already knew the answer.</text>
-  <text class="mu s" x="24" y="542">2022 is missing from the satellite archive used.</text>
+  <text class="mu s" x="24" y="542">2022 is filled in from the older Sentinel-2 processing, harmonised.</text>
   <text class="fg s" x="596" y="510">Test seasons: scored once,</text>
-  <text class="fg s" x="596" y="526">1994 forecasts on ~320 fields.</text>
-  <text class="mu s" x="596" y="542">The shipped model is refitted on all seven.</text>
+  <text class="fg s" x="596" y="526">3416 forecasts on 479 fields.</text>
+  <text class="mu s" x="596" y="542">The shipped model is refitted on all eight.</text>
 </svg>
