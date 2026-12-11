@@ -26,7 +26,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
-| 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | +0,6 % [0,1; 1,2]; keine Kultur, kein Jahr gesichert schlechter | **besteht die Regel** |
+| 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | auf Basis B +0,6 % [0,1; 1,2]; auf der neuen Basis (alle Sites) +0,4 % [−0,2; 0,9], 2024 −1,0 % gesichert | verfehlt auf der Auslieferungsbasis; abschaltbar |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
 | 6b | `phenology` je Kultur abwählbar (`--features phenology --per-crop`) | Können Soja und Sonnenblume die Phänologie abwählen? | +5,0 % [3,1; 6,7], aber Soja −11,2 %, Sonnenblume −13,9 % unverändert gesichert schlechter | nicht ausgeliefert |
 | 12 | 168 Zusatz-Sites (Leguminosen, Ölsaaten, Hackfrüchte, Sommergetreide) | Helfen mehr Felder der seltenen Kulturen? | +1,1 % [0,3; 1,8] auf den v1-Sites; Soja +4,6 % gesichert; Hülsenfrüchte erstmals bewertbar | **übernommen** |
@@ -196,6 +196,35 @@ Die Datenregel (nicht gesichert schlechter) ist erfüllt, gepoolt sogar mit gesi
 Gewinn. Soja holt zurück, was es durch 2022 im Fit verloren hatte (Abschnitt 2):
 Mehr Sojafelder machen seinen Kalender robuster als ein Dürrejahr ihn verschiebt.
 **Übernommen.**
+
+### 13. Kandidat v2: alle Sites mit `field_analog` (Lauf `final`)
+
+Mit den Zusatz-Sites als Basis (Lauf `extra`, Abschnitt 12) muss `field_analog` noch
+einmal gegen diese Basis bestehen, auf allen 3416 Testfenstern:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 3416 | **+0,4 %** [−0,2; 0,9] (CRPS +0,5 %) |
+| 2024 / 2025 / 2026 | 1361 / 1341 / 714 | **−1,0 %** [−1,7; −0,3] / +1,8 % [0,9; 2,7] / +0,4 % [−1,1; 1,8] |
+| Sonnenblume / Winterweizen | 156 / 1077 | +2,4 % [0,5; 4,6] / +1,4 % [0,1; 2,8] |
+| schlechteste Kultur | Hülsenfrüchte 21 | −3,0 % [−6,3; 1,5] |
+
+Der gepoolte Gewinn ist nicht mehr gesichert, und 2024 wird gesichert schlechter. Mit
+mehr Feldern je Kultur lernt der Kalender schon einen Teil dessen, was die Analogjahre
+beitragen. Nach der Regel nicht ausgeliefert; `field_analog` bleibt abschaltbar.
+
+**v2 ist damit Lauf `extra`:** dieselbe Korrektur wie v1, mit 2022 im Fit und den 168
+Zusatz-Sites. Gegen v1 (Lauf A, v1-Einstellungen auf den neu geholten Daten) auf den
+2021 Fenstern der v1-Sites:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 2021 | **+4,8 %** [3,6; 5,9], CRPS **+5,0 %** [3,9; 6,0] |
+| 2024 / 2025 / 2026 | 893 / 885 / 243 | +6,3 % / +2,6 % / +7,1 %, alle gesichert |
+| Roggen/Triticale, Körnermais, Kartoffel, Silomais, Zuckerrübe, Sommergetreide, Winterweizen | | +4,4 bis +9,0 %, gesichert |
+| Soja / Wintergerste / Sonnenblume | 159 / 129 / 57 | −1,5 % / −1,1 % / −0,2 %, alle nicht gesichert |
+
+Keine Kultur wird gesichert schlechter. Abdeckung des 80-%-Bands 0,854 → 0,868.
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
