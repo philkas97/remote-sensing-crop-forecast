@@ -66,6 +66,15 @@ train = [
     # needs only numpy: the trees ship as arrays in the model JSON.
     "scikit-learn>=1.5",
 ]
+s2s = [
+    # ADR-0009: ECMWF's S2S archive (EC46 as issued) for scoring the sub-seasonal PoC.
+    # Behind a free ECDS account; nothing that serves a forecast needs it.
+    "cdsapi>=0.7.7",
+    "cfgrib>=0.9.14",
+    "eccodes>=2.39",
+    "eccodeslib>=2.41",  # the C library as a wheel; eccodes alone finds none
+    "xarray>=2024.9",
+]
 api = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",

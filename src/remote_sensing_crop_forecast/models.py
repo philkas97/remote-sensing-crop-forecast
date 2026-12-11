@@ -8,10 +8,12 @@ vocabulary.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime
 from enum import IntEnum
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Austria's bounding box in WGS84, generously padded. Used to reject typos early —
@@ -277,3 +279,34 @@ class RegionLabel(BaseModel):
     nuts3_name: str
     nuts2: str
     bundesland: str
+
+
+# -- ensemble weather forecasts ------------------------------------------------------
+# Plain dataclasses, not Pydantic: they carry numpy arrays of tens of thousands of
+# ensemble values, which validation would copy element by element.
+
+
+@dataclass(frozen=True)
+class EC46Run:
+    """One EC46 run at one point: daily members and weekly ensemble-mean anomalies."""
+
+    fetched: date
+    days: list[date]
+    members: dict[str, np.ndarray]  # variable -> (51, n_days), member 0 = control
+    weeks: list[date]  # Monday of each week
+    anomalies: dict[str, np.ndarray]  # variable -> (n_weeks,)
+
+
+@dataclass(frozen=True)
+class EnsembleDaily:
+    """Ensemble runs on a grid as daily values: (init, member, day, lat, lon).
+
+    Temperature in degC, precipitation in mm per day. For reforecasts `inits` are the
+    hindcast dates and `model_dates` the real-time runs they were made for.
+    """
+
+    inits: list[date]
+    latitude: np.ndarray
+    longitude: np.ndarray
+    values: np.ndarray
+    model_dates: list[date] | None = None

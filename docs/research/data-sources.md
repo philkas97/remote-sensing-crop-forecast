@@ -237,6 +237,85 @@ Globalstrahlung. Wer daraus Strahlung will, braucht Ångström-Prescott.
 
 ---
 
+### 2.4 Subsaisonal: ECMWF EC46 über Open-Meteo — verifiziert 2026-12-02 (PoC)
+
+SEAS5 und EC46 sind seit Oktober 2025 offene Daten; Open-Meteo liefert beide ohne
+Schlüssel. Endpoint `https://seasonal-api.open-meteo.com/v1/seasonal`.
+
+| Abruf | Ergebnis |
+|---|---|
+| `models=ecmwf_ec46&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration&forecast_days=46` | 46 Tage ab heute; je Variable der Name ohne Suffix **plus** `_member01`..`_member50`. °C, mm |
+| `weekly=temperature_2m_anomaly,precipitation_anomaly` | Ensemble-Mittel-Anomalie gegen das Modellklima, Wochen Mo–So, °C bzw. mm/Woche; 6 Wochen gefüllt |
+| `weekly=temperature_2m_efi,precipitation_efi` | Extreme Forecast Index, dimensionslos |
+| `weekly=precipitation_sum`, `..._sum_anomaly`, `temperature_2m_max_anomaly`, `et0_..._anomaly` | **ungültig** (400) |
+| `past_days=92&forecast_days=0` | nur die letzten ~32 Tage gefüllt, davor `null` |
+| `start_date=2025-05-01` | 400: erlaubt erst ab 2025-09-01 |
+
+Fallen:
+
+- **Der Name ohne Suffix ist der Kontrolllauf, nicht das Ensemble-Mittel.** Am
+  15.1.2027 im Marchfeld: ohne Suffix −5,6 °C, Mittel der 50 Member +1,6 °C. Es sind
+  51 gleichwertige Member.
+- Die Antwort nennt **keinen Laufzeitpunkt**. Der Cache-Schlüssel trägt deshalb das
+  UTC-Abrufdatum (`sources/subseasonal.py`).
+- **Kein Archiv früherer Läufe.** Für einen Backtest mit Vorlaufzeit muss jeder Lauf
+  selbst archiviert werden (`scripts/subseasonal_outlook.py --archive`). Der Cache
+  ist dafür nicht da: Er hat eine TTL.
+- Die Rohwerte sind nicht biaskorrigiert (36 km, Modellklima). Die Wochenanomalie ist
+  es implizit, weil sie gegen das Modellklima gerechnet ist; sie wird auf die
+  SPARTACUS-Klimatologie gesetzt.
+
+### 2.5 EC46-Archiv: ECMWF S2S über den ECMWF Data Store — Schema verifiziert 2026-12-02 (ADR-0009)
+
+Nur zur **Auswertung**, hinter einem kostenlosen Account (ADR-0009). Was geliefert
+wird, ohne Schlüssel gelesen aus `https://ecds.ecmwf.int/api/retrieve/v1/processes/s2s-forecasts`
+(Request-Schema) und dem `constraints`-Link der Collection
+`https://ecds.ecmwf.int/api/catalogue/v1/collections/s2s-forecasts`:
+
+| Schlüssel | Werte (Auszug) |
+|---|---|
+| Dataset | `s2s-forecasts` (Echtzeit), `s2s-reforecasts` (zusätzlich `hyear`, `hmonth`, `hday`) |
+| `origin` | `ecmwf` (nicht `ecmf`) |
+| `forecast_type` | `control_forecast`, `perturbed_forecast` |
+| `level_type` | `single_level` |
+| `variable` | `2_m_temperature` (**`2_m`**), `total_precipitation`, `maximum_2_m_temperature_in_the_last_6_hours`, `minimum_…`, `soil_moisture_top_20_cm`, `surface_solar_radiation_downwards`, … |
+| `leadtime_hour` | `2_m_temperature`, Bodenfeuchte: Tagesmittel `0_24` … `1080_1104`; `total_precipitation`: ab Schritt 0 aufsummiert, `0`, `6`, … `1104`; Tmax/Tmin: `6` … `1104` |
+| `year`/`month`/`day` | Strings; `time` `00:00` |
+| `area` | `[N, W, S, E]` — unterstützt |
+| `data_format` | nur `grib` |
+
+ECMWF (laut Constraints und S2S-Wiki): 00 UTC, Mo + Do ab 2015-01-01 (je ~417 Läufe
+bis 2022), täglich ab 2023-06-28; **574 Donnerstage 2015–2025**. 46 Tage, 1,5°-Raster,
+50 gestörte Member vor 2023-06-28, 100 danach (Kontrolle separat). Verzögerung 48 h.
+CC BY 4.0 (ECMWF). Einheiten laut Wiki: `2t` K, `tp` kg m-2.
+
+Zugang: `cdsapi>=0.7.7`, URL `https://ecds.ecmwf.int/api`, Token aus `RSCF_ECDS_KEY`
+oder `~/.ecdsapirc` (**nicht** `~/.cdsapirc` — die gehört dem Copernicus CDS). Die
+Lizenz muss einmal von Hand auf der Datensatzseite akzeptiert werden. GRIB lesen:
+`cfgrib` + `eccodes` **plus `eccodeslib`** (die C-Bibliothek als Wheel; ohne sie:
+„Cannot find the ecCodes library“). Alles im Extra `s2s`.
+
+Mit Token verifiziert am 2026-12-03: alle 574 Läufe in 264 Monats-Requests (mehrere
+Tage pro Request gehen), 800 MB, 3–4 min Warteschlange je Request, gut 8 h insgesamt.
+`2t` kommt in K, `tp` in kg m**-2. **Bis Mai 2015 hat EC46 nur 32 Tage**
+(`leadtime_hour` bis `744_768` bzw. `768`); `load_daily` füllt auf 46 mit NaN.
+
+Zusatzfelder (`s2s.EXTRA_GROUPS`), verifiziert am 2026-12-11 an den geladenen Dateien
+`ecmwf/tmax/2015.grib` und `ecmwf/land/2015.grib` (Kurzname, Einheit):
+
+| `variable` | GRIB | Einheit | `leadtime_hour` |
+|---|---|---|---|
+| `maximum_2_m_temperature_in_the_last_6_hours` | `mx2t6` | K | `6` … `1104` |
+| `minimum_2_m_temperature_in_the_last_6_hours` | `mn2t6` | K | `6` … `1104` |
+| `soil_moisture_top_20_cm` | `sm20` | **kg m-3** (nicht m³/m³: ÷ 1000) | Tagesmittel `0_24` … |
+| `soil_moisture_top_100_cm` | `sm100` | kg m-3 | Tagesmittel |
+| `2_m_dewpoint_temperature` | `2d` | K | Tagesmittel |
+| `surface_solar_radiation_downwards` | `ssrd` | J m-2, ab Schritt 0 aufsummiert | `0`, `24`, … |
+| `surface_latent_heat_flux` | `slhf` | J m-2, aufsummiert | `0`, `24`, … |
+
+`load_daily` liest diese Gruppen noch nicht; ein Lesepfad (mit der Einheitenumrechnung)
+gehört zum ersten Experiment, das sie braucht (Bodenfeuchte, `v2-experiments.md` Nr. 14).
+
 ## 3. Bodendaten
 
 ### 3.1 Gewählt: ISRIC SoilGrids v2.0 (global, REST) — verifiziert

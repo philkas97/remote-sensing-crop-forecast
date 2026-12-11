@@ -16,6 +16,7 @@ build/
 bundle.json
 # ...except the result tables the README is built from
 !docs/results/*.csv
+!docs/research/subseasonal/*.csv
 
 # Everything under data/ is generated: cache, sampled datasets, collected series,
 # checkpoints, backtests and logs. One blanket rule rather than a line per variant,

@@ -102,6 +102,16 @@ class Settings(BaseSettings):
     geosphere_radiation_resource: str = "apolis-v2-1d-100m"
     open_meteo_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
     open_meteo_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
+    #: EC46 (46 days, 51 members) and SEAS5, open data since 2025-10. Verified live
+    #: 2026-12-02; see sources/subseasonal.py for the control-run trap.
+    open_meteo_seasonal_url: str = "https://seasonal-api.open-meteo.com/v1/seasonal"
+    #: ECMWF Data Store (S2S archive), ADR-0009: evaluation only, behind a free account.
+    #: The key comes from RSCF_ECDS_KEY or ~/.ecdsapirc — never ~/.cdsapirc, which
+    #: belongs to the Copernicus CDS.
+    ecds_url: str = "https://ecds.ecmwf.int/api"
+    ecds_key: str | None = None
+    ecds_rc_file: Path = Field(default=Path.home() / ".ecdsapirc")
+    s2s_dir: Path = Field(default=Path("data/s2s"))
 
     # --- Soil --------------------------------------------------------------------
     soilgrids_url: str = "https://rest.isric.org/soilgrids/v2.0/properties/query"
