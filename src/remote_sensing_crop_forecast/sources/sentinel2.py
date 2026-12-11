@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import warnings
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import rasterio
@@ -41,6 +43,34 @@ from remote_sensing_crop_forecast.models import Observation, PointQuery, SceneCl
 from remote_sensing_crop_forecast.sources.base import SourceError
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+#: Attempts per COG read before a network failure is given up on; seconds between them.
+READ_ATTEMPTS = 3
+READ_BACKOFF_S = 2.0
+
+
+class TransientReadError(Exception):
+    """A read failed on the network, not on the data: never cache it as "no pixel".
+
+    Measured 2026-12-08: under a saturated connection 10 % of reads failed, and every
+    failure had been cached as `{"v": null}` — the scene lost for that point for good,
+    a resume or `--refetch` reading the same null back.
+    """
+
+
+def _with_retry(read: Callable[[], T], href: str) -> T:
+    """`read()`, retried on network errors; `TransientReadError` once they persist."""
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            return read()
+        except (RasterioIOError, OSError) as exc:
+            if attempt == READ_ATTEMPTS:
+                logger.warning("failed reading %s after %d attempts: %s", href, attempt, exc)
+                raise TransientReadError(href) from exc
+            time.sleep(READ_BACKOFF_S * attempt)
+    raise AssertionError("unreachable")
+
 
 # Anonymous public S3 over HTTP; GDAL must not look for credentials, and we want it
 # to make as few range requests as possible per open().
@@ -220,10 +250,16 @@ class Sentinel2Source:
                 # `{}` is how we record "read succeeded, pixel has no data" — a real
                 # answer worth caching, and distinct from a cache miss.
                 return cached.get("v") if isinstance(cached, dict) else None
-            value = self._read_pixel_uncached(href, lon, lat)
+            try:
+                value = self._read_pixel_uncached(href, lon, lat)
+            except TransientReadError:
+                return None  # not cached: the next run reads it again
             self.cache.set(self.namespace, key, {"v": value})
             return value
-        return self._read_pixel_uncached(href, lon, lat)
+        try:
+            return self._read_pixel_uncached(href, lon, lat)
+        except TransientReadError:
+            return None
 
     def read_window(
         self,
@@ -264,7 +300,10 @@ class Sentinel2Source:
                     return None
                 return np.asarray(cached["values"], dtype=float).reshape(cached["shape"])
 
-            array = self._read_window_uncached(href, bounds, out_shape)
+            try:
+                array = self._read_window_uncached(href, bounds, out_shape)
+            except TransientReadError:
+                return None  # not cached: the next run reads it again
             self.cache.set(
                 self.namespace,
                 key,
@@ -281,9 +320,20 @@ class Sentinel2Source:
             )
             return array
 
-        return self._read_window_uncached(href, bounds, out_shape)
+        try:
+            return self._read_window_uncached(href, bounds, out_shape)
+        except TransientReadError:
+            return None
 
     def _read_window_uncached(
+        self,
+        href: str,
+        bounds: tuple[float, float, float, float],
+        out_shape: tuple[int, int] | None = None,
+    ) -> np.ndarray | None:
+        return _with_retry(lambda: self._read_window_once(href, bounds, out_shape), href)
+
+    def _read_window_once(
         self,
         href: str,
         bounds: tuple[float, float, float, float],
@@ -311,28 +361,27 @@ class Sentinel2Source:
                 if src.nodata is not None:
                     array[array == src.nodata] = np.nan
                 return array
-        except (RasterioIOError, OSError, ValueError) as exc:
+        except ValueError as exc:
             logger.warning("failed windowed read of %s: %s", href, exc)
             return None
 
     def _read_pixel_uncached(self, href: str, lon: float, lat: float) -> float | None:
-        try:
-            with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
-                # rasterio's index() handles the WGS84 -> UTM transform via the
-                # dataset CRS, so we never hardcode a UTM zone.
-                row, col = src.index(*_to_dataset_crs(src, lon, lat))
-                if not (0 <= row < src.height and 0 <= col < src.width):
-                    return None
-                window = Window(col_off=col, row_off=row, width=1, height=1)
-                data = src.read(1, window=window, masked=True)
-                if data.size == 0 or np.ma.is_masked(data[0, 0]):
-                    return None
-                if src.nodata is not None and float(data[0, 0]) == src.nodata:
-                    return None
-                return float(data[0, 0])
-        except (RasterioIOError, OSError) as exc:
-            logger.warning("failed reading %s: %s", href, exc)
-            return None
+        return _with_retry(lambda: self._read_pixel_once(href, lon, lat), href)
+
+    def _read_pixel_once(self, href: str, lon: float, lat: float) -> float | None:
+        with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
+            # rasterio's index() handles the WGS84 -> UTM transform via the
+            # dataset CRS, so we never hardcode a UTM zone.
+            row, col = src.index(*_to_dataset_crs(src, lon, lat))
+            if not (0 <= row < src.height and 0 <= col < src.width):
+                return None
+            window = Window(col_off=col, row_off=row, width=1, height=1)
+            data = src.read(1, window=window, masked=True)
+            if data.size == 0 or np.ma.is_masked(data[0, 0]):
+                return None
+            if src.nodata is not None and float(data[0, 0]) == src.nodata:
+                return None
+            return float(data[0, 0])
 
     def _read_bands(
         self, hrefs: dict[str, str], query: PointQuery, item_id: str, offset: float | None = None
