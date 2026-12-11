@@ -28,6 +28,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | +0,6 % [0,1; 1,2]; keine Kultur, kein Jahr gesichert schlechter | **besteht die Regel** |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
+| 6b | `phenology` je Kultur abwählbar (`--features phenology --per-crop`) | Können Soja und Sonnenblume die Phänologie abwählen? | +5,0 % [3,1; 6,7], aber Soja −11,2 %, Sonnenblume −13,9 % unverändert gesichert schlechter | nicht ausgeliefert |
 | 12 | 168 Zusatz-Sites (Leguminosen, Ölsaaten, Hackfrüchte, Sommergetreide) | Helfen mehr Felder der seltenen Kulturen? | +1,1 % [0,3; 1,8] auf den v1-Sites; Soja +4,6 % gesichert; Hülsenfrüchte erstmals bewertbar | **übernommen** |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
 
@@ -98,6 +99,16 @@ einem einzigen Jahr. 2024 war warm und früh, und mit 2022 im Fit kennen die Bä
 solches Jahr; 2025 wird gesichert schlechter. Zwei Kulturen verlieren gesichert. Die
 Regel (gepoolter Gewinn **und** keine Kultur gesichert schlechter) ist verfehlt; die
 Gruppe bleibt abschaltbar im Code. Wieder ansehen mit 2027 als Testjahr.
+
+### 6b. Phänologie, je Kultur abwählbar
+
+Mit `--per-crop` darf jede Kultur ab 2000 Schritten eigene Bäume ohne die
+Phänologie-Spalten wählen (Commit „Per-crop corrections may drop the feature groups“).
+Gepoolt +5,0 % [3,1; 6,7], 2025 aber weiter −1,6 % [−3,2; −0,2]. Soja wählt nur in der
+Auslieferungs-Refit die Bäume ohne Phänologie, im bewerteten Modell (Fit ohne das
+Testjahr) die gemeinsamen, und bleibt bei −11,2 %; Sonnenblume hat zu wenige Schritte
+für eigene Bäume (−13,9 %). Die Auswahl auf den Fit-Saisonen sieht nicht, dass der
+Phänologie-Gewinn nicht ins nächste Jahr trägt. Nicht ausgeliefert.
 
 ### 7. Korrektur je Kultur (`--per-crop`)
 
