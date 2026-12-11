@@ -199,3 +199,27 @@ def test_phenology_runs_ahead_in_a_warm_season_and_vernalises_winter_crops_only(
 def test_phenology_without_temperature_is_nan():
     block = group_features(_window(), "winter_wheat", ("phenology",))
     assert np.isnan(block).all()
+
+
+def test_weather_outlook_reads_the_table_at_the_site(tmp_path, monkeypatch):
+    from remote_sensing_crop_forecast.config import settings
+    from remote_sensing_crop_forecast.forecast import feature_groups
+    from remote_sensing_crop_forecast.forecast.outlook import OutlookTable
+
+    inits = pd.DatetimeIndex(["2024-05-09", "2025-05-08"])
+    tm = np.full((2, 46, 2, 2), 15.0)
+    tm[1] += 2.0
+    table = OutlookTable(inits, np.array([49.0, 48.0]), np.array([16.0, 17.0]), tm, tm * 0, tm * 0)
+    table.save(tmp_path / "ec46_outlook.npz")
+    monkeypatch.setattr(settings, "s2s_dir", tmp_path)
+    monkeypatch.setattr(feature_groups, "_OUTLOOK", {})
+
+    march = group_features(_window(horizon=4), "winter_wheat", ("weather_outlook",))
+    assert march.shape == (4, 4)
+    assert np.isnan(march).all()  # forecast date 2025-03-16: no run within a week
+
+    timestamps = pd.date_range("2025-03-26", periods=14, freq="5D")  # forecast date 2025-05-10
+    may = ForecastWindow(**{**_window().__dict__, "timestamps": timestamps})
+    block = group_features(may, "winter_wheat", ("weather_outlook",))
+    assert np.allclose(block[:, 0], 2.0)  # 2025 against 2024
+    assert np.allclose(block[:, 3], 1.0)
