@@ -19,7 +19,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | # | Experiment | Frage | Ergebnis (MAE-Gewinn [95 %]) | Urteil |
 |---|---|---|---|---|
 | 1 | Daten neu gelesen (Bugfix S2-Cache) | Ändert die Reparatur der 7465 verlorenen Szenen die v1-Zahlen? | v1 reproduziert, je Kultur meist leicht besser, siehe unten | übernommen |
-| 2 | 2022 als Fit-Saison | Hilft eine fünfte Fit-Saison? | *läuft* | — |
+| 2 | 2022 als Fit-Saison | Hilft eine fünfte Fit-Saison? | +3,7 % [2,8; 4,7] gegen Lauf A; Soja −6,4 % [−10,3; −2,6] | übernommen (Datenregel); Soja beobachten |
 | 3 | Wetter-Orakel | Was wäre perfektes Wissen über das Horizontwetter wert? | +4,2 % [3,4; 5,2]; sechs Wochen +2,9 % | Obergrenze: realistisch < 1 % |
 | 4 | `dev_anom` (Phänologie, Weizenkurve) | Hilft der Entwicklungsvorsprung der Saison? | −0,5 % [−1,0; −0,1] | verworfen |
 | 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
@@ -48,6 +48,31 @@ meist innerhalb von ±0,04 der v1-Tabellen und öfter darunter als darüber; am 
 Raps 15. April 0,820 → 0,733 (18 statt 17 Testfenster). Gewinn gegen den verankerten
 Kalender bei Winterweizen 23,8 / 28,5 / 21,2 % (15.4. / 15.5. / 15.6.; v1 23,8 / 28,9 /
 23,6 %).
+
+### 2. 2022 als Fit-Saison
+
+Lauf B gegen Lauf A, beide auf den neu gelesenen Daten, gepaart auf 2021 Testfenstern
+2024–2026 (`frs-backtest/compare_runs.py`):
+
+| Kultur | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 2021 | **+3,7 %** [2,8; 4,7] |
+| Körnermais | 429 | +8,7 % [6,7; 10,8] |
+| Zuckerrübe | 66 | +8,7 % [4,2; 13,0] |
+| Roggen/Triticale | 72 | +6,5 % [2,0; 11,2] |
+| Sommergetreide | 48 | +5,2 % [2,2; 8,2] |
+| Silomais | 216 | +4,0 % [1,4; 6,8] |
+| Winterweizen | 642 | +3,3 % [1,9; 4,7] |
+| Raps / Kartoffel / Grünland | 54 / 30 / 119 | +3,8 / +4,3 / +1,1 %, nicht gesichert |
+| Wintergerste | 129 | −1,7 % [−4,3; 0,9] |
+| Sonnenblume/Kürbis | 57 | −5,3 % [−11,1; 0,2] |
+| **Soja** | 159 | **−6,4 %** [−10,3; −2,6] |
+
+2022 war ein Dürrejahr: Es verschiebt die Kalender der Sommerkulturen. Mais und
+Zuckerrübe gewinnen, Soja verliert. Die Datenregel (nicht gesichert schlechter) erfüllt
+B gepoolt klar; Soja ist die eine Kultur, die gesichert schlechter wird. Eine
+Fit-Jahr-Auswahl je Kultur wäre auf den Testjahren gewählt und deshalb unzulässig. B ist
+die Basis aller weiteren Läufe.
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
