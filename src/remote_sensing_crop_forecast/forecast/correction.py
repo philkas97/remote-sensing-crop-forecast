@@ -458,8 +458,12 @@ class TreeEnsemble:
         if rows.shape[1] != len(names):
             raise ValueError(f"rows have {rows.shape[1]} columns, the features {len(names)}")
         keep = np.isfinite(target)
+        rows = rows[keep].copy()
+        # A column missing throughout (a crop's own rows of a group that does not apply
+        # to it) cannot be binned; as a constant it is never split on, as intended.
+        rows[:, np.isnan(rows).all(axis=0)] = 0.0
         model = HistGradientBoostingRegressor(**{**TREE_PARAMS, **(params or {})})
-        model.fit(rows[keep], target[keep])
+        model.fit(rows, target[keep])
         return cls.from_sklearn(model, names, groups)
 
     def to_dict(self) -> dict[str, Any]:

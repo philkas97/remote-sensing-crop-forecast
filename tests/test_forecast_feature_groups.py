@@ -271,3 +271,15 @@ def test_field_analog_without_earlier_seasons_of_the_crop_is_nan():
     block = group_features(window, "winter_wheat", ("field_analog",))
     assert np.isnan(block[:, :2]).all()
     assert np.allclose(block[:, 2], 0)
+
+
+def test_fit_survives_a_column_that_is_missing_throughout_and_never_splits_on_it():
+    pytest.importorskip("sklearn")
+    rng = np.random.default_rng(0)
+    rows = rng.normal(size=(500, len(FEATURES)))
+    rows[:, 5] = np.nan
+    fitted = TreeEnsemble.fit(rows, rows[:, 0])
+    assert all(5 not in tree["feature"][~tree["leaf"]] for tree in fitted.trees)
+    probe = rows.copy()
+    probe[:, 5] = 7.0
+    assert np.allclose(fitted.predict(probe), fitted.predict(rows))

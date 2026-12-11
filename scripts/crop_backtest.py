@@ -431,23 +431,36 @@ def _fit_correction(
             if scored.sum() < MIN_CROP_STEPS:
                 continue
             best = float(np.nanmean(np.abs(target[scored] - out_of_fold[scored])))
-            chosen: tuple[dict[str, Any], np.ndarray] | None = None
-            for params in CROP_TREE_GRID:
-                oof = _leave_season_out(rows[mine], target[mine], seasons[mine], groups, params)
-                error = float(np.nanmean(np.abs(target[mine] - oof)[np.isfinite(target[mine])]))
-                if error < best:
-                    best, chosen = error, (params, oof)
+            chosen: tuple[dict[str, Any], bool, np.ndarray] | None = None
+            # With feature groups on, a crop may also drop them: its trees see the
+            # group columns as missing throughout, so they never split on them.
+            for drop in (False, True) if groups else (False,):
+                crop_rows = _without_groups(rows[mine]) if drop else rows[mine]
+                for params in CROP_TREE_GRID:
+                    oof = _leave_season_out(crop_rows, target[mine], seasons[mine], groups, params)
+                    error = float(np.nanmean(np.abs(target[mine] - oof)[np.isfinite(target[mine])]))
+                    if error < best:
+                        best, chosen = error, (params, drop, oof)
             if chosen is None:
                 print(f"  {crop}: shared correction")
                 continue
-            params, oof = chosen
-            print(f"  {crop}: own correction {params or 'v1 settings'}, MAE {best:.3f}")
-            crop_corrections[crop] = TreeEnsemble.fit(rows[mine], target[mine], groups, params)
+            params, drop, oof = chosen
+            label = (params or "v1 settings", "without groups" if drop else "")
+            print(f"  {crop}: own correction {label}, MAE {best:.3f}")
+            crop_rows = _without_groups(rows[mine]) if drop else rows[mine]
+            crop_corrections[crop] = TreeEnsemble.fit(crop_rows, target[mine], groups, params)
             out_of_fold[mine] = oof
     truth = target + anchored[:, MEDIAN_INDEX]
     leads = rows[:, FEATURES.index("lead")] if band_by_lead else None
     bands = fit_band_scales(crops, truth, anchored, out_of_fold, leads=leads)
     return correction, bands, crop_corrections
+
+
+def _without_groups(rows: np.ndarray) -> np.ndarray:
+    """The rows with every feature-group column missing (never split on, see `fit`)."""
+    out = rows.copy()
+    out[:, len(FEATURES) :] = np.nan
+    return out
 
 
 def _leave_season_out(
