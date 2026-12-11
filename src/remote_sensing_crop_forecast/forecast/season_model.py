@@ -87,12 +87,20 @@ class CropSeasonModel:
         profiles: Mapping[str, CropProfile],
         correction: TreeEnsemble | None = None,
         band_scales: Mapping[str, float] | None = None,
+        crop_corrections: Mapping[str, TreeEnsemble] | None = None,
     ) -> None:
         self.profiles = dict(profiles)
         self.correction = correction
+        #: Crop key -> a correction fitted for that crop alone (v2), used instead of
+        #: the shared one. Crops not listed use `correction`.
+        self.crop_corrections = dict(crop_corrections or {})
         #: Crop key -> how much the corrected band is widened around its median, so
         #: that it holds 80 % of out-of-fold truths (`correction.fit_band_scales`).
         self.band_scales = dict(band_scales or {})
+
+    def correction_for(self, crop: str) -> TreeEnsemble | None:
+        """The crop's own correction if it has one, else the shared one."""
+        return self.crop_corrections.get(crop, self.correction)
 
     def profile_for(self, snar_code: str | None) -> CropProfile | None:
         calendar = calendar_for(snar_code)
@@ -113,7 +121,7 @@ class CropSeasonModel:
                 [None if not np.isfinite(v) else round(float(v), 3) for v in row] for row in values
             ]
 
-        return {
+        payload: dict[str, Any] = {
             "format_version": FORMAT_VERSION,
             "created": date.today().isoformat(),
             "correction": None if self.correction is None else self.correction.to_dict(),
@@ -131,6 +139,11 @@ class CropSeasonModel:
                 for key, profile in self.profiles.items()
             },
         }
+        if self.crop_corrections:
+            payload["crop_corrections"] = {
+                key: ensemble.to_dict() for key, ensemble in self.crop_corrections.items()
+            }
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> CropSeasonModel:
@@ -158,6 +171,11 @@ class CropSeasonModel:
             profiles,
             None if correction is None else TreeEnsemble.from_dict(correction),
             {k: float(v) for k, v in payload.get("band_scales", {}).items()},
+            {
+                key: TreeEnsemble.from_dict(raw)
+                for key, raw in payload.get("crop_corrections", {}).items()
+                if key in CROP_CALENDARS
+            },
         )
 
     def save(self, path: Path | str) -> None:
@@ -245,19 +263,19 @@ class CropSeasonForecaster:
         anchored = AnchoredClimatology(profile.climatology, profile.timescale_days)
         fans = [anchored.predict(window) for window in windows]
         corrected = [i for i, window in enumerate(windows) if self.corrects(window)]
-        if corrected:
-            assert self.model.correction is not None
+        ensemble = self.model.correction_for(profile.crop)
+        if corrected and ensemble is not None:
             features = correction_features(
                 profile,
                 [windows[i] for i in corrected],
                 self.residual_model,
                 self.model.climatologies(),
                 anchored=[fans[i] for i in corrected],
-                groups=self.model.correction.groups,
+                groups=ensemble.groups,
             )
             scale = self.model.band_scales.get(profile.crop, 1.0)
             for i, rows in zip(corrected, features, strict=True):
-                shift = self.model.correction.predict(rows)
+                shift = ensemble.predict(rows)
                 fans[i] = fans[i].copy()
                 fans[i][0] = apply_correction(fans[i][0], shift, scale)
         return [fill_gaps(fan) for fan in fans]

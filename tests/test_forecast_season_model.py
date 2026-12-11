@@ -499,3 +499,39 @@ def test_the_forecaster_computes_the_groups_its_correction_was_fitted_with():
         assert np.allclose(result, expected)
     finally:
         correction.FEATURE_GROUPS.pop("toy_crop", None)
+
+
+# -- per-crop corrections (v2) ----------------------------------------------------------
+
+
+def test_a_crop_specific_correction_replaces_the_shared_one_for_its_crop_only():
+    profiles = {
+        "winter_wheat": CropProfile("winter_wheat", _climatology(), 20.0),
+        "winter_barley": CropProfile("winter_barley", _climatology(), 20.0),
+    }
+    model = CropSeasonModel(
+        profiles, TreeEnsemble(0.1, []), crop_corrections={"winter_wheat": TreeEnsemble(0.4, [])}
+    )
+    forecaster = CropSeasonForecaster(model, _ConstantModel(0.0))
+    wheat, barley = _window(snar="138"), _window(snar="110")
+    anchored = AnchoredClimatology(_climatology(), 20.0)
+
+    assert np.allclose(forecaster.predict(wheat), anchored.predict(wheat) + 0.4)
+    assert np.allclose(forecaster.predict(barley), anchored.predict(barley) + 0.1)
+
+
+def test_crop_corrections_round_trip_and_a_v1_file_has_none(tmp_path):
+    profile = CropProfile("winter_wheat", _climatology(), 20.0)
+    model = CropSeasonModel(
+        {"winter_wheat": profile},
+        TreeEnsemble(0.1, []),
+        crop_corrections={"winter_wheat": TreeEnsemble(0.4, [])},
+    )
+    model.save(tmp_path / "m.json")
+    loaded = CropSeasonModel.load(tmp_path / "m.json")
+    assert loaded.correction_for("winter_wheat").baseline == 0.4
+    assert loaded.correction_for("winter_barley").baseline == 0.1
+
+    plain = CropSeasonModel({"winter_wheat": profile}, TreeEnsemble(0.1, []))
+    assert "crop_corrections" not in plain.to_dict()
+    assert CropSeasonModel.from_dict(plain.to_dict()).crop_corrections == {}

@@ -89,6 +89,11 @@ def main() -> None:
     parser.add_argument("--min-observed", type=float, default=0.15)
     parser.add_argument("--no-tirex", action="store_true")
     parser.add_argument(
+        "--per-crop",
+        action="store_true",
+        help="fit a correction per crop where it beats the shared one on the fit seasons",
+    )
+    parser.add_argument(
         "--features",
         nargs="*",
         default=[],
@@ -174,15 +179,18 @@ def main() -> None:
         )
 
     correction = None
+    crop_corrections: dict[str, TreeEnsemble] = {}
     if tirex is not None:
         started = time.time()
-        correction, band_scales = _fit_correction(
-            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args), args.features
+        correction, band_scales, crop_corrections = _fit_correction(
+            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args),
+            args.features,
+            args.per_crop,
         )
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
         band_scales = {}
-    model = CropSeasonModel(profiles, correction, band_scales)
+    model = CropSeasonModel(profiles, correction, band_scales, crop_corrections)
 
     frames: list[pd.DataFrame] = []
     for key, profile in profiles.items():
@@ -376,6 +384,18 @@ def _out_of_fold(
     )
 
 
+#: Tree settings a crop's own correction is chosen from (`--per-crop`), besides the
+#: shared correction itself: v1's, smaller trees, finer leaves, stronger shrinkage.
+CROP_TREE_GRID: tuple[dict[str, Any], ...] = (
+    {},
+    {"max_leaf_nodes": 7, "min_samples_leaf": 100, "max_iter": 200},
+    {"min_samples_leaf": 50},
+    {"max_leaf_nodes": 7, "min_samples_leaf": 400, "learning_rate": 0.03},
+)
+#: Scored steps a crop needs before it may get a correction of its own.
+MIN_CROP_STEPS = 2000
+
+
 def _fit_correction(
     rows: np.ndarray,
     target: np.ndarray,
@@ -383,22 +403,59 @@ def _fit_correction(
     crops: np.ndarray,
     anchored: np.ndarray,
     groups: Sequence[str] = (),
-) -> tuple[TreeEnsemble, dict[str, float]]:
-    """The correction on every row, and band scales from a season-by-season cross-fit.
+    per_crop: bool = False,
+) -> tuple[TreeEnsemble, dict[str, float], dict[str, TreeEnsemble]]:
+    """The shared correction, band scales from a season-by-season cross-fit and, with
+    `per_crop`, a correction per crop where one beats the shared one.
 
     The band is calibrated on corrections the trees made for a season they were not
-    fitted on; on their own training rows they would look too good.
+    fitted on; on their own training rows they would look too good. A crop's own
+    correction is chosen the same way: by its leave-one-season-out error on the rows
+    given here (the fit seasons), against the shared correction's.
     """
     correction = TreeEnsemble.fit(rows, target, groups)
-    out_of_fold = np.full(len(target), np.nan)
+    out_of_fold = _leave_season_out(rows, target, seasons, groups)
+    crop_corrections: dict[str, TreeEnsemble] = {}
+    if per_crop:
+        for crop in sorted(set(crops.tolist())):
+            mine = crops == crop
+            scored = mine & np.isfinite(target)
+            if scored.sum() < MIN_CROP_STEPS:
+                continue
+            best = float(np.nanmean(np.abs(target[scored] - out_of_fold[scored])))
+            chosen: tuple[dict[str, Any], np.ndarray] | None = None
+            for params in CROP_TREE_GRID:
+                oof = _leave_season_out(rows[mine], target[mine], seasons[mine], groups, params)
+                error = float(np.nanmean(np.abs(target[mine] - oof)[np.isfinite(target[mine])]))
+                if error < best:
+                    best, chosen = error, (params, oof)
+            if chosen is None:
+                print(f"  {crop}: shared correction")
+                continue
+            params, oof = chosen
+            print(f"  {crop}: own correction {params or 'v1 settings'}, MAE {best:.3f}")
+            crop_corrections[crop] = TreeEnsemble.fit(rows[mine], target[mine], groups, params)
+            out_of_fold[mine] = oof
+    truth = target + anchored[:, MEDIAN_INDEX]
+    return correction, fit_band_scales(crops, truth, anchored, out_of_fold), crop_corrections
+
+
+def _leave_season_out(
+    rows: np.ndarray,
+    target: np.ndarray,
+    seasons: np.ndarray,
+    groups: Sequence[str],
+    params: dict[str, Any] | None = None,
+) -> np.ndarray:
+    """Each season's correction from trees fitted on the other seasons (NaN if alone)."""
+    out = np.full(len(target), np.nan)
     for season in np.unique(seasons):
         held = seasons == season
         if held.all():
             continue
-        fold = TreeEnsemble.fit(rows[~held], target[~held], groups)
-        out_of_fold[held] = fold.predict(rows[held])
-    truth = target + anchored[:, MEDIAN_INDEX]
-    return correction, fit_band_scales(crops, truth, anchored, out_of_fold)
+        fold = TreeEnsemble.fit(rows[~held], target[~held], groups, params)
+        out[held] = fold.predict(rows[held])
+    return out
 
 
 class _Plain:
@@ -452,11 +509,13 @@ def _refit_for_deployment(
         )
     correction = None
     if tirex is not None:
-        correction, band_scales = _fit_correction(
-            *_out_of_fold(curves, windows_by_crop, years, tirex, args), args.features
+        correction, band_scales, crop_corrections = _fit_correction(
+            *_out_of_fold(curves, windows_by_crop, years, tirex, args),
+            args.features,
+            args.per_crop,
         )
         print(f"deployed band scales {band_scales}")
-        return CropSeasonModel(deployed, correction, band_scales)
+        return CropSeasonModel(deployed, correction, band_scales, crop_corrections)
     return CropSeasonModel(deployed, correction)
 
 
