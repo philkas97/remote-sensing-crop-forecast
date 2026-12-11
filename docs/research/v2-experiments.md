@@ -1,6 +1,6 @@
 # v2: Alle Experimente seit v1
 
-Stand: 2026-12-11, Zweig `release/v2`. Eine Zeile je Experiment seit `main` a2e8971
+Stand: 2026-12-12, Zweig `release/v2`. Eine Zeile je Experiment seit `main` a2e8971
 (v1, 2026-12-01), auch die verworfenen. Die Details stehen in den verlinkten Dokumenten;
 hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 
@@ -24,13 +24,16 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 4 | `dev_anom` (Phänologie, Weizenkurve) | Hilft der Entwicklungsvorsprung der Saison? | −0,5 % [−1,0; −0,1] | verworfen |
 | 5 | AlphaEarth-Satelliteneinbettungen | Hilft eine gelernte Feldbeschreibung? | Vorjahr −0,5 % [−0,9; −0,1], Mittel +0,1 % | verworfen |
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
+| 6b | `phenology` je Kultur abwählbar (`--features phenology --per-crop`) | Können Soja und Sonnenblume die Phänologie abwählen? | +5,0 % [3,1; 6,7], aber Soja −11,2 %, Sonnenblume −13,9 % unverändert gesichert schlechter | nicht ausgeliefert |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | auf Basis B +0,6 % [0,1; 1,2]; auf der neuen Basis (alle Sites) +0,4 % [−0,2; 0,9], 2024 −1,0 % gesichert | verfehlt auf der Auslieferungsbasis; abschaltbar |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
-| 6b | `phenology` je Kultur abwählbar (`--features phenology --per-crop`) | Können Soja und Sonnenblume die Phänologie abwählen? | +5,0 % [3,1; 6,7], aber Soja −11,2 %, Sonnenblume −13,9 % unverändert gesichert schlechter | nicht ausgeliefert |
+| 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | nicht gelaufen | zurückgestellt: kein Merkmal hat über die Jahre getragen; zuerst 2027 |
 | 12 | 168 Zusatz-Sites (Leguminosen, Ölsaaten, Hackfrüchte, Sommergetreide) | Helfen mehr Felder der seltenen Kulturen? | +1,1 % [0,3; 1,8] auf den v1-Sites; Soja +4,6 % gesichert; Hülsenfrüchte erstmals bewertbar | **übernommen** |
-| 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
+| 13 | Kandidat: alle Sites + `field_analog` (Lauf `final`) | Besteht `field_analog` auf der neuen Basis? | +0,4 % [−0,2; 0,9] gegen Lauf `extra`; 2024 −1,0 % gesichert | nicht ausgeliefert; **v2 = Lauf `extra`** |
+| 14 | Bodenfeuchte am Prognosetermin (EC46-Landfelder) | Die eine Wettergröße, die das Orakel nicht abdeckt | nicht gelaufen: Landfelder bei 2017 von 2015–2025 | zurückgestellt |
+| 15 | Gedächtnis der Prognosefehler je Feld | Lernt die Korrektur aus ihren eigenen Fehlern am Feld? | nicht gelaufen; die Abweichungen des Feldes von seinen Kalendern sind schon Merkmale (`memory`, `memory_n`), `field_analog` (9) kommt am nächsten | zurückgestellt |
 
 ### 1. Daten neu gelesen
 
@@ -77,6 +80,15 @@ Zuckerrübe gewinnen, Soja verliert. Die Datenregel (nicht gesichert schlechter)
 B gepoolt klar; Soja ist die eine Kultur, die gesichert schlechter wird. Eine
 Fit-Jahr-Auswahl je Kultur wäre auf den Testjahren gewählt und deshalb unzulässig. B ist
 die Basis aller weiteren Läufe.
+
+### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
+
+Siehe [`v2-weather-outlook.md`](v2-weather-outlook.md). Kurz: Selbst perfektes Wetter
+des Horizonts ist nur 4 % wert, weil der LAI-Verlauf mehr am Feld hängt als am Wetter
+der kommenden Wochen; `dev_anom` gewann im großzügigen Experiment +3,4 %, im ehrlichen
+Backtest −0,5 % (der Zusammenhang wird erst nach einem warmen Jahr im Training gelernt
+und kippt im nächsten); die AlphaEarth-Einbettungen wissen nichts, was die eigene
+Sentinel-2-Reihe und eBOD nicht schon sagen.
 
 ### 6. Phänologie je Kultur (`--features phenology`)
 
@@ -145,6 +157,9 @@ gesichert. Urteil nach dem vollen Lauf mit 2026.
 
 ### 9. Analogjahre des eigenen Feldes (`--features field_analog`)
 
+Abweichend vom Ticket (T9: die k Saisonen mit dem ähnlichsten Wetter bis zum Termin)
+ohne Wetterauswahl: Bei einem Feld gibt es selten mehr als zwei, drei frühere Jahre mit
+derselben Kultur, und das Wetter-Orakel hatte gezeigt, wie wenig das Wetter erklärt.
 Je Horizontschritt der LAI, den dasselbe Feld in seinen früheren Jahren mit derselben
 Kultur am selben Kalendertag hatte (`analog_lai`), wie weit diese Saison am
 Prognosetermin über oder unter ihnen liegt (`analog_dep`), und wie viele es waren.
@@ -226,15 +241,6 @@ Zusatz-Sites. Gegen v1 (Lauf A, v1-Einstellungen auf den neu geholten Daten) auf
 
 Keine Kultur wird gesichert schlechter. Abdeckung des 80-%-Bands 0,854 → 0,868.
 
-### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
-
-Siehe [`v2-weather-outlook.md`](v2-weather-outlook.md). Kurz: Selbst perfektes Wetter
-des Horizonts ist nur 4 % wert, weil der LAI-Verlauf mehr am Feld hängt als am Wetter
-der kommenden Wochen; `dev_anom` gewann im großzügigen Experiment +3,4 %, im ehrlichen
-Backtest −0,5 % (der Zusammenhang wird erst nach einem warmen Jahr im Training gelernt
-und kippt im nächsten); die AlphaEarth-Einbettungen wissen nichts, was die eigene
-Sentinel-2-Reihe und eBOD nicht schon sagen.
-
 ## Subsaisonaler Wochenausblick (Österreich, EC46)
 
 Details: [`subseasonal-austria.md`](subseasonal-austria.md). Bewertet gegen SPARTACUS,
@@ -259,6 +265,13 @@ uv run --extra train --extra forecast python scripts/crop_backtest.py --device m
     --fit-years 2019 2020 2021 2022 2023 [--features phenology|weather_outlook|field_analog] \
     [--per-crop] [--band-by-lead]
 uv run --extra s2s python scripts/ec46_outlook_table.py     # Tabelle für weather_outlook
+# Lauf A (v1-Einstellungen): ohne --fit-years; Lauf B: --fit-years 2019 2020 2021 2022 2023
+# Zusatz-Sites (Nr. 12, ausgeliefert als Lauf extra; Nr. 13 dazu --features field_analog):
+#   --sites data/sites data/wheat data/extra_legume data/extra_oilseed \
+#           data/extra_root_crop data/extra_spring_cereal
+# Vergleich zweier Läufe, MAE (alle Zeilen) bzw. CRPS (Nr. 10):
+uv run python scripts/experiments/v3_compare_backtests.py MAIN/windows.csv DEV/windows.csv
+uv run python scripts/experiments/compare_crps.py MAIN/windows.csv DEV/windows.csv
 # Orakel, dev_anom, Einbettungen
 uv run --extra train --extra forecast python scripts/experiments/v2_weather_oracle.py rows --device mps
 uv run python scripts/experiments/v2_weather_oracle.py score
