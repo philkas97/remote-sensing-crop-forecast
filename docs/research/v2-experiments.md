@@ -26,7 +26,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
-| 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | *in der Warteschlange* | — |
+| 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | +0,6 % [0,1; 1,2]; keine Kultur, kein Jahr gesichert schlechter | **besteht die Regel** |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | *in der Warteschlange* | — |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
 
@@ -130,6 +130,26 @@ Die Größenordnung passt zur Obergrenze des Orakels (realistisch etwa 1 %), und
 Gewinn sitzt bei den Sommerkulturen und späten Terminen, wo EC46 Skill hat. Aber wie
 bei der Phänologie trägt 2024 alles und 2025 wird schlechter; zwei Kulturen verlieren
 gesichert. Urteil nach dem vollen Lauf mit 2026.
+
+### 9. Analogjahre des eigenen Feldes (`--features field_analog`)
+
+Je Horizontschritt der LAI, den dasselbe Feld in seinen früheren Jahren mit derselben
+Kultur am selben Kalendertag hatte (`analog_lai`), wie weit diese Saison am
+Prognosetermin über oder unter ihnen liegt (`analog_dep`), und wie viele es waren.
+Gegen Lauf B:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 2021 | **+0,6 %** [0,1; 1,2] (CRPS +0,5 %) |
+| 2024 / 2025 / 2026 | 893 / 885 / 243 | +0,3 % [−0,5; 1,2] / +1,0 % [0,2; 1,8] / +0,8 % [−1,6; 3,2] |
+| Termin 15. April / 15. Mai / 1. Juni | 299 / 299 / 335 | +1,4 / +1,5 / +1,1 %, gesichert |
+| Silomais / Winterweizen | 216 / 642 | +1,5 % [0,0; 3,1] / +1,2 % [−0,1; 2,5] |
+| schlechteste Kultur | Grünland 119 | −1,1 % [−2,6; 0,4] |
+
+Klein, aber das erste neue Merkmal, das in jedem Jahr in dieselbe Richtung zeigt: Es
+beschreibt das Feld, nicht das Jahr. Kein Jahr und keine Kultur wird gesichert
+schlechter: **besteht die Regel.** Braucht nichts Neues zur Laufzeit (Fruchtfolge und
+Kontext hat jedes Prognosefenster schon).
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
