@@ -32,6 +32,7 @@ import json
 import logging
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,7 @@ from remote_sensing_crop_forecast.forecast.climatology import ClimatologyResidua
 from remote_sensing_crop_forecast.forecast.correction import (
     SITE_COVARIATES,
     TreeEnsemble,
+    feature_names,
     fit_band_scales,
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar
@@ -86,6 +88,13 @@ def main() -> None:
     parser.add_argument("--context", type=int, default=460, help="Context steps of 5 days")
     parser.add_argument("--min-observed", type=float, default=0.15)
     parser.add_argument("--no-tirex", action="store_true")
+    parser.add_argument(
+        "--features",
+        nargs="*",
+        default=[],
+        metavar="GROUP",
+        help="optional feature groups for the correction (correction.FEATURE_GROUPS)",
+    )
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--out-dir", default="data/experiments/crop_season")
@@ -97,6 +106,7 @@ def main() -> None:
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    feature_names(args.features)  # an unknown group fails here, not after an hour
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
 
     overlap = set(args.fit_years) & set(args.test_years)
@@ -167,7 +177,7 @@ def main() -> None:
     if tirex is not None:
         started = time.time()
         correction, band_scales = _fit_correction(
-            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args)
+            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args), args.features
         )
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
@@ -348,7 +358,7 @@ def _out_of_fold(
                     chunk = group[start : start + args.batch_size]
                     fans = [anchored.predict(w) for w in chunk]
                     features = correction_features(
-                        profile, chunk, tirex, climatologies, anchored=fans
+                        profile, chunk, tirex, climatologies, anchored=fans, groups=args.features
                     )
                     for window, fan, block in zip(chunk, fans, features, strict=True):
                         rows.append(block)
@@ -372,19 +382,21 @@ def _fit_correction(
     seasons: np.ndarray,
     crops: np.ndarray,
     anchored: np.ndarray,
+    groups: Sequence[str] = (),
 ) -> tuple[TreeEnsemble, dict[str, float]]:
     """The correction on every row, and band scales from a season-by-season cross-fit.
 
     The band is calibrated on corrections the trees made for a season they were not
     fitted on; on their own training rows they would look too good.
     """
-    correction = TreeEnsemble.fit(rows, target)
+    correction = TreeEnsemble.fit(rows, target, groups)
     out_of_fold = np.full(len(target), np.nan)
     for season in np.unique(seasons):
         held = seasons == season
         if held.all():
             continue
-        out_of_fold[held] = TreeEnsemble.fit(rows[~held], target[~held]).predict(rows[held])
+        fold = TreeEnsemble.fit(rows[~held], target[~held], groups)
+        out_of_fold[held] = fold.predict(rows[held])
     truth = target + anchored[:, MEDIAN_INDEX]
     return correction, fit_band_scales(crops, truth, anchored, out_of_fold)
 
@@ -441,7 +453,7 @@ def _refit_for_deployment(
     correction = None
     if tirex is not None:
         correction, band_scales = _fit_correction(
-            *_out_of_fold(curves, windows_by_crop, years, tirex, args)
+            *_out_of_fold(curves, windows_by_crop, years, tirex, args), args.features
         )
         print(f"deployed band scales {band_scales}")
         return CropSeasonModel(deployed, correction, band_scales)

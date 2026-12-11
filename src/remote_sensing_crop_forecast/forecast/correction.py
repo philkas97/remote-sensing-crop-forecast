@@ -23,7 +23,8 @@ the fan keeps the calendar's width, the median moves.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import importlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -92,6 +93,75 @@ FEATURES: tuple[str, ...] = (
     *SITE_FEATURES,
     *(f"is_{key}" for key in CROP_KEYS),
 )
+
+#: Modules that register the built-in feature groups (`register_group`) on import.
+#: Imported on first use, so `correction` itself stays free of their dependencies.
+BUILTIN_GROUP_MODULES: tuple[str, ...] = ("remote_sensing_crop_forecast.forecast.feature_groups",)
+
+
+@dataclass(frozen=True)
+class FeatureGroup:
+    """Optional columns for the correction, appended after `FEATURES` (v2).
+
+    `compute(window, crop)` returns a value per column: a float for the whole window
+    or an array with one value per horizon step. A column it leaves out is NaN, which
+    the trees route like any missing value. A model file names the groups it was
+    fitted with; a file without any is a v1 model and predicts as before.
+    """
+
+    name: str
+    columns: tuple[str, ...]
+    compute: Callable[[ForecastWindow, str], Mapping[str, Any]]
+
+
+#: Every known group, by name (`register_group`).
+FEATURE_GROUPS: dict[str, FeatureGroup] = {}
+_builtins_loaded = False
+
+
+def register_group(group: FeatureGroup) -> None:
+    """Make `group` available under its name; a name is registered once."""
+    if group.name in FEATURE_GROUPS:
+        raise ValueError(f"feature group {group.name!r} is already registered")
+    FEATURE_GROUPS[group.name] = group
+
+
+def _group(name: str) -> FeatureGroup:
+    global _builtins_loaded
+    if name not in FEATURE_GROUPS and not _builtins_loaded:
+        _builtins_loaded = True
+        for module in BUILTIN_GROUP_MODULES:
+            try:
+                importlib.import_module(module)
+            except ModuleNotFoundError as error:
+                if error.name != module:
+                    raise
+    if name not in FEATURE_GROUPS:
+        raise KeyError(f"unknown feature group {name!r}")
+    return FEATURE_GROUPS[name]
+
+
+def feature_names(groups: Sequence[str] = ()) -> tuple[str, ...]:
+    """What the trees see with `groups` on: the v1 `FEATURES`, then each group's columns."""
+    names = list(FEATURES)
+    for name in groups:
+        names.extend(_group(name).columns)
+    return tuple(names)
+
+
+def group_features(window: ForecastWindow, crop: str, groups: Sequence[str]) -> np.ndarray:
+    """`(horizon, n_columns)`: the columns of `groups` for one window, in order."""
+    blocks = []
+    for name in groups:
+        group = _group(name)
+        values = group.compute(window, crop)
+        for column in group.columns:
+            value = values.get(column, np.nan)
+            blocks.append(np.broadcast_to(np.asarray(value, dtype=float), (window.horizon,)))
+    if not blocks:
+        return np.empty((window.horizon, 0))
+    return np.column_stack(blocks)
+
 
 #: Days before the forecast date that count as "recent" scenes.
 RECENT_DAYS = 30
@@ -308,6 +378,8 @@ class TreeEnsemble:
     baseline: float
     trees: list[dict[str, np.ndarray]]
     features: tuple[str, ...] = FEATURES
+    #: The optional feature groups the trees were fitted with (v2); empty for v1.
+    groups: tuple[str, ...] = ()
 
     def predict(self, rows: np.ndarray) -> np.ndarray:
         rows = np.atleast_2d(np.asarray(rows, dtype=float))
@@ -328,7 +400,9 @@ class TreeEnsemble:
         return out
 
     @classmethod
-    def from_sklearn(cls, model: Any, features: Sequence[str] = FEATURES) -> TreeEnsemble:
+    def from_sklearn(
+        cls, model: Any, features: Sequence[str] = FEATURES, groups: Sequence[str] = ()
+    ) -> TreeEnsemble:
         """From a fitted `HistGradientBoostingRegressor` (numeric features only)."""
         trees = []
         for (predictor,) in model._predictors:
@@ -346,17 +420,32 @@ class TreeEnsemble:
                     "value": nodes["value"].astype(float),
                 }
             )
-        return cls(float(np.ravel(model._baseline_prediction)[0]), trees, tuple(features))
+        return cls(
+            float(np.ravel(model._baseline_prediction)[0]), trees, tuple(features), tuple(groups)
+        )
 
     @classmethod
-    def fit(cls, rows: np.ndarray, target: np.ndarray) -> TreeEnsemble:
-        """Fit with scikit-learn (a training-time dependency only)."""
+    def fit(
+        cls,
+        rows: np.ndarray,
+        target: np.ndarray,
+        groups: Sequence[str] = (),
+        params: Mapping[str, Any] | None = None,
+    ) -> TreeEnsemble:
+        """Fit with scikit-learn (a training-time dependency only).
+
+        `rows` has the columns of `feature_names(groups)`; `params` overrides
+        `TREE_PARAMS`.
+        """
         from sklearn.ensemble import HistGradientBoostingRegressor
 
+        names = feature_names(groups)
+        if rows.shape[1] != len(names):
+            raise ValueError(f"rows have {rows.shape[1]} columns, the features {len(names)}")
         keep = np.isfinite(target)
-        model = HistGradientBoostingRegressor(**TREE_PARAMS)
+        model = HistGradientBoostingRegressor(**{**TREE_PARAMS, **(params or {})})
         model.fit(rows[keep], target[keep])
-        return cls.from_sklearn(model)
+        return cls.from_sklearn(model, names, groups)
 
     def to_dict(self) -> dict[str, Any]:
         def node_list(tree: dict[str, np.ndarray]) -> dict[str, list[Any]]:
@@ -370,16 +459,20 @@ class TreeEnsemble:
                 "value": [float(v) for v in tree["value"]],
             }
 
-        return {
+        payload: dict[str, Any] = {
             "baseline": self.baseline,
             "features": list(self.features),
             "trees": [node_list(tree) for tree in self.trees],
         }
+        if self.groups:
+            payload["groups"] = list(self.groups)
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> TreeEnsemble:
         features = tuple(payload["features"])
-        if features != FEATURES:
+        groups = tuple(payload.get("groups", ()))
+        if features != feature_names(groups):
             raise ValueError("the correction was fitted on a different feature list")
         trees = [
             {
@@ -395,7 +488,7 @@ class TreeEnsemble:
             }
             for tree in payload["trees"]
         ]
-        return cls(float(payload["baseline"]), trees, features)
+        return cls(float(payload["baseline"]), trees, features, groups)
 
 
 def apply_correction(
@@ -448,13 +541,18 @@ def fit_band_scales(
 __all__ = [
     "CROP_KEYS",
     "FEATURES",
+    "FEATURE_GROUPS",
     "SITE_COVARIATES",
     "SITE_FEATURES",
     "TREE_PARAMS",
+    "FeatureGroup",
     "TreeEnsemble",
     "apply_correction",
+    "feature_names",
     "field_memory",
     "fit_band_scales",
+    "group_features",
+    "register_group",
     "season_start",
     "site_features",
     "step_features",

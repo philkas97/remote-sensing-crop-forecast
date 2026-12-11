@@ -6,9 +6,9 @@ there is code.
 
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
-| T1 | Integrate the existing work | — | todo |
+| T1 | Integrate the existing work | — | done |
 | T2 | Data refresh: v1 model on the refetched data, then 2022 in the fit | — | doing |
-| T3 | Optional feature groups in the correction | T1 | todo |
+| T3 | Optional feature groups in the correction | T1 | done |
 | T4 | EC46 for 2026 and the extra fields | — | doing |
 | T5 | `weather_outlook` feature group | T3, T4 | todo |
 | T6 | `phenology` feature group, per crop | T3 | todo |

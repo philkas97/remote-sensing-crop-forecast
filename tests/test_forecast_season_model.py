@@ -463,3 +463,39 @@ def test_a_warmer_season_runs_ahead_of_its_earlier_ones():
     assert anomaly(warm, "winter_wheat") > 5.0
     assert anomaly(warm, "grain_maize") > 0.0
     assert np.isnan(anomaly(warm, "not_a_crop"))
+
+
+# -- optional feature groups (v2) -------------------------------------------------------
+
+
+def test_the_forecaster_computes_the_groups_its_correction_was_fitted_with():
+    from remote_sensing_crop_forecast.forecast import correction
+    from remote_sensing_crop_forecast.forecast.correction import (
+        FeatureGroup,
+        feature_names,
+        register_group,
+    )
+
+    register_group(FeatureGroup("toy_crop", ("toy_crop",), lambda w, crop: {"toy_crop": len(crop)}))
+    try:
+        names = feature_names(("toy_crop",))
+        stump = {  # len("winter_wheat") = 12: at or below 12.5 goes left, +0.3
+            "feature": np.array([names.index("toy_crop"), 0, 0]),
+            "threshold": np.array([12.5, 0.0, 0.0]),
+            "missing_left": np.array([False, False, False]),
+            "left": np.array([1, 0, 0]),
+            "right": np.array([2, 0, 0]),
+            "leaf": np.array([False, True, True]),
+            "value": np.array([0.0, 0.3, -9.0]),
+        }
+        profile = CropProfile("winter_wheat", _climatology(), 20.0)
+        ensemble = TreeEnsemble(0.0, [stump], names, ("toy_crop",))
+        model = CropSeasonModel({"winter_wheat": profile}, ensemble)
+        window = _window()
+
+        result = CropSeasonForecaster(model, _ConstantModel(0.0)).predict(window)
+
+        expected = AnchoredClimatology(_climatology(), 20.0).predict(window) + 0.3
+        assert np.allclose(result, expected)
+    finally:
+        correction.FEATURE_GROUPS.pop("toy_crop", None)

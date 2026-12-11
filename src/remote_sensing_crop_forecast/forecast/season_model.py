@@ -27,7 +27,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from importlib import resources
@@ -42,6 +42,7 @@ from remote_sensing_crop_forecast.forecast.correction import (
     TreeEnsemble,
     apply_correction,
     field_memory,
+    group_features,
     site_features,
     step_features,
 )
@@ -252,6 +253,7 @@ class CropSeasonForecaster:
                 self.residual_model,
                 self.model.climatologies(),
                 anchored=[fans[i] for i in corrected],
+                groups=self.model.correction.groups,
             )
             scale = self.model.band_scales.get(profile.crop, 1.0)
             for i, rows in zip(corrected, features, strict=True):
@@ -267,6 +269,7 @@ def correction_features(
     residual_model: Any,
     climatologies: Mapping[str, SeasonalClimatology],
     anchored: list[np.ndarray] | None = None,
+    groups: Sequence[str] = (),
 ) -> list[np.ndarray]:
     """`(horizon, n_features)` per window: what the correction sees.
 
@@ -274,7 +277,8 @@ def correction_features(
     `windows` share one horizon. TiRex-2 forecasts the departure from the calendar
     with the observation mask as its only past covariate — told which steps are real
     and which interpolated — and the raw curve without any; the weather and soil a
-    window carries (`correction.SITE_COVARIATES`) go to the trees only.
+    window carries (`correction.SITE_COVARIATES`) go to the trees only. `groups` are
+    the optional feature groups (`correction.FeatureGroup`), appended in order.
     """
     if anchored is None:
         model = AnchoredClimatology(profile.climatology, profile.timescale_days)
@@ -287,18 +291,17 @@ def correction_features(
     for window, fan, res, unshifted in zip(windows, anchored, residual, raw, strict=True):
         calendar = profile.climatology.predict(window)
         memory = field_memory(window, window.crop_history, climatologies, window.target_names[0])
-        out.append(
-            step_features(
-                window,
-                profile.crop,
-                calendar[0],
-                fan[0],
-                np.asarray(res)[0],
-                np.asarray(unshifted)[0],
-                memory,
-                site_features(window, profile.crop),
-            )
+        base = step_features(
+            window,
+            profile.crop,
+            calendar[0],
+            fan[0],
+            np.asarray(res)[0],
+            np.asarray(unshifted)[0],
+            memory,
+            site_features(window, profile.crop),
         )
+        out.append(np.hstack([base, group_features(window, profile.crop, groups)]))
     return out
 
 
