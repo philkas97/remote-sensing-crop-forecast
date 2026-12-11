@@ -7,16 +7,16 @@ there is code.
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
 | T1 | Integrate the existing work | — | done |
-| T2 | Data refresh: v1 model on the refetched data, then 2022 in the fit | — | doing |
+| T2 | Data refresh: v1 model on the refetched data, then 2022 in the fit | — | done |
 | T3 | Optional feature groups in the correction | T1 | done |
 | T4 | EC46 for 2026 and the extra fields | — | doing |
-| T5 | `weather_outlook` feature group | T3, T4 | todo |
-| T6 | `phenology` feature group, per crop | T3 | todo |
-| T7 | Per-crop correction hyperparameters | T3 | todo |
-| T8 | Extra sites in the backtest | T2, collection | blocked |
-| T9 | Experiments: soil moisture, analog years, site error memory, band calibration | T3 | todo |
+| T5 | `weather_outlook` feature group | T3, T4 | doing |
+| T6 | `phenology` feature group, per crop | T3 | done (not shipped) |
+| T7 | Per-crop correction hyperparameters | T3 | doing |
+| T8 | Extra sites in the backtest | T2, collection | doing |
+| T9 | Experiments: soil moisture, analog years, site error memory, band calibration | T3 | doing |
 | T10 | Experiment: per-crop TiRex-2 fine-tune | T1 | todo |
-| T11 | `docs/research/v2-experiments.md`, README, ADRs | T2, T5–T10 | todo |
+| T11 | `docs/research/v2-experiments.md`, README, ADRs | T2, T5–T10 | doing |
 | T12 | Ship: model, results, figures, CHANGELOG, 2.0.0, tag | T11 | todo |
 
 ## T1 — Integrate the existing work
