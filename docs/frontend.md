@@ -79,7 +79,7 @@ where spatial differences are largest.
 visible at a glance. Selecting a cell on the map draws its curve in the second series
 colour. The forecast continues the line dashed, with a 10–90% band.
 
-**The forecast** runs in the crop's calendar when the parcel's crop has one — twelve
+**The forecast** runs in the crop's calendar when the parcel's crop has one — thirteen
 crops cover almost all of Austria's arable land (`forecast/crops.py`). It is the
 crop's usual curve, anchored at the field's last clear scene, then shifted step by
 step by a correction learned on earlier seasons from TiRex-2's forecasts of this

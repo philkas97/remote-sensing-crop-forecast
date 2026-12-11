@@ -9,7 +9,7 @@ the fit seasons only). The four drawn are **picked, not typical**: from the fiel
 at least 11 later observations, at least 90 % of them inside the 80 % band and a
 forecast error below 0.55, chosen to show a field below and fields above the usual
 curve. `--list` prints every candidate with its error, so the pick can be checked.
-The bar chart underneath is the honest part: mean error over all 1,994 held-out
+The bar chart underneath is the honest part: mean error over all held-out
 forecasts, read from `docs/results/crop_season_summary.csv`.
 
 It also draws `docs/figures/limitations.png` for the README's "Where it fails": three

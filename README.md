@@ -17,13 +17,13 @@ how its crop will develop until harvest, for thirteen crops, with
 - **A web app** to click any Austrian field, see its growth curve and the pattern
   inside it at 10 m, forecast it, and download all of it as CSV or GeoJSON.
 
-![Four winter-wheat fields the model never saw, forecast in mid-April: grey dots are Sentinel-2 leaf area before the forecast date, the blue line and band are the season forecast built on TiRex-2, the dashed orange line is what winter wheat usually does, and crosses are what actually happened. Below, mean error over all 1,994 held-out forecasts: 0.94 for the usual crop curve, 0.85 adjusted to the field, 0.74 for the season forecaster, 13 % lower.](docs/figures/showcase.png)
+![Four winter-wheat fields the model never saw, forecast in mid-April: grey dots are Sentinel-2 leaf area before the forecast date, the blue line and band are the season forecast built on TiRex-2, the dashed orange line is what winter wheat usually does, and crosses are what actually happened. Below, mean error over all 3,416 held-out forecasts: 0.91 for the usual crop curve, 0.80 adjusted to the field, 0.68 for the season forecaster, 16 % lower.](docs/figures/showcase.png)
 
 *Four winter-wheat fields the model never saw, forecast in mid-April 2024 and 2025. These
-are **picked** good cases, two below and two above the usual curve (43 of 131 fields
+are **picked** good cases, two below and two above the usual curve (46 of 133 fields
 pass the filter in [`scripts/make_showcase.py`](scripts/make_showcase.py); the median
-field's error is 0.63, against 0.13–0.23 here). The bars are the honest part: mean
-error over every held-out forecast of all 12 crops. Typical cases, one per crop, are
+field's error is 0.63, against 0.22–0.46 here). The bars are the honest part: mean
+error over every held-out forecast of all 13 crops. Typical cases, one per crop, are
 under [Results](#results); forecasts that failed are under
 [Where it fails](#where-it-fails).*
 
