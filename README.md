@@ -100,7 +100,7 @@ beans in as a 13th crop. On the 2021 forecasts of the first release's fields, v2
 season, and no crop is significantly worse. Every new *feature* tried for v2 — crop
 phenology, the EC46 weather outlook, a correction per crop, a band per lead time, the
 field's own analog years — failed the shipping rule; they are in the code, switched
-off, and under [What else was tried](#what-else-was-tried).
+off, and under [What else was tried](#what-else-was-tried). All changes: [CHANGELOG.md](CHANGELOG.md).
 
 The anchored calendar already does most of the work. The correction on top of it is
 what knows *this* field and *this* season: TiRex-2's reading of its departure from the

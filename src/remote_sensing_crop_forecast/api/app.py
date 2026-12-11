@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from shapely.errors import ShapelyError
 
+from remote_sensing_crop_forecast import __version__
 from remote_sensing_crop_forecast.api.schemas import (
     MAX_HORIZON,
     CellResponse,
@@ -73,7 +74,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="remote-sensing-crop-forecast field explorer",
         description="Sentinel-2, weather, soil and crop data for Austrian fields.",
-        version="0.1.0",
+        version=__version__,
     )
 
     # The frontend is served from a different origin in development.
