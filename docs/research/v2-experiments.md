@@ -28,6 +28,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | +0,6 % [0,1; 1,2]; keine Kultur, kein Jahr gesichert schlechter | **besteht die Regel** |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
+| 12 | 168 Zusatz-Sites (Leguminosen, Ölsaaten, Hackfrüchte, Sommergetreide) | Helfen mehr Felder der seltenen Kulturen? | +1,1 % [0,3; 1,8] auf den v1-Sites; Soja +4,6 % gesichert; Hülsenfrüchte erstmals bewertbar | **übernommen** |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
 
 ### 1. Daten neu gelesen
@@ -160,6 +161,30 @@ Site-Saisonen): gepoolt **+0,5 %** [0,4; 0,6], Winterweizen +2,6 % [2,2; 2,9]; a
 Körnermais −0,6 %, Silomais −0,8 %, Raps −0,7 %, alle gesichert. Abdeckung 0,874 →
 0,869, weiter über dem Ziel von 0,80. Verworfen, wie schon die Residuen-Quantile je
 Vorlaufzeit in v1 (`forecasting.md`, „Kalibriertes Band“).
+
+### 12. Zusatz-Sites (`--sites … data/extra_*`)
+
+168 Felder aus `plan_collection.py` (2026-12-07), geschichtet nach den seltenen Kulturen:
+50 Leguminosen, 40 Ölsaaten, 56 Hackfrüchte, 22 Sommergetreide, je 2019–2026 mit 2022.
+Ein Feld trägt in jedem Jahr seine Kultur bei (Fruchtfolge), deshalb wachsen alle
+Kulturen mit: 3416 statt 2021 Testfenster, Hülsenfrüchte erstmals mit Kalender
+(7 Testfenster je Termin).
+
+Gegen Lauf B, nur auf den 2021 Fenstern der v1-Sites gepaart:
+
+| | n | Gewinn [95 %] |
+|---|---:|---|
+| **alle** | 2021 | **+1,1 %** [0,3; 1,8] (CRPS +0,8 %) |
+| 2024 / 2025 / 2026 | 893 / 885 / 243 | +0,5 % [−0,6; 1,6] / +1,5 % [0,3; 2,7] / +2,3 % [0,1; 4,5] |
+| **Soja** | 159 | **+4,6 %** [1,0; 7,6] |
+| Sonnenblume/Kürbis | 57 | +4,9 % [−1,7; 10,6] |
+| Zuckerrübe | 66 | −3,2 % [−7,4; 1,4] |
+| Körnermais | 429 | −0,6 % [−1,9; 0,6] |
+
+Die Datenregel (nicht gesichert schlechter) ist erfüllt, gepoolt sogar mit gesichertem
+Gewinn. Soja holt zurück, was es durch 2022 im Fit verloren hatte (Abschnitt 2):
+Mehr Sojafelder machen seinen Kalender robuster als ein Dürrejahr ihn verschiebt.
+**Übernommen.**
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
