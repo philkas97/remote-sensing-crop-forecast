@@ -27,7 +27,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
 | 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | +0,6 % [0,1; 1,2]; keine Kultur, kein Jahr gesichert schlechter | **besteht die Regel** |
-| 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | *in der Warteschlange* | — |
+| 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | offen, abhängig von 6–10 | — |
 
 ### 1. Daten neu gelesen
@@ -150,6 +150,16 @@ Klein, aber das erste neue Merkmal, das in jedem Jahr in dieselbe Richtung zeigt
 beschreibt das Feld, nicht das Jahr. Kein Jahr und keine Kultur wird gesichert
 schlechter: **besteht die Regel.** Braucht nichts Neues zur Laufzeit (Fruchtfolge und
 Kontext hat jedes Prognosefenster schon).
+
+### 10. Band je Vorlaufzeit (`--band-by-lead`)
+
+Statt eines Streckfaktors je Kultur einer je Kultur und Vorlaufzeit (bis 30, 60, 90
+Tage, darüber), wieder auf 80 % Treffer der Out-of-Fold-Korrektur gewählt. Der Median
+bleibt, also zählt der CRPS (`scripts/experiments/compare_crps.py`, Bootstrap über
+Site-Saisonen): gepoolt **+0,5 %** [0,4; 0,6], Winterweizen +2,6 % [2,2; 2,9]; aber
+Körnermais −0,6 %, Silomais −0,8 %, Raps −0,7 %, alle gesichert. Abdeckung 0,874 →
+0,869, weiter über dem Ziel von 0,80. Verworfen, wie schon die Residuen-Quantile je
+Vorlaufzeit in v1 (`forecasting.md`, „Kalibriertes Band“).
 
 ### 3–5. Wetter-Orakel, `dev_anom`, Einbettungen
 
