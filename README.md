@@ -5,7 +5,7 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
 **Satellite, weather, soil and crop data for any field in Austria — and a forecast of
-how its crop will develop until harvest, for twelve crops, with
+how its crop will develop until harvest, for thirteen crops, with
 [TiRex-2](https://github.com/NX-AI/tirex-2).**
 
 - **Data for any point or field.** Sentinel-2 (15 vegetation indices plus LAI, FAPAR
@@ -68,35 +68,46 @@ CLI forecast without any training data, and without scikit-learn.
 
 ## Results
 
-The season forecaster was scored on **1994 forecasts**: every site-year of 12 crops
-in the 2024, 2025 and 2026 seasons (~320 fields across Austria), from three fixed
+The season forecaster was scored on **3416 forecasts**: every site-year of 13 crops
+in the 2024, 2025 and 2026 seasons (479 fields across Austria), from three fixed
 forecast dates per crop to that crop's season end. Everything the scored model was
-fitted on comes from 2019–2023; the shipped model is refitted on all seasons.
+fitted on comes from 2019–2023, 2022 included; the shipped model is refitted on all
+seasons.
 
-| model, all 12 crops pooled | MAE (LAI) | CRPS | 80 % band covers |
+| model, all 13 crops pooled | MAE (LAI) | CRPS | 80 % band covers |
 |---|---|---|---|
-| **Season forecaster** (anchored calendar + learned correction) | **0.74** | **0.59** | 85 % |
-| Crop calendar, anchored at the field | 0.85 | 0.66 | 74 % |
-| Crop calendar alone | 0.94 | 0.72 | 76 % |
-| TiRex-2 on the departure from the calendar | 0.97 | 0.78 | 73 % |
-| TiRex-2 zero-shot on the raw curve | 1.26 | 1.01 | 67 % |
-| Persistence (last observation) | 1.87 | 1.87 | — |
+| **Season forecaster** (anchored calendar + learned correction) | **0.68** | **0.55** | 87 % |
+| Crop calendar, anchored at the field | 0.80 | 0.63 | 79 % |
+| TiRex-2 on the departure from the calendar | 0.87 | 0.70 | 74 % |
+| Crop calendar alone | 0.91 | 0.70 | 79 % |
+| TiRex-2 zero-shot on the raw curve | 1.05 | 0.83 | 70 % |
+| Persistence (last observation) | 1.75 | 1.75 | — |
 
-Paired on the same 1994 forecasts, with 95 % bootstrap intervals, the season
-forecaster is **13 % [11, 14] better than the anchored crop calendar**, the strongest
-baseline — [10, 15] when the bootstrap resamples whole fields (309) instead of single
-forecasts. It is better in each test season on its own (2024: +12 % [10, 14], n = 878;
-2025: +10 % [8, 13], n = 879; 2026: +28 % [22, 34], n = 237), and it is 21 % [19, 23]
-better than the plain calendar, 42 % [39, 45] better than zero-shot TiRex-2 and 61 %
-[58, 63] better than persistence. Its 80 % band holds 75–94 % of the truths per crop
-(before calibration: 47–94 %); pooled it is on the wide side, 85 %.
+Paired on the same 3416 forecasts, with 95 % bootstrap intervals, the season
+forecaster is **16 % [15, 17] better than the anchored crop calendar**, the strongest
+baseline — [14, 18] when the bootstrap resamples whole fields (479) instead of single
+forecasts. It is better in each test season on its own (2024: +14 % [12, 16],
+n = 1361; 2025: +13 % [11, 15], n = 1341; 2026: +25 % [23, 27], n = 714), and it is
+26 % [24, 27] better than the plain calendar, 36 % [34, 37] better than zero-shot
+TiRex-2 and 61 % [60, 62] better than persistence. Its 80 % band holds 74–92 % of the
+truths per crop; pooled it is on the wide side, 87 %.
+
+**What changed in v2.** The same model, fitted on more: the 2022 season, which the
+first release had to leave out (see [What the research found](#what-the-research-found),
+item 8), and 168 more fields chosen for the small crops, which brings peas and field
+beans in as a 13th crop. On the 2021 forecasts of the first release's fields, v2 is
+**4.8 % [3.6, 5.9] better than v1** (CRPS 5.0 % [3.9, 6.0]), better in every test
+season, and no crop is significantly worse. Every new *feature* tried for v2 — crop
+phenology, the EC46 weather outlook, a correction per crop, a band per lead time, the
+field's own analog years — failed the shipping rule; they are in the code, switched
+off, and under [What else was tried](#what-else-was-tried).
 
 The anchored calendar already does most of the work. The correction on top of it is
 what knows *this* field and *this* season: TiRex-2's reading of its departure from the
 calendar, the weather so far, the soil, how far the field ran from its crops'
 calendars in earlier seasons, and its last scenes. With the field's history blanked
-out it still gained 11 % [10, 13] in an exploratory run on the same test seasons; the
-web app fetches that history in the background (`/api/history`).
+out it still gained 11 % [10, 13] in an exploratory run on the first release's test
+set; the web app fetches that history in the background (`/api/history`).
 
 ![Six held-out seasons: what the forecaster saw (grey), what it predicted (blue band), the crop's usual curve (dotted), and what actually happened (crosses)](docs/figures/example_forecasts.png)
 
@@ -104,61 +115,65 @@ web app fetches that history in the background (`/api/history`).
 the forecast date. Blue: the forecast, median and 10–90 %. Dotted: what this crop
 usually does. Crosses: what happened.*
 
-![Mean absolute error per crop and forecast date: the season forecaster sits left of the anchored calendar for most crops and dates, well left of zero-shot TiRex-2 and persistence, except for sugar beet from July on](docs/figures/skill_by_crop.png)
+![Mean absolute error per crop and forecast date: the season forecaster sits left of the anchored calendar for nearly every crop and date, well left of zero-shot TiRex-2 and persistence](docs/figures/skill_by_crop.png)
 
 | crop | forecast date → season end | n | season forecaster | calendar, anchored | gain [95 %] | TiRex-2 zero-shot | persistence | 80 % band covers |
 |---|---|---|---|---|---|---|---|---|
-| Winter rye & triticale | 15.4. → 31.7. | 23 | **0.59** | 0.67 | +13 % [-4, +30] | 1.10 | 1.19 | 89 % |
-|  | 15.5. → 31.7. | 23 | **0.55** | **0.55** | -1 % [-21, +18] | 0.87 | 1.86 | 88 % |
-|  | 15.6. → 31.7. | 23 | **0.25** | 0.28 | +9 % [-12, +29] | 0.43 | 1.23 | 86 % |
-| Winter barley | 15.4. → 15.7. | 43 | **0.80** | **0.80** | -0 % [-15, +14] | 1.36 | 1.88 | 80 % |
-|  | 15.5. → 15.7. | 43 | **0.64** | 0.66 | +3 % [-4, +11] | 1.33 | 2.65 | 80 % |
-|  | 15.6. → 15.7. | 43 | **0.28** | 0.37 | **+23 % [+11, +35]** | 0.81 | 1.55 | 81 % |
-| Sunflower & oil pumpkin | 1.6. → 15.9. | 19 | **0.73** | 0.74 | +2 % [-7, +10] | 1.04 | 1.13 | 84 % |
-|  | 1.7. → 15.9. | 19 | **0.60** | 0.64 | +7 % [-6, +24] | 0.90 | 1.22 | 90 % |
-|  | 1.8. → 15.9. | 19 | **0.43** | 0.51 | +15 % [-5, +32] | 0.75 | 1.35 | 92 % |
-| Winter wheat | 15.4. → 31.7. | 210 | **0.71** | 0.93 | **+24 % [+19, +29]** | 1.37 | 1.68 | 94 % |
-|  | 15.5. → 31.7. | 210 | **0.54** | 0.76 | **+29 % [+23, +35]** | 0.96 | 1.87 | 94 % |
-|  | 15.6. → 31.7. | 210 | **0.30** | 0.39 | **+24 % [+19, +28]** | 1.11 | 2.38 | 94 % |
-| Spring cereals | 1.5. → 15.8. | 16 | **0.72** | 0.82 | +12 % [-1, +26] | 1.12 | 1.31 | 93 % |
-|  | 1.6. → 15.8. | 16 | **0.55** | 0.70 | **+21 % [+9, +32]** | 0.76 | 1.60 | 94 % |
-|  | 1.7. → 15.8. | 16 | **0.51** | 0.57 | +10 % [-3, +23] | 0.88 | 1.73 | 86 % |
-| Potato | 1.6. → 15.9. | 10 | **1.02** | 1.10 | +7 % [-0, +12] | 1.21 | 1.76 | 74 % |
-|  | 1.7. → 15.9. | 10 | **0.77** | 0.91 | **+15 % [+3, +27]** | 0.86 | 1.48 | 82 % |
-|  | 1.8. → 15.9. | 10 | **0.51** | **0.51** | -1 % [-17, +16] | 0.58 | 1.51 | 86 % |
-| Winter rapeseed | 15.3. → 15.7. | 17 | **0.77** | 0.92 | **+17 % [+5, +28]** | 2.10 | 1.96 | 86 % |
-|  | 15.4. → 15.7. | 17 | **0.82** | 0.83 | +1 % [-24, +26] | 1.24 | 1.63 | 84 % |
-|  | 15.5. → 15.7. | 17 | **0.69** | 0.80 | +14 % [-6, +36] | 1.26 | 2.19 | 83 % |
-| Soybean | 1.6. → 30.9. | 52 | **0.92** | 0.95 | +3 % [-3, +9] | 1.57 | 1.68 | 82 % |
-|  | 1.7. → 30.9. | 52 | **0.88** | 0.92 | +4 % [-4, +13] | 1.39 | 1.75 | 88 % |
-|  | 1.8. → 30.9. | 52 | **0.70** | 0.78 | **+11 % [+2, +20]** | 1.14 | 2.24 | 88 % |
-| Grain maize | 1.6. → 30.9. | 142 | **0.94** | 1.02 | **+8 % [+4, +13]** | 1.91 | 2.17 | 72 % |
-|  | 1.7. → 30.9. | 142 | **0.92** | 1.03 | **+10 % [+5, +16]** | 1.23 | 1.63 | 74 % |
-|  | 1.8. → 30.9. | 142 | **0.74** | 0.81 | **+8 % [+3, +13]** | 0.93 | 1.87 | 78 % |
-| Silage maize | 1.6. → 15.9. | 72 | **0.94** | 0.97 | +3 % [-3, +10] | 2.11 | 2.43 | 78 % |
-|  | 1.7. → 15.9. | 72 | **0.98** | 1.06 | +8 % [-1, +17] | 1.90 | 2.23 | 82 % |
-|  | 1.8. → 15.9. | 72 | **0.89** | 1.02 | **+13 % [+5, +20]** | 1.12 | 1.31 | 82 % |
-| Grassland & clover grass | 1.5. → 30.9. | 40 | 1.30 | **1.25** | -4 % [-10, +3] | 1.43 | 2.26 | 75 % |
-|  | 15.6. → 30.9. | 40 | **1.07** | 1.13 | +5 % [-1, +14] | 1.22 | 1.57 | 79 % |
-|  | 1.8. → 30.9. | 39 | **0.98** | 1.05 | +7 % [-1, +16] | 1.22 | 1.27 | 82 % |
-| Sugar beet | 1.6. → 15.10. | 21 | **1.40** | 1.57 | **+11 % [+2, +21]** | 1.89 | 2.00 | 82 % |
-|  | 1.7. → 15.10. | 21 | 1.31 | 1.58 | **+17 % [+6, +29]** | **1.16** | 1.38 | 82 % |
-|  | 1.8. → 15.10. | 21 | 1.21 | 1.50 | **+19 % [+9, +30]** | **0.84** | 1.53 | 84 % |
+| Winter rye & triticale | 15.4. → 31.7. | 50 | **0.56** | 0.65 | **+15 % [+3, +27]** | 0.86 | 1.15 | 89 % |
+|  | 15.5. → 31.7. | 50 | **0.38** | 0.43 | +11 % [-3, +23] | 0.58 | 1.60 | 88 % |
+|  | 15.6. → 31.7. | 50 | **0.26** | 0.33 | **+23 % [+10, +36]** | 0.47 | 1.26 | 83 % |
+| Winter barley | 15.4. → 15.7. | 74 | **0.77** | 0.82 | +6 % [-3, +16] | 1.32 | 1.89 | 84 % |
+|  | 15.5. → 15.7. | 74 | **0.59** | 0.64 | +8 % [-0, +16] | 1.16 | 2.65 | 79 % |
+|  | 15.6. → 15.7. | 74 | **0.26** | 0.36 | **+27 % [+17, +38]** | 0.60 | 1.39 | 82 % |
+| Sunflower & oil pumpkin | 1.6. → 15.9. | 52 | **0.66** | 0.72 | **+8 % [+1, +15]** | 0.92 | 1.05 | 89 % |
+|  | 1.7. → 15.9. | 52 | **0.58** | 0.69 | **+16 % [+8, +23]** | 0.71 | 1.15 | 90 % |
+|  | 1.8. → 15.9. | 52 | **0.45** | 0.51 | **+13 % [+5, +21]** | 0.55 | 1.01 | 91 % |
+| Winter wheat | 15.4. → 31.7. | 359 | **0.68** | 0.91 | **+25 % [+21, +28]** | 1.17 | 1.56 | 90 % |
+|  | 15.5. → 31.7. | 359 | **0.54** | 0.74 | **+27 % [+23, +31]** | 0.81 | 1.83 | 90 % |
+|  | 15.6. → 31.7. | 359 | **0.28** | 0.38 | **+27 % [+23, +30]** | 0.85 | 2.19 | 91 % |
+| Spring cereals | 1.5. → 15.8. | 40 | **0.67** | 0.81 | **+17 % [+8, +26]** | 1.03 | 1.25 | 83 % |
+|  | 1.6. → 15.8. | 40 | **0.46** | 0.59 | **+22 % [+15, +29]** | 0.64 | 1.78 | 85 % |
+|  | 1.7. → 15.8. | 40 | **0.31** | 0.37 | **+16 % [+6, +26]** | 0.62 | 1.49 | 85 % |
+| Potato | 1.6. → 15.9. | 18 | **0.81** | 0.92 | **+11 % [+1, +23]** | 0.94 | 1.50 | 88 % |
+|  | 1.7. → 15.9. | 18 | 0.64 | 0.70 | +10 % [-3, +23] | **0.61** | 1.37 | 91 % |
+|  | 1.8. → 15.9. | 18 | 0.42 | **0.40** | -6 % [-21, +10] | 0.50 | 1.23 | 88 % |
+| Peas & field beans | 1.5. → 15.8. | 7 | 0.81 | **0.77** | -5 % [-15, +4] | 0.85 | 1.01 | 74 % |
+|  | 1.6. → 15.8. | 7 | **0.84** | 0.93 | **+9 % [+2, +16]** | 0.98 | 1.17 | 78 % |
+|  | 1.7. → 15.8. | 7 | **0.82** | 0.92 | **+11 % [+3, +22]** | 0.99 | 1.55 | 70 % |
+| Winter rapeseed | 15.3. → 15.7. | 29 | **0.80** | 0.89 | +10 % [-2, +24] | 1.78 | 1.88 | 86 % |
+|  | 15.4. → 15.7. | 29 | **0.74** | 0.81 | +9 % [-6, +25] | 1.19 | 1.56 | 90 % |
+|  | 15.5. → 15.7. | 29 | **0.71** | 0.74 | +3 % [-11, +17] | 1.10 | 2.04 | 82 % |
+| Soybean | 1.6. → 30.9. | 97 | **0.86** | 0.91 | **+6 % [+1, +11]** | 1.40 | 1.61 | 88 % |
+|  | 1.7. → 30.9. | 97 | **0.88** | 0.95 | **+8 % [+3, +13]** | 1.26 | 1.68 | 94 % |
+|  | 1.8. → 30.9. | 97 | **0.67** | 0.75 | **+12 % [+6, +17]** | 0.96 | 2.13 | 93 % |
+| Grain maize | 1.6. → 30.9. | 217 | **0.93** | 1.07 | **+13 % [+10, +17]** | 1.52 | 2.02 | 78 % |
+|  | 1.7. → 30.9. | 217 | **0.87** | 1.04 | **+16 % [+11, +21]** | 1.10 | 1.60 | 82 % |
+|  | 1.8. → 30.9. | 217 | **0.68** | 0.78 | **+14 % [+9, +18]** | 0.80 | 1.79 | 86 % |
+| Silage maize | 1.6. → 15.9. | 87 | **0.97** | 1.04 | **+7 % [+1, +14]** | 1.73 | 2.50 | 81 % |
+|  | 1.7. → 15.9. | 87 | **0.94** | 1.07 | **+12 % [+3, +21]** | 1.65 | 2.15 | 87 % |
+|  | 1.8. → 15.9. | 87 | **0.81** | 0.97 | **+17 % [+8, +25]** | 0.99 | 1.32 | 90 % |
+| Grassland & clover grass | 1.5. → 30.9. | 65 | **1.06** | 1.12 | +5 % [-0, +11] | 1.21 | 1.93 | 82 % |
+|  | 15.6. → 30.9. | 65 | **0.95** | 1.08 | **+12 % [+5, +19]** | 1.10 | 1.54 | 84 % |
+|  | 1.8. → 30.9. | 64 | **0.83** | 0.96 | **+14 % [+6, +22]** | 0.98 | 1.04 | 86 % |
+| Sugar beet | 1.6. → 15.10. | 44 | **1.23** | 1.28 | +4 % [-3, +11] | 1.81 | 2.21 | 82 % |
+|  | 1.7. → 15.10. | 44 | **1.02** | 1.21 | **+15 % [+2, +28]** | 1.50 | 1.46 | 89 % |
+|  | 1.8. → 15.10. | 44 | **0.90** | 1.09 | **+17 % [+6, +28]** | 0.95 | 1.38 | 93 % |
 
 Mean absolute error of leaf area index (m² leaf per m² ground; a closed canopy is
 4–6) from each forecast date to the crop's season end, n site-years per date; the
 best value in each row is bold, as is a gain over the anchored calendar whose
 interval excludes zero. Every date is its own question — the horizons differ in
-length and in the part of the cycle they cross — so they are not averaged. 15 of the
-36 dates are significantly better than the anchored calendar, none significantly
-worse. CRPS and all pairings: [`docs/results/`](docs/results). Reproduce with
+length and in the part of the cycle they cross — so they are not averaged. 28 of the
+39 dates are significantly better than the anchored calendar, none significantly
+worse. Peas and field beans have 7 test site-years per date: read their intervals
+as rough. CRPS and all pairings: [`docs/results/`](docs/results). Reproduce with
 `scripts/crop_backtest.py`.
 
 ### Where it fails
 
-Read this before using it. A quarter of the 1994 held-out forecasts are off by more
-than 1 LAI on average — three in four for sugar beet, one in two for grassland, one in
-eleven for winter wheat.
+Read this before using it. A fifth of the 3416 held-out forecasts are off by more
+than 1 LAI on average — one in two for sugar beet, one in three for grassland and
+maize, one in twelve for winter wheat.
 
 ![Three held-out forecasts that missed: a grassland field mown days after the 5 May 2025 forecast, a soybean field that stayed bare until August 2024 while the forecast grew it normally, and a sugar beet field that peaked in early July 2024 and fell by September while the forecast kept rising](docs/figures/limitations.png)
 
@@ -167,21 +182,21 @@ fails: a cut, a field that stayed bare (sown late, or re-sown — the data does 
 and a beet canopy that peaked and fell weeks early. Drawn by
 [`scripts/make_showcase.py`](scripts/make_showcase.py) with the model as scored.*
 
-- **Sugar beet from July on.** Beet keeps its canopy until a harvest that can fall
-  anywhere from September to November, so its calendar is a poor reference: from
-  1 July and 1 August zero-shot TiRex-2 on the raw curve is better (1.16 / 0.84
-  against 1.31 / 1.21, 21 site-years each). Its band is now widened by 1.45 and
-  covers 82–84 %.
-- **Small crops have small samples.** Potato has 10 test site-years per date and a
-  scored calendar from 8 fitting seasons (2019–2023; the shipped model is refitted on
-  19); peas and field beans (5 fitting seasons) have no calendar yet and fall back to
-  zero-shot TiRex-2. Most small-crop dates are not significant either way.
-- **Some dates do not gain.** Grassland on 1 May (−4 % [−10, +3], n = 40), winter rye
-  on 15 May, potato on 1 August and winter barley on 15 April sit at or just below
-  zero — none significantly, but the correction does not help everywhere.
-- **Some bands are now too wide.** Calibrated per crop on the fit seasons, the band
-  over-covers on the test seasons for winter wheat (94 %) and spring cereals and
-  sunflower (up to 92 %): honest, but wider than it needs to be there.
+- **Sugar beet is still the hardest crop.** Beet keeps its canopy until a harvest
+  that can fall anywhere from September to November, so its calendar is a poor
+  reference. In the first release zero-shot TiRex-2 beat the forecaster on it from
+  July on; with twice the beet fields that is gone (1.02 / 0.90 against 1.50 / 0.95,
+  44 site-years each), but its errors are still the largest.
+- **Small crops have small samples.** Peas and field beans have 7 test site-years per
+  date, potato 18, rapeseed 29. Most small-crop dates are not significant either way.
+- **Some dates do not gain.** Potato on 1 August (−6 % [−21, +10], n = 18) and peas
+  and field beans on 1 May (−5 % [−15, +4], n = 7) sit below zero, rapeseed on 15 May
+  and sugar beet on 1 June barely above — none significantly, but the correction does
+  not help everywhere.
+- **Some bands are too wide, one too narrow.** Calibrated per crop on the fit seasons,
+  the band over-covers on the test seasons for soybean and sugar beet from July on and
+  for winter wheat and sunflower (90–94 %), and under-covers for peas and field beans
+  (70–78 %).
 - **The test seasons ripened early.** 2024–2026 senesced earlier than the 2019–2023
   calendar expects, and the correction reads that from the fields' last scenes; part
   of its gain is that shift, which a calendar refitted on more seasons would partly
@@ -189,9 +204,9 @@ and a beet canopy that peaked and fell weeks early. Drawn by
 - **Fields recur across seasons.** The split is by season, so a test field's earlier
   seasons are in the calendar it is scored with — and the correction uses them on
   purpose. Refitting the calendar with each test field's site held out (5 folds by
-  site) changes the anchored calendar's MAE by +0.4 % [0.1, 0.8] pooled over the 1994
-  forecasts — except potato (+19 %, 30 forecasts), whose 8 fitting seasons cannot
-  spare a fifth. The correction's design was also checked with season *and* site
+  site) changed the anchored calendar's MAE by +0.4 % [0.1, 0.8] pooled over the first
+  release's 1994 forecasts — except potato (+19 %, 30 forecasts), whose 8 fitting
+  seasons then could not spare a fifth. The correction's design was also checked with season *and* site
   held out on the fit seasons (+4.0 % against +5.3 % with the season held out only),
   so it does not rest on recognising fields.
 - **Management is not in the data.** Cutting dates, ploughing and the harvest date are
@@ -199,7 +214,7 @@ and a beet canopy that peaked and fell weeks early. Drawn by
 
 ### The crop calendars
 
-![Small multiples: the median LAI curve and its 10–90 % range for each of the twelve crops](docs/figures/crop_calendars.png)
+![Small multiples: the median LAI curve and its 10–90 % range for each of the thirteen crops](docs/figures/crop_calendars.png)
 
 The calendar is fitted from every clear Sentinel-2 scene of a crop across Austrian
 fields and seasons: nine quantiles of LAI per day of the year. Grouped by **timing**,
@@ -232,6 +247,41 @@ earlier than the 2019–2023 calendar expects, which the correction reads from t
 scenes. The last row is an exploratory run with the field history blanked out, as
 for a web-app forecast whose history has not loaded. Details
 and the dead ends: [`docs/research/forecasting.md`](docs/research/forecasting.md).
+
+#### In v2
+
+The same protocol, with one rule written down before the runs
+([`docs/specs/v2/spec.md`](docs/specs/v2/spec.md)): a new feature or method ships only
+if it gains significantly pooled *and* no crop gets significantly worse; more data
+ships if it is not significantly worse. Each line is one full backtest against the
+model before it, paired on the same forecasts, with a bootstrap over site-seasons.
+
+| tried for v2 | test 2024–2026 | verdict |
+|---|---|---|
+| **2022 as a fifth fit season** | **+3.7 % [2.5, 4.9]**; soybean −6.4 % [−11.6, −1.0] | shipped (data) |
+| **168 more fields for the small crops**, peas and field beans as a 13th crop | **+1.1 % [0.3, 1.8]** on the first release's fields; soybean back to +4.6 % | shipped (data) |
+| Crop phenology: thermal time per crop (Wang–Engel), vernalisation | +4.7 % [2.8, 6.4], but 2024 alone (+11.8 %); 2025 −2.1 %, soybean −11.2 %, sunflower −13.9 % | off |
+| … with each crop free to drop it | +5.0 % [3.1, 6.7]; soybean and sunflower still worse | off |
+| The EC46 weather outlook for the next six weeks (preliminary, 2024–25) | +1.3 % [0.7, 1.9]; 2025 −0.8 %, soybean −2.8 %, spring cereals −3.2 % | off |
+| Perfect weather over the horizon (an oracle, upper bound) | +4.2 % [3.4, 5.2] | — |
+| The season's development lead over the wheat calendar (`dev_anom`) | −0.5 % [−1.0, −0.1] | dropped |
+| AlphaEarth satellite embeddings of the field | −0.5 % to +0.1 % | dropped |
+| The field's own analog years (same crop, same day, earlier seasons) | +0.6 % [0.1, 1.2] before the extra fields, +0.4 % [−0.2, 0.9] after | off |
+| Trees and settings of its own per crop | −0.2 % [−0.8, 0.3] | off |
+| A band per crop *and* lead time | MAE ±0; CRPS +0.5 % [0.4, 0.6], three crops worse | off |
+
+Gain in MAE. "Dropped" lives on only as an experiment script under
+`scripts/experiments/`. "Off" means the code ships switched off, as an optional feature group of
+the correction ([ADR-0010](docs/adr/0010-optional-feature-groups.md)):
+`crop_backtest.py --features phenology weather_outlook field_analog`, `--per-crop`,
+`--band-by-lead`. The weather lines share one pattern: trees fitted with a warm, early
+season learn a link that holds in 2024 and turns in 2025. Even perfect knowledge of the
+weather over the horizon is worth only 4 %, because a field's canopy depends more on
+the field than on the coming weeks; the real outlook is worth about a third of that,
+and not reliably. The satellite embeddings (Google's AlphaEarth, 64 numbers per 10 m
+pixel and year) know nothing about a field that its own Sentinel-2 curve and the soil
+map do not already say. All numbers, the reasons, and how to rerun each line:
+[`docs/research/v2-experiments.md`](docs/research/v2-experiments.md) (in German).
 
 ## What the research found
 
@@ -267,8 +317,11 @@ findings that shaped the design:
 7. **Small samples lie.** On 34 windows covariates looked worthless; on 131 they
    looked helpful; on 2638 they were neutral. Every number in the docs carries its n.
 8. **Sentinel-2 Collection 1 has no summer 2022.** The reprocessed collection returns
-   no scenes for that season, so 2022 is excluded rather than mixed with the older,
-   inconsistent processing baseline.
+   no scenes for that season. `sentinel-2-l2a` has them, with the offset flagged per
+   item and the view angles taken from Collection 1 on the same orbit; on 1217 pairs
+   clear in both collections LAI agrees to 0.02 (MAE,
+   [`docs/results/harmonization.csv`](docs/results/harmonization.csv)). The first
+   release left 2022 out; v2 fits on it (`build_sites.py collect --fill-2022`).
 
 Fine-tuning was explored too: a homemade head-only TiRex-2 fine-tune
 ([ADR-0008](docs/adr/0008-homemade-tirex2-finetuning.md)), and Chronos-2 with LoRA on
@@ -281,25 +334,43 @@ covered 44–68 %.
 
 There is room left: the satellite's own noise (`scripts/noise_floor.py`, on 13 633
 locally straight triplets of clear scenes) is about 0.06 LAI on bare soil and 0.26
-under a closed canopy, against a forecast error of 0.74. Ordered by what they should
+under a closed canopy, against a forecast error of 0.68. Ordered by what they should
 return for the effort; contributions welcome.
 
-1. **More fields for the small crops** — prepared, not yet run. Potato has 8 fitting
-   seasons, sunflower 18, rapeseed 24, sugar beet 28, spring cereals 28; peas and field
-   beans (5) have no calendar at all. `scripts/plan_collection.py` counts what each
-   crop has and prints the commands for the shortfall: 172 new sites in four crop
-   groups, about 12 hours of Sentinel-2 reads.
-2. **Fill 2022** — prepared, not yet run. Collection 1 has no 2022; `sentinel-2-l2a`
-   has, with the offset flagged per item and the view angles missing, which are taken
-   from Collection 1 on the same orbit (`--fill-2022`). On 27 acquisitions clear in
-   both collections in 2021 and 2023 the reflectances agree to the fourth decimal and
-   LAI to 0.03; `scripts/check_harmonization.py --sites 20` is the check to run before
-   training on it. Neither collection on Earth Search reaches back before 2018.
-3. **A band per crop and lead time.** Calibrated per crop it now over-covers for winter
-   wheat (94 %); with more seasons the scale can follow the lead time too.
-4. **Keep a clean holdout.** 2024–2026 have now been looked at. Further choices should
-   be made by leaving one of all seven (eight with 2022) seasons out at a time, with
-   2027 kept untouched as the next real test.
+1. **Score on 2027.** 2024–2026 have now been looked at by two releases. The weather
+   and phenology features gained in 2024 and lost in 2025; a season none of the
+   choices was made on is the test that decides whether any of them ships.
+2. **The EC46 outlook with 2026.** The weather-outlook run above is preliminary: its
+   2026 runs were still downloading. `scripts/ec46_outlook_table.py` and
+   `crop_backtest.py --features weather_outlook` rerun it.
+3. **Soil moisture at the forecast date** from EC46's land fields or ERA5-Land, the
+   one weather quantity the oracle above did not cover. The fields are partly
+   downloaded (ADR-0009, a free ECMWF account).
+4. **More fields still.** Potato (26 fitting seasons) and peas and field beans (68,
+   but 7 test site-years per date) remain the thinnest; `scripts/plan_collection.py`
+   prints the commands for the shortfall.
+5. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
+   result on winter wheat (see above); per crop, inside the correction, it was not
+   tried for v2.
+
+## Weekly weather outlook (research)
+
+Alongside the season forecast, a research module asks how well the next one to six
+weeks can be forecast for nine Austrian arable regions — warmer, wetter or drier than
+usual — scored against SPARTACUS at 1 km, as quintile probabilities, the way the
+AI Weather Quest scores them. Short version:
+without a weather model almost nothing is known beyond week 1; ECMWF's EC46 knows
+temperature well in week 1 (RPSS 0.50) and a little in weeks 3–4 (0.08), and
+precipitation not at all from week 3. Blending EC46 with the 40-year trend, one weight
+per lead (`blend40`), was the best of everything tried; EMOS, a multi-model mix of
+NCEP, CNRM and ECCC, and calibration on 20 years of reforecasts all came out
+significantly worse. Heat days (≥ 30 °C) in weeks 3–4 of summer keep real skill
+(RPSS +0.13). Code: [`subseasonal.py`](src/remote_sensing_crop_forecast/subseasonal.py),
+[`sources/s2s.py`](src/remote_sensing_crop_forecast/sources/s2s.py),
+`scripts/subseasonal_*.py`; the archive needs a free ECMWF account
+([ADR-0009](docs/adr/0009-s2s-archive-behind-a-free-account.md)); write-up in
+[`docs/research/subseasonal-austria.md`](docs/research/subseasonal-austria.md) (in
+German).
 
 ## Quick start
 
@@ -418,15 +489,20 @@ warm. `RSCF_CACHE_ENABLED=false` bypasses it; any setting in
 
 ## Reproducing the results
 
-The collected series are not in the repository (they are ~70 MB and rebuildable).
-Collecting them takes hours on a cold cache:
+The collected series are not in the repository (about 100 MB and rebuildable).
+Collecting them takes a day or two on a cold cache:
 
 ```bash
-uv run python scripts/build_sites.py sample && uv run python scripts/build_sites.py collect
+uv run python scripts/build_sites.py sample
+uv run python scripts/build_sites.py collect --fill-2022
 uv run python scripts/build_sites.py --out-dir data/wheat sample --groups winter_cereal \
     --snar-codes 138 --stratum wheat --reference-years 2025 2026
-uv run python scripts/build_sites.py --out-dir data/wheat collect
-uv run python scripts/crop_backtest.py --device mps   # or cpu; ~10-25 min
+uv run python scripts/build_sites.py --out-dir data/wheat collect --fill-2022
+uv run python scripts/plan_collection.py --with-2022   # prints the commands for data/extra_*
+uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps \
+    --fit-years 2019 2020 2021 2022 2023 \
+    --sites data/sites data/wheat data/extra_legume data/extra_oilseed \
+            data/extra_root_crop data/extra_spring_cereal       # ~30 min on mps
 uv run --extra notebooks python scripts/make_figures.py
 uv run --extra notebooks python scripts/make_showcase.py --device mps
 ```
