@@ -425,3 +425,41 @@ def test_band_scales_round_trip_and_apply(tmp_path):
     result = CropSeasonForecaster(loaded, _ConstantModel(0.0)).predict(window)[0]
     assert np.allclose(result[MEDIAN_INDEX], anchored[MEDIAN_INDEX])
     assert np.allclose(result[-1] - result[0], 1.5 * (anchored[-1] - anchored[0]))
+
+
+# -- phenology -------------------------------------------------------------------------
+
+
+def test_the_temperature_response_is_zero_outside_and_one_at_the_optimum():
+    from remote_sensing_crop_forecast.forecast.phenology import beta_response
+
+    r = beta_response(np.array([-5.0, 0.0, 27.5, 40.0, 45.0, np.nan]), 0.0, 27.5, 40.0)
+    assert r[:5] == pytest.approx([0.0, 0.0, 1.0, 0.0, 0.0])
+    assert np.isnan(r[5])
+
+
+def test_days_are_longer_in_june_than_in_december():
+    from remote_sensing_crop_forecast.forecast.phenology import day_length
+
+    june, december = day_length(48.2, np.array([172, 355]))
+    assert 16.0 < june < 18.0
+    assert 8.0 < december < 10.0
+
+
+def test_a_warmer_season_runs_ahead_of_its_earlier_ones():
+    from remote_sensing_crop_forecast.forecast.phenology import development_anomaly
+
+    timestamps = pd.date_range("2018-09-01", "2025-05-16", freq="5D")
+    base = 10 - 10 * np.cos(2 * np.pi * (timestamps.dayofyear.to_numpy() - 15) / 365)
+    warm = np.where(timestamps >= pd.Timestamp("2024-10-01"), base + 2.0, base)
+    origin = pd.Timestamp(timestamps[-1])
+
+    def anomaly(mean: np.ndarray, crop: str) -> float:
+        temperature = np.vstack([mean - 5, mean, mean + 5])
+        return development_anomaly(timestamps, temperature, crop, 48.2, origin)
+
+    # the 5-day grid falls on other dates each year: a unit or two of noise, of ~100
+    assert anomaly(base, "winter_wheat") == pytest.approx(0.0, abs=3.0)
+    assert anomaly(warm, "winter_wheat") > 5.0
+    assert anomaly(warm, "grain_maize") > 0.0
+    assert np.isnan(anomaly(warm, "not_a_crop"))
