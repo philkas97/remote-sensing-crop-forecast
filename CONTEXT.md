@@ -25,8 +25,8 @@ whether an index is useful mid-season.
 radiative transfer model: LAI (m² leaf per m² ground), FAPAR and FCOVER (fractions).
 Unlike an index, it has a defined unit and meaning.
 
-**Growth curve** — the seasonal trajectory of a canopy variable for one point in one
-growing season. This is what we forecast.
+**Growth curve** — the seasonal trajectory of a canopy variable for one pixel (or a
+field mean) in one growing season. This is what we forecast.
 
 **Growth phase** — where a window sits on that curve: `green_up`, `stable` or
 `senescence`. Difficulty differs between them by about a factor of ten, so results
@@ -64,6 +64,20 @@ crop-type ground truth for Austria from 2015 onward.
 "hochwertig". A single figure summarising site productivity, and therefore the
 obvious covariate for a productivity metric — but it must be treated as a class,
 never averaged as if it were a measurement.
+
+**Pixel** — one 10 m Sentinel-2 grid cell inside a parcel: the unit the season model
+is fitted on, scored on and forecasts (ADR-0013). Its crop in a season is the crop of
+the parcel containing it that season.
+
+**Interior pixel** — a pixel outside the parcel's edge buffer (10 m by default). Only
+interior pixels are measured, fitted, scored and forecast; edge pixels hold headland,
+tracks and hedge shadow.
+
+**Field mean** — the mean curve of a parcel's interior pixels. The field forecast is a
+forecast of this curve, made by the same model as the pixels.
+
+**Forecast map** — the season forecast of every interior pixel of a field, shown as each
+pixel's departure from the forecast field mean on a chosen date.
 
 **Point bundle** — the assembled result of a point query across all four domains
 (spectral, weather, soil, crop). The unit we cache, serialise, and eventually feed to
