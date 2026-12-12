@@ -9,11 +9,11 @@ first where there is code.
 | P1 | Pixel store and collector, pilot on five sites | — | doing |
 | P1b | The 2022 fill in whole-field reads | P1 | done |
 | P2 | Full collection of the 488 sites | P1, P1b | todo |
-| P3 | Field-mean curves and pixel series through the loader | P1 | todo |
-| P4 | Deviation windows and within-field features | P3 | todo |
-| P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | todo |
-| P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | todo |
-| P7 | Within-field metrics at pixel and zone level | P6 | todo |
+| P3 | Field-mean curves and pixel series through the loader | P1 | done |
+| P4 | Deviation windows and within-field features | P3 | done |
+| P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
+| P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | doing |
+| P7 | Within-field metrics at pixel and zone level | P6 | doing |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | todo |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | todo |
 | P10 | Forecast map in the frontend | P9 | todo |
@@ -75,16 +75,23 @@ scaled leaves, and that a v2 model file without the part predicts exactly as bef
 
 ## P6 — Backtest on pixels
 
-`crop_backtest.py --pixels`: out of fold, the field forecast (v2) on field-mean curves,
-plus the deviation forecast per pixel; v2 alone on each pixel's own curve as the
-reference; the zone-map and uniform-field baselines. Field id in `windows.csv`;
-`v3_compare_backtests.py` and `compare_crps.py` resample fields.
+`scripts/pixel_backtest.py`, its own script and not a `crop_backtest.py` flag: a pixel
+forecast is a matrix per field and date, where `windows.csv` scores one row per window.
+The field forecast is the v2 model fitted on the field-mean curves of the fit seasons
+(`crop_backtest.py` on `build_field_means.py` output, `scored_model.json`); the deviation
+model is fitted on the fit seasons; both are scored on the test seasons. Methods: pixel
+(field x (1 + deviation)), uniform field, zone map, persistence of the last 30 days,
+and v2 on each pixel's own curve for a sample of pixels (`v2_pixel` against
+`pixel_sub` on the same pixels). `pixels.csv` carries the field id; `summary.csv` gives
+gains with bootstrap intervals over fields (`pixel_eval.field_bootstrap_gain`).
 
 ## P7 — Within-field metrics
 
-Pattern sharpness against the uniform field, rank correlation, zone pairs and spread
-ratio (`forecast/relational.py`), at pixel level and for five zones from earlier
-seasons; the uneven subset screened as `build_zones.py screen` does.
+Pixel level: level MAE, pattern MAE (field mean removed per step), rank agreement.
+Zone level: five quantile zones of the prior-years standing, `relational.summarise` on
+the zone means (anomaly MAE, uniform anomaly MAE, rank agreement, spread ratio). The
+uneven half: fields whose prior contrast (P90 - P10 of the standing) is at least the
+median, screened on earlier seasons only (`pixel_eval.prior_contrast`).
 
 ## P8 — Runs and the ship decision
 

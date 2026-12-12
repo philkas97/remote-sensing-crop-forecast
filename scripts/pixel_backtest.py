@@ -58,7 +58,9 @@ from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
 from remote_sensing_crop_forecast.forecast.pixel_eval import (
     combine,
     field_bootstrap_gain,
+    prior_contrast,
     score_pixels,
+    zone_scores,
 )
 from remote_sensing_crop_forecast.forecast.pixel_series import field_mean_frame, pixel_frames
 from remote_sensing_crop_forecast.forecast.season_model import (
@@ -69,6 +71,7 @@ from remote_sensing_crop_forecast.pixels import PixelField
 
 CROP_INDEX = {key: index for index, key in enumerate(CROP_CALENDARS)}
 DEV_RECENT = DEVIATION_FEATURES.index("dev_recent")
+STANDING = DEVIATION_FEATURES.index("standing")
 
 
 @dataclasses.dataclass
@@ -299,6 +302,7 @@ def _score_case(
         "persistence": as_matrix(np.nan_to_num(rows.X[:, DEV_RECENT], nan=0.0)),
         "uniform": np.zeros((len(pixels), len(dates))),
     }
+    prior = pd.Series(rows.X[:, STANDING]).groupby(rows.pixel).first().reindex(pixels).to_numpy()
     matrix, _ = pixel_matrix(site.field, grid)
     truth = matrix[np.ix_(pixels, grid.get_indexer(dates))]
 
@@ -308,11 +312,13 @@ def _score_case(
         "label": case.label,
         "crop_key": case.crop,
         "n_pixels": len(pixels),
+        "contrast": prior_contrast(prior),
     }
     out = []
     predictions = {name: combine(level, dev) for name, dev in deviations.items()}
     for name, prediction in predictions.items():
-        out.append({**base, "method": name, **score_pixels(truth, prediction)})
+        scores = {**score_pixels(truth, prediction), **zone_scores(truth, prediction, prior)}
+        out.append({**base, "method": name, **scores})
 
     if v2 is not None:
         key = f"{site.field.site_id}/{case.season}"
@@ -373,27 +379,42 @@ def _v2_on_pixels(
 
 
 def _summary(results: pd.DataFrame) -> pd.DataFrame:
-    """Gains with bootstrap intervals over fields: pattern against the baselines,
-    level against v2 on the same pixels."""
+    """Gains with bootstrap intervals over fields: pattern and zones against the
+    baselines, level against v2 on the same pixels."""
     if results.empty:
         return pd.DataFrame()
     wide = results.pivot_table(
         index=["field", "season", "label", "crop_key"],
         columns="method",
-        values=["mae", "pattern_mae"],
+        values=["mae", "pattern_mae", "zone_anomaly_mae"],
     )
     wide.columns = [f"{metric}:{method}" for metric, method in wide.columns]
     wide = wide.reset_index()
+    # Contrast is NaN where a field has no earlier season; as a pivot key it would drop
+    # the field, so it joins afterwards.
+    keys = ["field", "season", "label", "crop_key"]
+    wide = wide.merge(results.groupby(keys)["contrast"].first().reset_index(), on=keys)
     comparisons = [
         ("pattern_mae", "uniform", "pixel"),
         ("pattern_mae", "zone_map", "pixel"),
         ("pattern_mae", "persistence", "pixel"),
         ("pattern_mae", "uniform", "zone_map"),
+        ("zone_anomaly_mae", "uniform", "pixel"),
+        ("zone_anomaly_mae", "zone_map", "pixel"),
         ("mae", "uniform", "pixel"),
         ("mae", "v2_pixel", "pixel_sub"),
     ]
     out = []
-    for scope, frame in [("all", wide), *((f"crop {k}", g) for k, g in wide.groupby("crop_key"))]:
+    # The uneven half: fields whose prior seasons varied more than the median field's.
+    # A uniform field has no pattern to get right, and its near-zero error would
+    # dilute the within-field gain (the screen of `build_zones.py`).
+    uneven = wide[wide["contrast"] >= wide["contrast"].median()]
+    scopes = [
+        ("all", wide),
+        ("uneven half", uneven),
+        *((f"crop {k}", g) for k, g in wide.groupby("crop_key")),
+    ]
+    for scope, frame in scopes:
         for metric, base, new in comparisons:
             b, n = f"{metric}:{base}", f"{metric}:{new}"
             if b not in frame or n not in frame:

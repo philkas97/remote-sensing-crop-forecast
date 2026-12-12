@@ -15,11 +15,18 @@ resampling them would report the noise of one field as a result.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
+from remote_sensing_crop_forecast.forecast.relational import summarise
+from remote_sensing_crop_forecast.zones import DEFAULT_N_ZONES, assign_zones
+
 #: Fewest observed pixels a step needs before its rank agreement counts.
 MIN_RANK_PIXELS = 5
+#: Zone metrics `zone_scores` reports, from `relational.summarise`.
+ZONE_METRICS = ("anomaly_mae", "uniform_anomaly_mae", "rank_agreement", "spread_ratio")
 
 
 def combine(field_forecast: np.ndarray, deviation: np.ndarray) -> np.ndarray:
@@ -38,13 +45,10 @@ def score_pixels(truth: np.ndarray, prediction: np.ndarray) -> dict[str, float]:
 
     t = np.where(scored, truth, np.nan)
     p = np.where(scored, prediction, np.nan)
-    with np.errstate(invalid="ignore"):
-        import warnings
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", category=RuntimeWarning)
-            t_anomaly = t - np.nanmean(t, axis=0, keepdims=True)
-            p_anomaly = p - np.nanmean(p, axis=0, keepdims=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        t_anomaly = t - np.nanmean(t, axis=0, keepdims=True)
+        p_anomaly = p - np.nanmean(p, axis=0, keepdims=True)
     pattern_mae = float(np.abs(t_anomaly - p_anomaly)[scored].mean())
 
     ranks = []
@@ -62,6 +66,46 @@ def score_pixels(truth: np.ndarray, prediction: np.ndarray) -> dict[str, float]:
         "rank": float(np.mean(ranks)) if ranks else np.nan,
         "n_cells": n_cells,
     }
+
+
+def zone_scores(
+    truth: np.ndarray,
+    prediction: np.ndarray,
+    prior_level: np.ndarray,
+    n_zones: int = DEFAULT_N_ZONES,
+) -> dict[str, float]:
+    """The zone metrics of `relational` on zones drawn from earlier seasons.
+
+    Pixels are grouped into `n_zones` quantile zones of `prior_level` (their standing
+    relative to the field in the prior seasons, never the scored one), and truth and
+    forecast are averaged per zone: the question a farmer's management zones ask.
+    """
+    empty = {f"zone_{name}": float("nan") for name in ZONE_METRICS}
+    zones = assign_zones(prior_level, n_zones)
+    if zones.max() < 2:
+        return empty
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        zone_truth = np.vstack(
+            [np.nanmean(truth[zones == z], axis=0) for z in range(1, n_zones + 1)]
+        )
+        zone_prediction = np.vstack(
+            [np.nanmean(prediction[zones == z], axis=0) for z in range(1, n_zones + 1)]
+        )
+    scores = summarise(zone_truth, zone_prediction)
+    return {f"zone_{name}": float(scores[name]) for name in ZONE_METRICS}
+
+
+def prior_contrast(prior_level: np.ndarray) -> float:
+    """P90 - P10 of the pixels' prior standing: how uneven the field was before.
+
+    The screen of `build_zones.py`, on earlier seasons only, so selecting the uneven
+    fields cannot peek at the season being scored.
+    """
+    finite = prior_level[np.isfinite(prior_level)]
+    if finite.size < 2:
+        return float("nan")
+    return float(np.percentile(finite, 90) - np.percentile(finite, 10))
 
 
 def field_bootstrap_gain(

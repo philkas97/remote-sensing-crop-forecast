@@ -13,7 +13,9 @@ import pytest
 from remote_sensing_crop_forecast.forecast.pixel_eval import (
     combine,
     field_bootstrap_gain,
+    prior_contrast,
     score_pixels,
+    zone_scores,
 )
 
 TRUTH = np.array(
@@ -69,3 +71,25 @@ def test_the_bootstrap_resamples_fields_not_rows():
     # Per field: a gains 50 %, b loses 50 %; fields weigh the same, so the mean is 0.
     assert gain == pytest.approx(0.0, abs=1e-9)
     assert low < 0 < high
+
+
+def test_zones_come_from_the_prior_level_and_score_the_zone_means():
+    # Ten pixels: the prior level orders them, the truth follows it, the forecast too.
+    level = np.linspace(-0.2, 0.2, 10)
+    truth = 3.0 + np.outer(level, [1.0, 2.0, 3.0])
+    scores = zone_scores(truth, truth + 1.0, level, n_zones=5)
+    assert scores["zone_rank_agreement"] == pytest.approx(1.0)
+    assert scores["zone_anomaly_mae"] == pytest.approx(0.0)
+    assert scores["zone_spread_ratio"] == pytest.approx(1.0)
+
+
+def test_without_a_prior_level_there_are_no_zone_scores():
+    truth = np.ones((10, 3))
+    scores = zone_scores(truth, truth, np.full(10, np.nan), n_zones=5)
+    assert np.isnan(scores["zone_rank_agreement"])
+
+
+def test_contrast_is_the_spread_of_the_prior_level():
+    level = np.linspace(0.0, 1.0, 101)
+    assert prior_contrast(level) == pytest.approx(0.8)
+    assert np.isnan(prior_contrast(np.full(4, np.nan)))
