@@ -488,11 +488,16 @@ class TreeEnsemble:
         return payload
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> TreeEnsemble:
+    def from_dict(
+        cls, payload: Mapping[str, Any], expected_features: Sequence[str] | None = None
+    ) -> TreeEnsemble:
+        """`expected_features` checks an ensemble on another feature list (the
+        deviation model); by default it must be the correction's."""
         features = tuple(payload["features"])
         groups = tuple(payload.get("groups", ()))
-        if features != feature_names(groups):
-            raise ValueError("the correction was fitted on a different feature list")
+        expected = feature_names(groups) if expected_features is None else tuple(expected_features)
+        if features != expected:
+            raise ValueError("the ensemble was fitted on a different feature list")
         trees = [
             {
                 "feature": np.asarray(tree["feature"], dtype=int),

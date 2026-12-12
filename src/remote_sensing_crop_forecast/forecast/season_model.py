@@ -49,6 +49,7 @@ from remote_sensing_crop_forecast.forecast.correction import (
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar, calendar_for
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+from remote_sensing_crop_forecast.forecast.deviation_model import DeviationModel
 
 #: Where `CropSeasonModel.load_default` looks: shipped inside the package.
 DEFAULT_MODEL_FILE = "crop_season_model.json"
@@ -89,8 +90,12 @@ class CropSeasonModel:
         correction: TreeEnsemble | None = None,
         band_scales: Mapping[str, float | list[float]] | None = None,
         crop_corrections: Mapping[str, TreeEnsemble] | None = None,
+        deviation: DeviationModel | None = None,
     ) -> None:
         self.profiles = dict(profiles)
+        #: The pixel's departure from its field mean (ADR-0013); None in a v1 or v2
+        #: model, which forecasts single curves only.
+        self.deviation = deviation
         self.correction = correction
         #: Crop key -> a correction fitted for that crop alone (v2), used instead of
         #: the shared one. Crops not listed use `correction`.
@@ -144,6 +149,8 @@ class CropSeasonModel:
             payload["crop_corrections"] = {
                 key: ensemble.to_dict() for key, ensemble in self.crop_corrections.items()
             }
+        if self.deviation is not None:
+            payload["deviation"] = self.deviation.to_dict()
         return payload
 
     @classmethod
@@ -180,6 +187,7 @@ class CropSeasonModel:
                 for key, raw in payload.get("crop_corrections", {}).items()
                 if key in CROP_CALENDARS
             },
+            DeviationModel.from_dict(payload["deviation"]) if "deviation" in payload else None,
         )
 
     def save(self, path: Path | str) -> None:
