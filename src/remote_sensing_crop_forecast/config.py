@@ -83,6 +83,14 @@ class Settings(BaseSettings):
         "and s2_band_workers. Pushing that product past ~10 triggered S3 throttling "
         "and GDAL retry storms in testing, which cost far more than it saved.",
     )
+    s2_read_timeout_s: int = Field(
+        default=30,
+        description="Total time one COG read may take (GDAL_HTTP_TIMEOUT). Enough for a "
+        "point read; a whole-field read pulls whole 1024 x 1024 tiles (~1.45 MB), which "
+        "at the ~12 kB/s us-west-2 delivered to Austria take two minutes, so "
+        "`build_pixels.py` raises it. Stalled connections are caught separately "
+        "(GDAL_HTTP_LOW_SPEED_*).",
+    )
     s2_scale: float = 10000.0
     s2_offset: float = Field(
         default=-1000.0,

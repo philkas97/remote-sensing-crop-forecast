@@ -109,6 +109,8 @@ class Sentinel2Source:
         self.settings = settings or default_settings
         self.cache = cache if cache is not None else JsonCache(self.settings)
         self._client: Client | None = None
+        #: `_GDAL_ENV` with this source's total read timeout (`s2_read_timeout_s`).
+        self.gdal_env = {**_GDAL_ENV, "GDAL_HTTP_TIMEOUT": str(self.settings.s2_read_timeout_s)}
 
     @property
     def client(self) -> Client:
@@ -340,7 +342,7 @@ class Sentinel2Source:
         out_shape: tuple[int, int] | None = None,
     ) -> np.ndarray | None:
         try:
-            with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
+            with rasterio.Env(**self.gdal_env), rasterio.open(href) as src:
                 left, bottom, right, top = _bounds_to_dataset_crs(src, bounds)
                 window = from_bounds(left, bottom, right, top, transform=src.transform)
                 # Round outward so the requested extent is fully covered rather than
@@ -369,7 +371,7 @@ class Sentinel2Source:
         return _with_retry(lambda: self._read_pixel_once(href, lon, lat), href)
 
     def _read_pixel_once(self, href: str, lon: float, lat: float) -> float | None:
-        with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
+        with rasterio.Env(**self.gdal_env), rasterio.open(href) as src:
             # rasterio's index() handles the WGS84 -> UTM transform via the
             # dataset CRS, so we never hardcode a UTM zone.
             row, col = src.index(*_to_dataset_crs(src, lon, lat))

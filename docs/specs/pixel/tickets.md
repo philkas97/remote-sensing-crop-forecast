@@ -8,7 +8,8 @@ first where there is code.
 |---|---|---|---|
 | P1 | Pixel store and collector, pilot on five sites | — | doing |
 | P1b | The 2022 fill in whole-field reads | P1 | done |
-| P2 | Full collection of the 488 sites | P1, P1b | todo |
+| P1c | European mirror for identical products | P1 | done |
+| P2 | Collection: the 120 wheat sites first, then the rest | P1, P1b, P1c | doing |
 | P3 | Field-mean curves and pixel series through the loader | P1 | done |
 | P4 | Deviation windows and within-field features | P3 | done |
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
@@ -36,6 +37,21 @@ Collection 1 has no summer 2022; the point series fill it from `sentinel-2-l2a`
 (`--fill-2022`). `FieldExtractor` searches the fill collection for its years, borrows the
 view angles from Collection 1 on the same orbit, applies the offset per item, and
 prefers Collection 1 at the same instant. `build_pixels.py` fills by default.
+
+## P1c — European mirror for identical products
+
+Collection 1 comes from AWS us-west-2 at ~12 kB/s per connection (measured
+2026-12-12; the line itself does 3.3 MB/s), and a field read pulls whole 1024 x 1024
+tiles: 35-55 min per site in the pilot, scenes lost to truncated tiles. The Planetary
+Computer serves the ESA products from West Europe at ~2 MB/s in 512 x 512 tiles.
+`sources/mirror.py` reads a scene there only when it holds the identical product (same
+`s2:product_uri`: baseline and generation time); those pixels were bit-identical in all
+compared scenes. 2018-2021 (original baselines 02.xx-03.00, ~-1000 DN plus processing
+differences) and regenerated scenes stay on Collection 1. Same cache keys; a failed
+mirror read falls back to Collection 1. `build_pixels.py` uses it unless `--no-mirror`.
+The scenes left on us-west-2 get a total read timeout of 300 s instead of 30 s
+(`Settings.s2_read_timeout_s`): a whole tile takes two minutes there, and cut off at
+30 s it was retried from scratch three times and lost. The stall guard is unchanged.
 
 ## P2 — Full collection
 

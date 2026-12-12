@@ -37,6 +37,7 @@ from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.config import settings as default_settings
 from remote_sensing_crop_forecast.indices import compute_all_arrays as indices_arrays
 from remote_sensing_crop_forecast.models import PointQuery, SceneClass
+from remote_sensing_crop_forecast.sources.mirror import PlanetaryMirror
 from remote_sensing_crop_forecast.sources.sentinel2 import Sentinel2Source
 
 logger = logging.getLogger(__name__)
@@ -167,10 +168,13 @@ class FieldExtractor:
         self,
         settings: Settings | None = None,
         cache: JsonCache | None = None,
+        mirror: PlanetaryMirror | None = None,
     ) -> None:
         self.settings = settings or default_settings
         self.cache = cache if cache is not None else JsonCache(self.settings)
         self.sentinel2 = Sentinel2Source(self.settings, cache=self.cache)
+        #: Where identical Collection-1 products are read faster (`sources.mirror`).
+        self.mirror = mirror
 
     def extract(
         self,
@@ -342,7 +346,47 @@ class FieldExtractor:
                 end=end,
             )
             self.sentinel2.borrow_view_angles(chosen, centre)
+        self._attach_mirror(chosen, bounds, start, end)
         return chosen
+
+    def _attach_mirror(
+        self,
+        items: list[dict[str, Any]],
+        bounds: tuple[float, float, float, float],
+        start: date,
+        end: date,
+    ) -> None:
+        """Mark the scenes the mirror holds as the identical product (`rscf:mirror`)."""
+        if self.mirror is None:
+            return
+        matched = self.mirror.match(items, bounds, start, end)
+        for item in items:
+            if item["id"] in matched:
+                item["rscf:mirror"] = matched[item["id"]]
+
+    def _read(
+        self,
+        item: dict[str, Any],
+        band: str,
+        href: str,
+        bounds: tuple[float, float, float, float],
+        pixel_shape: tuple[int, int],
+    ) -> np.ndarray | None:
+        """One band's window, from the mirror where it holds the identical product.
+
+        The cache key is the Collection-1 item's either way: the pixels are the same
+        bits. A mirror read that fails falls back to Collection 1. Transient failures
+        are not cached, so the fallback reads afresh.
+        """
+        cache_id = f"{item['id']}/{band}"
+        mirrored = item.get("rscf:mirror", {}).get(band)
+        if mirrored is not None and self.mirror is not None:
+            array = self.sentinel2.read_window(
+                self.mirror.sign(mirrored), bounds, pixel_shape, cache_id=cache_id
+            )
+            if array is not None:
+                return array
+        return self.sentinel2.read_window(href, bounds, pixel_shape, cache_id=cache_id)
 
     def _grid_shape(
         self, bounds: tuple[float, float, float, float], cell_size_m: float, max_cells: int
@@ -441,11 +485,8 @@ class FieldExtractor:
         assets = item.get("assets", {})
         properties = item.get("properties", {})
 
-        item_id = item["id"]
         scl = (
-            self.sentinel2.read_window(
-                assets["scl"]["href"], bounds, pixel_shape, cache_id=f"{item_id}/scl"
-            )
+            self._read(item, "scl", assets["scl"]["href"], bounds, pixel_shape)
             if "scl" in assets
             else None
         )
@@ -477,13 +518,7 @@ class FieldExtractor:
         # with the 10 m ones and per-pixel arithmetic is valid.
         with ThreadPoolExecutor(max_workers=self.settings.s2_band_workers) as pool:
             futures = {
-                band: pool.submit(
-                    self.sentinel2.read_window,
-                    href,
-                    bounds,
-                    pixel_shape,
-                    f"{item_id}/{band}",
-                )
+                band: pool.submit(self._read, item, band, href, bounds, pixel_shape)
                 for band, href in assets_by_band.items()
             }
             raw = {band: future.result() for band, future in futures.items()}

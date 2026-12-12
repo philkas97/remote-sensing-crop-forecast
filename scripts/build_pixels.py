@@ -29,12 +29,15 @@ from remote_sensing_crop_forecast.models import PointQuery
 from remote_sensing_crop_forecast.pixels import SeasonParcel, pixel_field_from_grid
 from remote_sensing_crop_forecast.sampling import SampleSite
 from remote_sensing_crop_forecast.sources import InvekosSource
+from remote_sensing_crop_forecast.sources.mirror import PlanetaryMirror
 
 logger = logging.getLogger(__name__)
 
 SEASONS = tuple(range(2019, 2027))
 #: Where 2022 is read from, as `build_sites.py --fill-2022` does for the point series.
 FILL_COLLECTION = "sentinel-2-l2a"
+#: Total time one tile read may take (`Settings.s2_read_timeout_s`).
+FIELD_READ_TIMEOUT_S = 300
 READ_START = date(2018, 8, 1)
 READ_END = date(2026, 11, 30)
 
@@ -50,11 +53,23 @@ def main() -> None:
         action="store_true",
         help=f"do not fill 2022 from {FILL_COLLECTION} (the point series did, with --fill-2022)",
     )
+    parser.add_argument(
+        "--no-mirror",
+        action="store_true",
+        help="read every scene from Collection 1 on AWS, none from the European mirror",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
-    settings = Settings() if args.no_fill_2022 else Settings(s2_fill_collection=FILL_COLLECTION)
-    extractor = FieldExtractor(settings)
+    # Whole tiles from us-west-2 need minutes, not the point path's 30 s: cut off, a tile
+    # is retried from scratch and finally lost (P1c).
+    settings = Settings(
+        s2_fill_collection=None if args.no_fill_2022 else FILL_COLLECTION,
+        s2_read_timeout_s=FIELD_READ_TIMEOUT_S,
+    )
+    # Identical products from the Planetary Computer: ~2 MB/s from West Europe against
+    # ~12 kB/s per connection from us-west-2 (`sources.mirror`).
+    extractor = FieldExtractor(settings, mirror=None if args.no_mirror else PlanetaryMirror())
     invekos = InvekosSource()
     done = 0
     for site_dir in args.sites:
