@@ -37,7 +37,8 @@ The ship rule was written before the runs (`docs/specs/v2/spec.md`). A feature o
   **After:** `tests/test_forecast_v1_model.py` loads v1's shipped model (main a2e8971, cut to one crop and five trees). Its correction and band are bit-identical to what v1's code computed.
 - **Before:** the web app built every window from `SITE_COVARIATES`, so a model with `phenology` would have predicted with NaN temperatures and raised no error.
   **After:** `test_a_located_forecast_fetches_what_the_models_feature_groups_read` fails without the fix and passes with it.
-- All 30 commits pass `pytest -m "not network"` on their own; at the head, 633 tests pass. `ruff` and `mypy src` are clean.
+- Every commit passes `pytest -m "not network"` on its own; at the head, 633 tests pass. `ruff` and `mypy src` are clean.
+- Network tests (2026-12-12): 23 of 25 pass (SoilGrids timed out once, then passed). The two failures are outside the code: GeoSphere's AROME feed has served no forecast since its run of 2026-11-04; the API returns `"timestamps": []`.
 - The outlook table rebuilt after the `EnsembleDaily` refactor is identical to the old one on all 334 runs.
 
 ## Merge Danger
@@ -53,6 +54,6 @@ Every season forecast from the web app and the CLI changes, mostly for the bette
 - Soybean, sunflower and winter barley are within noise of v1 (−1.5 % to −0.2 %, none significant).
 - Peas and field beans now get a calendar of their own. Before, they fell back to zero-shot TiRex-2. They have only 7 test site-years per date (one date −5 %, n.s.).
 
-The weather outlook result is preliminary: its 2026 EC46 runs were still downloading.
+The weather outlook was rerun with the 2026 EC46 runs: +0.8 % [0.3, 1.3], 2025 and two crops significantly worse, 2026 no gain. It stays off.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

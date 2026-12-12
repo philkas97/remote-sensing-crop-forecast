@@ -9,8 +9,8 @@ there is code.
 | T1 | Integrate the existing work | — | done |
 | T2 | Data refresh: v1 model on the refetched data, then 2022 in the fit | — | done |
 | T3 | Optional feature groups in the correction | T1 | done |
-| T4 | EC46 for 2026 and the extra fields | — | doing (downloads run on) |
-| T5 | `weather_outlook` feature group | T3, T4 | done (not shipped; full run with 2026 open) |
+| T4 | EC46 for 2026 and the extra fields | — | done for the 2026 runs; extra fields (tmax, land) still downloading |
+| T5 | `weather_outlook` feature group | T3, T4 | done (not shipped; full run with 2026: +0.8 %, fails the rule) |
 | T6 | `phenology` feature group, per crop | T3 | done (not shipped) |
 | T7 | Per-crop correction hyperparameters | T3 | done (not shipped) |
 | T8 | Extra sites in the backtest | T2, collection | done (shipped) |

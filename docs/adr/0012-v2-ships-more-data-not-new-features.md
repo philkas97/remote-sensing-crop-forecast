@@ -19,8 +19,8 @@ Results, gain in MAE [95 %]:
   +4.6 %.
 - Per-crop phenology: +4.7 % [2.8, 6.4], from 2024 alone; 2025 and two crops
   significantly worse. With each crop free to drop it: the same.
-- EC46 outlook (preliminary, 2024–25): +1.3 % [0.7, 1.9]; 2025 and two crops
-  significantly worse.
+- EC46 outlook (all sites, 2024–26): +0.8 % [0.3, 1.3]; 2025 and two crops
+  significantly worse, 2026 no gain (−0.6 %).
 - Field analog years: +0.6 % [0.1, 1.2] on the old base, +0.4 % [−0.2, 0.9] once the
   extra sites were in.
 - Per-crop trees: −0.2 %. Band per lead time: three crops significantly worse in CRPS.

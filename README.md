@@ -262,7 +262,7 @@ model before it, paired on the same forecasts, with a bootstrap over site-season
 | **168 more fields for the small crops**, peas and field beans as a 13th crop | **+1.1 % [0.3, 1.8]** on the first release's fields; soybean back to +4.6 % | shipped (data) |
 | Crop phenology: thermal time per crop (Wang–Engel), vernalisation | +4.7 % [2.8, 6.4], but 2024 alone (+11.8 %); 2025 −2.1 %, soybean −11.2 %, sunflower −13.9 % | off |
 | … with each crop free to drop it | +5.0 % [3.1, 6.7]; soybean and sunflower still worse | off |
-| The EC46 weather outlook for the next six weeks (preliminary, 2024–25) | +1.3 % [0.7, 1.9]; 2025 −0.8 %, soybean −2.8 %, spring cereals −3.2 % | off |
+| The EC46 weather outlook for the next six weeks | +0.8 % [0.3, 1.3]; 2024 +3.2 %, 2025 −1.3 %, 2026 −0.6 %; soybean −2.2 %, peas and field beans −2.1 % | off |
 | Perfect weather over the horizon (an oracle, upper bound) | +4.2 % [3.4, 5.2] | — |
 | The season's development lead over the wheat calendar (`dev_anom`) | −0.5 % [−1.0, −0.1] | dropped |
 | AlphaEarth satellite embeddings of the field | −0.5 % to +0.1 % | dropped |
@@ -277,8 +277,8 @@ the correction ([ADR-0010](docs/adr/0010-optional-feature-groups.md)):
 `--band-by-lead`. The weather lines share one pattern: trees fitted with a warm, early
 season learn a link that holds in 2024 and turns in 2025. Even perfect knowledge of the
 weather over the horizon is worth only 4 %, because a field's canopy depends more on
-the field than on the coming weeks; the real outlook is worth about a third of that,
-and not reliably. The satellite embeddings (Google's AlphaEarth, 64 numbers per 10 m
+the field than on the coming weeks; the real outlook is worth about a fifth of that
+(+0.8 %), and not reliably. The satellite embeddings (Google's AlphaEarth, 64 numbers per 10 m
 pixel and year) know nothing about a field that its own Sentinel-2 curve and the soil
 map do not already say. All numbers, the reasons, and how to rerun each line:
 [`docs/research/v2-experiments.md`](docs/research/v2-experiments.md) (in German).
@@ -340,16 +340,13 @@ return for the effort; contributions welcome.
 1. **Score on 2027.** 2024–2026 have now been looked at by two releases. The weather
    and phenology features gained in 2024 and lost in 2025; a season none of the
    choices was made on is the test that decides whether any of them ships.
-2. **The EC46 outlook with 2026.** The weather-outlook run above is preliminary: its
-   2026 runs were still downloading. `scripts/ec46_outlook_table.py` and
-   `crop_backtest.py --features weather_outlook` rerun it.
-3. **Soil moisture at the forecast date** from EC46's land fields or ERA5-Land, the
+2. **Soil moisture at the forecast date** from EC46's land fields or ERA5-Land, the
    one weather quantity the oracle above did not cover. The fields are partly
    downloaded (ADR-0009, a free ECMWF account).
-4. **More fields still.** Potato (26 fitting seasons) and peas and field beans (68,
+3. **More fields still.** Potato (26 fitting seasons) and peas and field beans (68,
    but 7 test site-years per date) remain the thinnest; `scripts/plan_collection.py`
    prints the commands for the shortfall.
-5. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
+4. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
    result on winter wheat (see above); per crop, inside the correction, it was not
    tried for v2.
 

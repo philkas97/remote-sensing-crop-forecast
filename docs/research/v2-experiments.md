@@ -26,7 +26,7 @@ hier stehen Frage, Ergebnis, Urteil und wie man es nachrechnet.
 | 6 | Gruppe `phenology` je Kultur | Wang-Engel mit Kardinaltemperaturen je Kultur, Vernalisation | +4,7 % [2,8; 6,4], aber nur 2024 (+11,8 %); 2025 −2,1 % gesichert; Soja −11,2 %, Sonnenblume −13,9 % gesichert | nicht ausgeliefert (Regel), abschaltbar |
 | 6b | `phenology` je Kultur abwählbar (`--features phenology --per-crop`) | Können Soja und Sonnenblume die Phänologie abwählen? | +5,0 % [3,1; 6,7], aber Soja −11,2 %, Sonnenblume −13,9 % unverändert gesichert schlechter | nicht ausgeliefert |
 | 7 | Korrektur je Kultur (`--per-crop`) | Eigene Bäume und Einstellungen je Kultur? | −0,2 % [−0,8; 0,3]; nur Mais und Grünland wählten eigene Bäume | verworfen |
-| 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | vorläufig (Test 2024–25): +1,3 % [0,7; 1,9]; 2025 −0,8 % gesichert; Soja −2,8 %, Sommergetreide −3,2 % gesichert | vorläufig verfehlt; voller Lauf mit 2026 offen |
+| 8 | Gruppe `weather_outlook` (EC46) | Hilft die echte Wetteraussicht? | voller Lauf (alle Sites, Test 2024–26): +0,8 % [0,3; 1,3]; 2025 −1,3 % gesichert, 2026 −0,6 %; Soja −2,2 %, Hülsenfrüchte −2,1 % gesichert | verfehlt; abschaltbar |
 | 9 | Gruppe `field_analog` | Analogjahre des eigenen Feldes, gleiche Kultur | auf Basis B +0,6 % [0,1; 1,2]; auf der neuen Basis (alle Sites) +0,4 % [−0,2; 0,9], 2024 −1,0 % gesichert | verfehlt auf der Auslieferungsbasis; abschaltbar |
 | 10 | Band je Vorlaufzeit (`--band-by-lead`) | Bessere Abdeckung je Vorlaufzeit? | MAE unverändert; CRPS +0,5 % [0,4; 0,6], aber Mais, Silomais, Raps gesichert schlechter (−0,6 bis −0,8 %) | verworfen |
 | 11 | TiRex-2-Fine-Tune je Kultur | Bessere Residuen-Fächer für die Korrektur? | nicht gelaufen | zurückgestellt: kein Merkmal hat über die Jahre getragen; zuerst 2027 |
@@ -137,23 +137,26 @@ schon. Das bestätigt den v1-Befund „nicht ein Modell je Kultur“
 (`forecasting.md`). Verworfen; `--per-crop` und `crop_corrections` im Modellformat
 bleiben.
 
-### 8. Wetteraussicht aus EC46 (`--features weather_outlook`), vorläufig
+### 8. Wetteraussicht aus EC46 (`--features weather_outlook`)
 
-Die EC46-Läufe von 2026 laden noch; bis dahin auf den Testjahren 2024–2025 (1778 der
-2021 Fenster), sonst wie Lauf B:
+Voller Lauf auf der Auslieferungsbasis: Lauf extra (alle Sites, 2022 im Fit), Test
+2024–2026, 3416 Fenster, Tabelle aus 360 EC46-Läufen (26 aus 2026).
 
 | | n | Gewinn [95 %] |
 |---|---:|---|
-| **alle** | 1778 | **+1,3 %** [0,7; 1,9] (CRPS +0,9 %) |
-| 2024 / 2025 | 893 / 885 | +3,3 % [2,4; 4,2] / **−0,8 %** [−1,6; −0,1] |
-| Termin 1. August / 15. Mai / 1. Juni | 358 / 218 / 335 | +3,6 / +2,7 / +1,5 % |
-| Zuckerrübe / Körnermais | 66 / 429 | +4,6 % [0,9; 8,6] / +3,9 % [2,8; 5,0] |
-| **Soja / Sommergetreide** | 159 / 48 | **−2,8 %** [−4,6; −0,7] / **−3,2 %** [−5,4; −1,2] |
+| **alle** | 3416 | **+0,8 %** [0,3; 1,3] (CRPS +0,7 % [0,3; 1,1]) |
+| 2024 / 2025 / 2026 | 1361 / 1341 / 714 | +3,2 % [2,5; 3,9] / **−1,3 %** [−2,0; −0,6] / −0,6 % [−1,5; 0,3] |
+| Termin 1. August / 1. Juni | 579 / 562 | +4,5 % [3,3; 5,8] / +0,8 % [0,1; 1,5] |
+| Körnermais / Zuckerrübe | 651 / 132 | +4,1 % [2,9; 5,2] / +4,2 % [1,5; 6,6] |
+| **Soja / Hülsenfrüchte** | 291 / 21 | **−2,2 %** [−3,9; −0,4] / **−2,1 %** [−5,0; −0,5] |
 
-Die Größenordnung passt zur Obergrenze des Orakels (realistisch etwa 1 %), und der
-Gewinn sitzt bei den Sommerkulturen und späten Terminen, wo EC46 Skill hat. Aber wie
-bei der Phänologie trägt 2024 alles und 2025 wird schlechter; zwei Kulturen verlieren
-gesichert. Urteil nach dem vollen Lauf mit 2026.
+Der vorläufige Lauf (Basis B, Test 2024–25, 1778 Fenster) hatte +1,3 % [0,7; 1,9]
+gezeigt, 2025 −0,8 %, Soja −2,8 % und Sommergetreide −3,2 % gesichert schlechter.
+
+2026 war die Saison, an der sich das entscheiden sollte: Sie bringt nichts (−0,6 %,
+nicht gesichert). Der Gewinn sitzt wie vorläufig bei Körnermais und Zuckerrübe am
+1. August, wo EC46 über den Spätsommer Skill hat, und 2024 trägt ihn allein. Verfehlt
+die Regel (2025 und zwei Kulturen gesichert schlechter); bleibt im Code, abgeschaltet.
 
 ### 9. Analogjahre des eigenen Feldes (`--features field_analog`)
 
