@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.field import DEFAULT_EDGE_BUFFER_M, FieldExtractor
 from remote_sensing_crop_forecast.models import PointQuery
 from remote_sensing_crop_forecast.pixels import SeasonParcel, pixel_field_from_grid
@@ -32,6 +33,8 @@ from remote_sensing_crop_forecast.sources import InvekosSource
 logger = logging.getLogger(__name__)
 
 SEASONS = tuple(range(2019, 2027))
+#: Where 2022 is read from, as `build_sites.py --fill-2022` does for the point series.
+FILL_COLLECTION = "sentinel-2-l2a"
 READ_START = date(2018, 8, 1)
 READ_END = date(2026, 11, 30)
 
@@ -42,10 +45,16 @@ def main() -> None:
     parser.add_argument("--out-root", type=Path, default=Path("data/pixels"))
     parser.add_argument("--limit", type=int, default=None, help="at most this many new sites")
     parser.add_argument("--anytime", action="store_true", help="also run in work hours")
+    parser.add_argument(
+        "--no-fill-2022",
+        action="store_true",
+        help=f"do not fill 2022 from {FILL_COLLECTION} (the point series did, with --fill-2022)",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
-    extractor = FieldExtractor()
+    settings = Settings() if args.no_fill_2022 else Settings(s2_fill_collection=FILL_COLLECTION)
+    extractor = FieldExtractor(settings)
     invekos = InvekosSource()
     done = 0
     for site_dir in args.sites:

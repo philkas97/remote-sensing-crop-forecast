@@ -36,7 +36,7 @@ from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.config import settings as default_settings
 from remote_sensing_crop_forecast.indices import compute_all_arrays as indices_arrays
-from remote_sensing_crop_forecast.models import SceneClass
+from remote_sensing_crop_forecast.models import PointQuery, SceneClass
 from remote_sensing_crop_forecast.sources.sentinel2 import Sentinel2Source
 
 logger = logging.getLogger(__name__)
@@ -301,17 +301,48 @@ class FieldExtractor:
                 max_items=max_scenes,
             )
             items = [item.to_dict() for item in search.items()]
+            fill = self.settings.s2_fill_collection
+            if fill:
+                # The years Collection 1 lacks (2022), exactly as the point path fills
+                # them (`Sentinel2Source.search_items`): searched only for those years,
+                # converted per item (`offset_for`), view angles borrowed from
+                # Collection 1 on the same orbit.
+                for year in self.settings.s2_fill_years:
+                    fill_start, fill_end = (
+                        max(start, date(year, 1, 1)),
+                        min(end, date(year, 12, 31)),
+                    )
+                    if fill_start > fill_end:
+                        continue
+                    found = self.sentinel2.client.search(
+                        collections=[fill],
+                        bbox=list(bounds),
+                        datetime=f"{fill_start.isoformat()}/{fill_end.isoformat()}",
+                        query={"eo:cloud_cover": {"lt": self.settings.s2_max_scene_cloud_cover}},
+                        max_items=max_scenes,
+                    )
+                    items += [item.to_dict() for item in found.items()]
 
         # A field near a tile boundary is covered by two overlapping tiles, which would
         # otherwise appear as two observations at the same instant. Keep whichever
-        # covers the field with less cloud.
+        # covers the field with less cloud; at the same instant Collection 1 wins over
+        # the fill collection, whose radiometry is only harmonised to it.
         by_moment: dict[str, dict[str, Any]] = {}
         for item in items:
             moment = item["properties"]["datetime"]
             incumbent = by_moment.get(moment)
-            if incumbent is None or _cloud(item) < _cloud(incumbent):
+            if incumbent is None or _preferred(item, incumbent, self.settings.s2_collection):
                 by_moment[moment] = item
-        return sorted(by_moment.values(), key=lambda i: i["properties"]["datetime"])
+        chosen = sorted(by_moment.values(), key=lambda i: i["properties"]["datetime"])
+        if self.settings.s2_fill_collection:
+            centre = PointQuery(
+                lat=0.5 * (bounds[1] + bounds[3]),
+                lon=0.5 * (bounds[0] + bounds[2]),
+                start=start,
+                end=end,
+            )
+            self.sentinel2.borrow_view_angles(chosen, centre)
+        return chosen
 
     def _grid_shape(
         self, bounds: tuple[float, float, float, float], cell_size_m: float, max_cells: int
@@ -457,8 +488,9 @@ class FieldExtractor:
             }
             raw = {band: future.result() for band, future in futures.items()}
 
+        offset = self.sentinel2.offset_for(item)
         reflectance = {
-            band: (array + self.settings.s2_offset) / self.settings.s2_scale
+            band: (array + offset) / self.settings.s2_scale
             for band, array in raw.items()
             if array is not None
         }
@@ -767,6 +799,15 @@ def _to_jsonable(array: np.ndarray) -> list[float | None]:
 
 def _finite_or_none(value: float) -> float | None:
     return None if not np.isfinite(value) else round(float(value), 4)
+
+
+def _preferred(item: dict[str, Any], incumbent: dict[str, Any], main: str) -> bool:
+    """Whether `item` should replace `incumbent` at the same instant."""
+    item_main = bool(item.get("collection", main) == main)
+    incumbent_main = bool(incumbent.get("collection", main) == main)
+    if item_main != incumbent_main:
+        return item_main
+    return _cloud(item) < _cloud(incumbent)
 
 
 def _cloud(item: dict[str, Any]) -> float:

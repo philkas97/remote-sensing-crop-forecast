@@ -144,10 +144,10 @@ class Sentinel2Source:
                     items += self._search(fill, start, end, query, limit)
         items.sort(key=lambda i: i["properties"]["datetime"])
         if fill:
-            self._borrow_view_angles(items, query)
+            self.borrow_view_angles(items, query)
         return items[:limit] if limit else items
 
-    def _borrow_view_angles(self, items: list[dict[str, Any]], query: PointQuery) -> None:
+    def borrow_view_angles(self, items: list[dict[str, Any]], query: PointQuery) -> None:
         """Give fill items the view angles they lack, from Collection 1.
 
         The fill collection carries the sun's angles but not the view's, and the LAI

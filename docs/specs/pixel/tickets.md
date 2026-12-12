@@ -7,7 +7,8 @@ first where there is code.
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
 | P1 | Pixel store and collector, pilot on five sites | — | doing |
-| P2 | Full collection of the 488 sites | P1 | todo |
+| P1b | The 2022 fill in whole-field reads | P1 | done |
+| P2 | Full collection of the 488 sites | P1, P1b | todo |
 | P3 | Field-mean curves and pixel series through the loader | P1 | todo |
 | P4 | Deviation windows and within-field features | P3 | todo |
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | todo |
@@ -28,6 +29,13 @@ failures to `errors.jsonl`, waits through weekday work hours.
 Accept: store round trip, edge pixels excluded, a pixel counts only in seasons it lies in
 that season's parcel (tests); a pilot on five sites with time and disk per site and the
 projection for all 488.
+
+## P1b — The 2022 fill in whole-field reads
+
+Collection 1 has no summer 2022; the point series fill it from `sentinel-2-l2a`
+(`--fill-2022`). `FieldExtractor` searches the fill collection for its years, borrows the
+view angles from Collection 1 on the same orbit, applies the offset per item, and
+prefers Collection 1 at the same instant. `build_pixels.py` fills by default.
 
 ## P2 — Full collection
 
