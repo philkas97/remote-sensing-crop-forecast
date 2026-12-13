@@ -42,4 +42,5 @@ Run any of them with `uv run python scripts/<name>.py --help`.
 | `sample_points.py`, `sample_grassland.py` | Draw verified sample points |
 | `warm_cache.py` | Pre-fetch points before an experiment, so it runs from cache |
 | `export_review.py`, `build_review_page.py` | Export held-out forecasts into a self-contained review page (`tools/`) |
+| `event_labels.py` | v3 event labels: draw the ~300 field-seasons (`sample`), draw their curves and contact sheets (`render`, `--extra notebooks`), write the labelling page's data (`bundle`, then `build_review_page.py --template tools/event_labels.template.html`), and the spot-check draw and counts (`report`). Labels live in `docs/results/event_labels.csv` |
 | `generate_ebod_legends.py` | Regenerate `ebod_legends.py` from the published eBOD styles |

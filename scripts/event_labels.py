@@ -70,6 +70,32 @@ SPOT_CHECK_FILE = Path("docs/results/event_labels_spotcheck.csv")
 REPORT_FILE = Path("docs/results/event_labels_report.md")
 OUT_DIR = Path("data/experiments/v3_event_labels")
 
+CONVENTIONS = """## How the labels were read
+
+Each label comes from the field's clear observations drawn over its crop's calendar
+band (`event_labels.py render`), without the rule detector's output.
+
+- **Date**: the best estimate of when the event happened, between the last clear
+  observation before it and the first after it. Across a cloud gap that is the middle
+  of the gap, and the confidence is `low`.
+- **harvest**: the date the green canopy reaches bare-soil level at the end of the
+  crop's cycle. For cereals, rapeseed and pulses LAI cannot tell ripening from the
+  cut, so it is the end of the fall; for potato the haulm collapse; for oil pumpkin
+  the end of the vine canopy. No `harvest` label when the record ends with the canopy
+  still standing (those field-seasons are `none` if nothing else happened).
+- **cut**: a step down in grassland or clover grass, usually followed by regrowth.
+  Forage mixtures cut once with no regrowth (vetch-, pea-cereal mixes) are `harvest`.
+- **resowing_bare**: the field stays bare long past the calendar's green-up, or is
+  bare over the winter for an autumn-sown crop. Date: the observed emergence if a
+  canopy follows, otherwise the date by which the calendar has the crop green.
+- **unexplained_drop**: a sustained fall of the canopy in mid-season, before the
+  crop's usual ripening or harvest, with no sign of a management cause. Never given
+  a cause in `type`; possible causes are in the note only.
+- Not labelled: catch and cover crops ended before the crop's sowing, catch crops
+  after harvest, and single-observation dips that recover (atmospheric spikes).
+- `confidence` says how sure the type and date are: `high` (a clean step within
+  about ten days), `medium`, `low` (gap, gradual change or doubtful type)."""
+
 SAMPLE_COLUMNS = (
     "id",
     "key",
@@ -349,6 +375,8 @@ def stage_report(args: argparse.Namespace) -> None:
         "Confidence over all rows: "
         + ", ".join(f"{level} {confidence.get(level, 0)}" for level in ("high", "medium", "low"))
         + ".",
+        "",
+        CONVENTIONS,
         "",
         f"## Spot-check (T6): {len(spot)} field-seasons, drawn at random (seed {args.seed})",
         "",
