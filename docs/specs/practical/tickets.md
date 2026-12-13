@@ -16,7 +16,7 @@ Integration branch: `v3/practical`.
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
-| T11 | More fields for weak crops: sample and collect | — | doing |
+| T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
@@ -276,6 +276,8 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T11: since 2023 peas are SNAR 213/214 and field beans 211, and no crop group maps them; that is why only 39 of 100 pulse fields could be drawn. Mapping them changes existing windows: decide with the user, then draw the rest.
 
 From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
 
