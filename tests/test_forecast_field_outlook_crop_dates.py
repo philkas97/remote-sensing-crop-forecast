@@ -21,6 +21,7 @@ from remote_sensing_crop_forecast.forecast.season_model import CropProfile, Crop
 
 SOYBEAN = "308"
 SUGAR_BEET = "651"
+WHEAT = "138"
 GRASS = "701"
 YEARS = (2019, 2020, 2021, 2022, 2023)
 
@@ -28,6 +29,12 @@ YEARS = (2019, 2020, 2021, 2022, 2023)
 def _soy_shape(day: date | pd.DatetimeIndex) -> np.ndarray:
     doy = np.asarray(pd.DatetimeIndex([day] if isinstance(day, date) else day).dayofyear, float)
     return np.clip(np.sin(np.pi * (doy - 140) / 115), 0, None) * ((doy > 140) & (doy < 255))
+
+
+def _wheat_shape(day: date | pd.DatetimeIndex) -> np.ndarray:
+    """Green from March to mid-July, at its top on day 130 (10 May in 2024)."""
+    doy = np.asarray(pd.DatetimeIndex([day] if isinstance(day, date) else day).dayofyear, float)
+    return np.clip(np.sin(np.pi * (doy - 60) / 140), 0, None) * ((doy > 60) & (doy < 200))
 
 
 def _grass_shape(day: date | pd.DatetimeIndex) -> np.ndarray:
@@ -139,3 +146,14 @@ def test_after_the_harvest_its_date_is_the_events_and_the_season_is_read_off_the
     assert dates["peak"].earliest == dates["peak"].latest == dates["peak"].expected
     # Below half the peak (2.15) on 28 August: LAI 1.8 on the field's own curve.
     assert dates["maturity"].expected == date(2024, 8, 28)
+
+
+def test_a_winter_crops_autumn_canopy_is_not_its_peak():
+    # A lush autumn stand (LAI 5.5 through November) above its spring canopy (4.3):
+    # the crop's peak is the one in the harvest year.
+    autumn = {d.isoformat(): 5.5 for d in _grid("2023-11-01", "2023-11-30")}
+    series = _field(_wheat_shape, "2023-10-02", "2024-04-19", autumn)
+
+    outlook = field_outlook(series, WHEAT, _model("winter_wheat", _wheat_shape), date(2024, 4, 19))
+
+    assert _near(_dates(outlook)["peak"].expected, "2024-05-10", days=7)

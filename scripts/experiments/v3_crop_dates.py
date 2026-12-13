@@ -268,6 +268,8 @@ def _crop_rows(job: tuple[str, str, str, dict[str, float] | None]) -> pd.DataFra
                 }
             )
     frame = pd.DataFrame(rows)
+    if frame.empty:  # grassland: no crop dates
+        return frame
     for column in ("origin", "truth", "model", "earliest", "latest", "calendar"):
         frame[column] = pd.to_datetime(frame[column])
     print(f"{key} (levels {level}): {len(meta)} windows in {time.time() - started:.0f} s")

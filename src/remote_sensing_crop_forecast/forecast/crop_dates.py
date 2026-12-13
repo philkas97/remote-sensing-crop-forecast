@@ -15,8 +15,9 @@ Grassland gets no dates (only its cuts, as events), sugar beet and potato the pe
 only (both stay green until they are lifted), silage maize peak and harvest (cut
 green, before it would mature).
 
-The curve a date is read off is the field's clear scenes of the season up to the
-as-of date (haze spikes removed, ADR-0005; a failed stand hidden as the outlook hides
+The curve a date is read off is the field's clear scenes from 1 January of the harvest
+year up to the as-of date (a winter crop's autumn canopy is not its peak; haze spikes
+removed, ADR-0005; a failed stand hidden as the outlook hides
 it) followed by one curve of the forecast fan. The expected date comes from the
 median; the range from a pair of the fan's edges at a fixed level:
 
@@ -87,7 +88,7 @@ PEAK_ONLY_CROPS = frozenset({"sugar_beet", "potato"})
 #: Per date, the upper quantile level of the fan's edge pair its range is read from
 #: (0.9: the 10 % and 90 % edges; 0.7: the 30 % and 70 % edges). Set on the fit
 #: seasons (module docstring).
-RANGE_LEVELS: Mapping[str, float] = {"peak": 0.9, "maturity": 0.9, "harvest": 0.9}
+RANGE_LEVELS: Mapping[str, float] = {"peak": 0.7, "maturity": 0.8, "harvest": 0.7}
 
 
 @dataclass(frozen=True)
@@ -134,7 +135,10 @@ def read_crop_dates(
     if not names or not dates:
         return ()
     marks = calendar_marks(profile, dates[-1])
-    observed = _clear_scenes(dates, values, marks.season_start)
+    # From 1 January of the harvest year: a winter crop's autumn canopy is not its
+    # peak (it was the season's highest in 29 of 901 fit-season winter-crop seasons).
+    harvest_year = marks.season_start.year + int(profile.calendar.autumn_sown)
+    observed = _clear_scenes(dates, values, date(harvest_year, 1, 1))
     curves = _curves(observed, forecast_dates, fan)
     median = curves[MEDIAN_INDEX] if fan is not None and len(forecast_dates) else curves[0]
     if not median or not np.isfinite(marks.baseline):
