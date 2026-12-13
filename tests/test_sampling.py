@@ -9,6 +9,7 @@ something wrong, and a shortfall is reported.
 from __future__ import annotations
 
 import pytest
+from shapely.affinity import translate
 from shapely.geometry import Polygon, box
 
 from remote_sensing_crop_forecast.models import CropParcel
@@ -33,16 +34,24 @@ def parcel(snar: str, area: float = 5.0, parcel_id: str = "1") -> CropParcel:
 
 
 class StubInvekos:
-    """Returns a fixed parcel list for any bbox, and counts the requests."""
+    """Returns a fixed parcel list for any bbox, and counts the requests.
 
-    def __init__(self, parcels, geometry=FIELD):
+    Without a `geometry` every parcel is its own field, side by side from FIELD
+    eastwards: parcels sharing one polygon would be one field, and the sampler
+    draws a field once.
+    """
+
+    def __init__(self, parcels, geometry=None):
         self.parcels = parcels
         self.geometry = geometry
         self.calls = 0
 
     def list_parcels(self, bbox, year, **kwargs):
         self.calls += 1
-        return [(p, self.geometry) for p in self.parcels]
+        return [
+            (p, self.geometry or translate(FIELD, xoff=0.012 * index))
+            for index, p in enumerate(self.parcels)
+        ]
 
     def close(self):
         pass
@@ -61,7 +70,7 @@ class StubNuts:
 
 @pytest.fixture
 def sampler(offline_settings):
-    def build(parcels, regions=(REGION,), geometry=FIELD, **kwargs):
+    def build(parcels, regions=(REGION,), geometry=None, **kwargs):
         instance = ParcelSampler(offline_settings, **kwargs)
         instance.invekos = StubInvekos(parcels, geometry)
         instance.nuts = StubNuts(list(regions))
@@ -169,3 +178,24 @@ def _as_point(sample):
     from shapely.geometry import Point
 
     return Point(sample.lon, sample.lat)
+
+
+def test_a_parcel_holding_an_excluded_site_is_never_drawn(sampler):
+    # The field of a site an earlier dataset already observes: drawing it again would
+    # put the same field into the backtest twice, once per dataset.
+    other_field = box(16.720, 48.200, 16.730, 48.210)
+    instance = sampler([parcel("105")], exclude=[(48.205, 16.705)])
+    assert instance.draw(REGION, 2024, "maize", stratum="test", max_queries=3) is None
+
+    instance = sampler([parcel("105")], geometry=other_field, exclude=[(48.205, 16.705)])
+    assert instance.draw(REGION, 2024, "maize", stratum="test", max_queries=3) is not None
+
+
+def test_a_field_drawn_once_is_not_drawn_again_in_another_year(sampler):
+    # INVEKOS gives the same field a new parcel id each year, so the parcel key alone
+    # lets a field drawn in 2021 come back as a second site in 2023.
+    instance = sampler([parcel("105", parcel_id="2021-a")])
+    assert instance.draw(REGION, 2021, "maize", stratum="test") is not None
+
+    instance.invekos.parcels = [parcel("105", parcel_id="2023-b")]
+    assert instance.draw(REGION, 2023, "maize", stratum="test", max_queries=3) is None
