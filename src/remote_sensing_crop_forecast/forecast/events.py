@@ -20,9 +20,10 @@ practical spec, Q4):
 * **resowing** (arable crops), for re-sowing or a field that stays bare: a sustained
   drop to bare ground before the harvest window followed by a second emergence
   before it; or, for a spring crop, no emergence `late_emergence_days` after the
-  calendar median's emergence. The calendar is shifted to the observed emergence (to
-  the as-of date while the field is still bare), and the scenes of a failed stand
-  are hidden as after a cut.
+  calendar median's emergence. Flagged only, like an unexplained drop: the forecast
+  is not touched (v3 decision of 2026-12-13, after T7 found 0 of 17 labelled
+  re-sowings and a restart 85 % worse than none). A harvest after a second
+  emergence is still read on the new stand's canopy.
 * **unexplained_drop** (arable crops): a sustained drop between the calendar's
   emergence and the harvest window that is not followed by a second emergence. Hail,
   flooding, lodging or a decision the data cannot name: flagged, the forecast is not
@@ -160,18 +161,15 @@ class EventReading:
 
     `hide_before`: the season's scenes before this date are no longer the field.
     `ended`: the crop is off the field, so there is nothing left to forecast.
-    `calendar_shift_days`: the crop emerged this much later than its calendar, so the
-    calendar is read this many days back.
     """
 
     events: tuple[Event, ...] = ()
     hide_before: date | None = None
     ended: bool = False
-    calendar_shift_days: int = 0
 
     def visible(self, dates: Sequence[date], values: np.ndarray, autumn_sown: bool) -> np.ndarray:
         """`values` with the season's scenes before `hide_before` hidden (NaN): what
-        the field now is, after a cut or a failed stand."""
+        the field now is, after a cut."""
         values = np.asarray(values, dtype=float)
         if self.hide_before is None or not dates:
             return values
@@ -248,8 +246,7 @@ def read_events(
     harvest_open = (
         None if marks.collapse is None else marks.collapse - rules.harvest_lead(profile.crop)
     )
-    shift = 0
-    hide_before = None
+    resown = None
     for i, j in drops:
         day = seen[i][0]
         if marks.emergence is None or day < marks.emergence:
@@ -260,26 +257,21 @@ def read_events(
         rise = _rise(seen, marks.emergence_level, j) if seen[i][1] < marks.emergence_level else None
         if rise is not None and (harvest_open is None or seen[rise][0] < harvest_open):
             confirmed = rise + CollapseConfig().persistence - 1
-            events.append(Event("resowing", day, seen[confirmed][0], "restart"))
-            shift = (seen[rise][0] - marks.emergence).days
-            hide_before = day
+            events.append(Event("resowing", day, seen[confirmed][0], "flag"))
+            resown = day
         else:
             events.append(Event("unexplained_drop", day, seen[j][0], "flag"))
     if not profile.calendar.autumn_sown and marks.emergence is not None:
         late = marks.emergence + rules.late_emergence(profile.crop)
         bare = _bare_at(seen, marks, late) if dates[-1] >= late else None
         if bare is not None and not any(event.occurred < late for event in events):
-            events.append(Event("resowing", late, seen[bare][0], "restart"))
-            rise = _rise(seen, marks.emergence_level, bare)
-            shift = ((dates[-1] if rise is None else seen[rise][0]) - marks.emergence).days
+            events.append(Event("resowing", late, seen[bare][0], "flag"))
     # A resown crop is harvested from its own canopy, not the failed stand's.
-    stand = [scene for scene in seen if hide_before is None or scene[0] >= hide_before]
+    stand = [scene for scene in seen if resown is None or scene[0] >= resown]
     harvest = None if harvest_open is None else _collapse(stand, marks, harvest_open)
     if harvest is not None:
         events.append(Event("harvest", stand[harvest[0]][0], stand[harvest[1]][0], "end"))
-    return EventReading(
-        tuple(events), hide_before, ended=harvest is not None, calendar_shift_days=shift
-    )
+    return EventReading(tuple(events), ended=harvest is not None)
 
 
 def _clear_scenes(

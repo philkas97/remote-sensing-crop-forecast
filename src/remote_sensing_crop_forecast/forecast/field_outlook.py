@@ -7,13 +7,12 @@ returns one `FieldOutlook`: the forecast fan from the as-of date to the crop's s
 end and the calendar median on the same steps.
 
 The management events of the current crop season (`events.read_events`, LAI only)
-are read first and acted on: after a cut or a failed stand the season's earlier scenes
-are hidden from the forecast, after a late or second emergence the calendar is read
-shifted by the delay, after a harvest there is no forecast (no dates, an empty fan).
-An unexplained drop is only listed. The crop dates (peak, maturity, harvest with their
-10-90 % range, `crop_dates.py`) are read off the season's clear scenes and the fan, LAI
-only. The departure alert is part of the value object but stays empty until v3
-practical ticket T9 fills it.
+are read first and acted on: after a cut the season's earlier scenes are hidden from
+the forecast, after a harvest there is no forecast (no dates, an empty fan). A
+re-sowing and an unexplained drop are only listed. The crop dates (peak, maturity,
+harvest with their 10-90 % range, `crop_dates.py`) are read off the season's clear
+scenes and the fan, LAI only. The departure alert is part of the value object but
+stays empty until v3 practical ticket T9 fills it.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -186,16 +185,12 @@ def field_outlook(
             events=listed.events,
             crop_dates=read_crop_dates(dates, values, profile, listed.events),
         )
-    # A late or second emergence: the forecaster reads the crop's calendar as many
-    # days back as the field came up late, so the season it forecasts starts at the
-    # field's emergence and its season end moves with it.
-    shift = timedelta(days=reading.calendar_shift_days)
     horizon = settings.horizon or _steps_to_season_end(
-        dates[-1] - shift, profile.calendar.horizon_end, step, settings.max_horizon
+        dates[-1], profile.calendar.horizon_end, step, settings.max_horizon
     )
     observed = np.isfinite(values).astype(float)
     real = [dates[-1] + step * (i + 1) for i in range(horizon)]
-    timestamps = pd.DatetimeIndex([pd.Timestamp(d - shift) for d in [*dates, *real]])
+    timestamps = pd.DatetimeIndex([pd.Timestamp(d) for d in [*dates, *real]])
     window = ForecastWindow(
         target_context=interpolate_interior(values)[None, :],
         target_horizon=np.full((1, horizon), np.nan),

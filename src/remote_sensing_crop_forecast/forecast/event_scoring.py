@@ -307,7 +307,7 @@ def restart_scores(
     (`OutlookSettings.act_on_events` off), against the window's truth.
 
     A window counts when the outlook, reading the field's series up to the window's
-    origin, has restarted on an event of the current season: a cut or a re-sowing.
+    origin, has restarted on an event of the current season: a cut.
     After a harvest the outlook ends and has nothing to score. The rows carry the
     columns `evaluate.paired_comparison` pairs on (`crop_key`, `lat`, `lon`,
     `origin`, `label`, `mae`, `crps`, `coverage_80`), plus the restarting `event`

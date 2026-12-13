@@ -40,7 +40,7 @@ def _label(key: str, crop: str, kind: str, day: str | None, confidence: str = "h
 
 
 def _event(kind, occurred: str, detected: str | None = None) -> Event:
-    reaction = {"cut": "restart", "resowing": "restart", "harvest": "end"}.get(kind, "flag")
+    reaction = {"cut": "restart", "harvest": "end"}.get(kind, "flag")
     seen = date.fromisoformat(occurred)
     return Event(kind, seen, date.fromisoformat(detected) if detected else seen, reaction)
 
