@@ -21,7 +21,7 @@ Integration branch: `v3/practical`.
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
-| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 sites, collection queued after T11) |
+| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 pulse fields collecting after T11; keep worktree agent-a5b5115753fa5b35c until then) |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
 Rules for every ticket:
