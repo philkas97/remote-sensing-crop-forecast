@@ -1,0 +1,333 @@
+key,crop_key,type,date,confidence,labeller,labelled_on,note
+extra_legume/075a6d6289a6/2026,grassland_forage,cut,2026-05-20,high,claude,2026-12-13,3.0 to 0.7 within ten days
+extra_legume/075a6d6289a6/2026,grassland_forage,cut,2026-07-01,medium,claude,2026-12-13,regrowth to 1.25 then 0.5; no regrowth afterwards
+extra_legume/0e93c39f79a0/2023,spring_cereal,harvest,2023-07-12,low,claude,2026-12-13,oats ripening 3.65 mid Jun to 1.1 mid Jul; undersown or catch crop to 3.3 from Aug
+extra_legume/0e93c39f79a0/2024,grassland_forage,cut,2024-05-27,high,claude,2026-12-13,5.1 to 0.6 within ten days
+extra_legume/0e93c39f79a0/2024,grassland_forage,unexplained_drop,2024-07-25,low,claude,2026-12-13,"regrowth to 3.3 then gradual fall to 0.2 by Sep, no regrowth; not a single step"
+extra_legume/1fbf4cdd1fc4/2019,winter_rye_triticale,harvest,2019-07-25,low,claude,2026-12-13,"weak canopy (1.85), slow fall, 0.75 to 0.3 late Jul"
+extra_legume/1fbf4cdd1fc4/2025,soybean,harvest,2025-09-28,low,claude,2026-12-13,"early fall 3.25 to 2.05 mid Aug, then gradual to bare by early Oct"
+extra_legume/21d381db57ca/2019,pulses,harvest,2019-07-08,medium,claude,2026-12-13,1.1 early Jul to 0.3 by mid Jul; brief dip early Jun
+extra_legume/21d381db57ca/2020,winter_barley,harvest,2020-06-15,low,claude,2026-12-13,"weak stand all season (max 1.7, below the band); 1.1 to 0.55 mid Jun"
+extra_legume/21d381db57ca/2021,pulses,harvest,2021-07-10,low,claude,2026-12-13,gradual from 1.95 mid Jun to 0.25 mid Jul
+extra_legume/25a178d8bf24/2019,pulses,harvest,2019-06-10,low,claude,2026-12-13,"2.5 to 0.55 within two weeks in early-mid Jun, early for lentils; weeds or catch crop from Aug"
+extra_legume/273ebf9b5ada/2019,winter_barley,harvest,2019-06-20,medium,claude,2026-12-13,3.8 to 0.7 within two weeks
+extra_legume/2c97569d8dbd/2025,sunflower_pumpkin,resowing_bare,2025-07-10,medium,claude,2026-12-13,"bare until early Jul, then a canopy to 3.2 in Aug-Sep: late sowing or another crop; date = observed emergence"
+extra_legume/2c97569d8dbd/2025,sunflower_pumpkin,harvest,2025-09-30,low,claude,2026-12-13,"3.0 mid Sep to 0.75 mid Oct, gap"
+extra_legume/349a187d425f/2023,pulses,harvest,2023-07-08,medium,claude,2026-12-13,2.15 to 0.55; catch crop from Sep
+extra_legume/360db4e11a00/2020,grain_maize,none,,medium,claude,2026-12-13,still 2.2 at last clear obs early Oct; harvest after the record
+extra_legume/3b085d4549b5/2020,potato,harvest,2020-09-05,low,claude,2026-12-13,starch potato: 1.75 mid Aug to 0.25 by 10 Sep; summer record sparse
+extra_legume/426a495e40c8/2019,grassland_forage,cut,2019-06-12,high,claude,2026-12-13,5.1 to 0.75; regrowth to 4.0 by late Jul
+extra_legume/48ec57b22b66/2026,spring_cereal,harvest,2026-07-10,low,claude,2026-12-13,2.0 mid Jun to 0.5 mid Jul
+extra_legume/5acfa16a3f85/2021,pulses,harvest,2021-07-25,low,claude,2026-12-13,"gradual from 2.5 late Jun, bare 1 Aug"
+extra_legume/5e1766c66bc7/2021,winter_wheat,resowing_bare,2021-05-15,high,claude,2026-12-13,"winter wheat bare until mid May (max 0.4), then a late canopy to 2.85 in Jul: failed over winter or re-sown; date = observed emergence"
+extra_legume/5e1766c66bc7/2023,pulses,harvest,2023-07-25,low,claude,2026-12-13,"2.15 early Jul to 0.85 by 20 Jul, sparse after"
+extra_legume/683a4bec8865/2021,sunflower_pumpkin,none,,low,claude,2026-12-13,"weak canopy (max 1.1 mid Jul), no step; cover crop Feb-Apr"
+extra_legume/6acdd6ddfaa8/2023,pulses,harvest,2023-07-12,medium,claude,2026-12-13,2.4 end Jun to 0.45 mid Jul; catch crop from Sep
+extra_legume/783a8178d773/2019,winter_rye_triticale,harvest,2019-07-15,low,claude,2026-12-13,"weak canopy (2.2), 0.75 mid Jul to 0.3 by 20 Jul"
+extra_legume/783a8178d773/2020,pulses,harvest,2020-07-15,low,claude,2026-12-13,"winter vetch: peak early May, senescing from mid May, bare by mid Jul; catch crop in Aug-Sep"
+extra_legume/783a8178d773/2023,pulses,harvest,2023-06-30,medium,claude,2026-12-13,3.8 to 1.05 within ten days
+extra_legume/783a8178d773/2025,grain_maize,harvest,2025-10-15,low,claude,2026-12-13,"gradual senescence, last step to bare mid Oct; cover crop ended late Feb before sowing"
+extra_legume/79a8533e5e32/2023,pulses,harvest,2023-07-05,low,claude,2026-12-13,winter vetch: 4.9 to 3.0 early Jun then gradual to 0.5 by 10 Jul
+extra_legume/79a8533e5e32/2024,potato,harvest,2024-07-10,medium,claude,2026-12-13,"2.05 to 0.7 within ten days; low plateau 0.9 to late Aug, bare after"
+extra_legume/7d9438bf825b/2023,pulses,harvest,2023-07-10,medium,claude,2026-12-13,2.9 to 0.9 by mid Jul; catch crop from Aug
+extra_legume/7f1e94ce3e17/2021,silage_maize,harvest,2021-10-02,high,claude,2026-12-13,2.8 to 0
+extra_legume/7f1e94ce3e17/2023,pulses,harvest,2023-07-08,medium,claude,2026-12-13,1.95 to 0.5
+extra_legume/7f1e94ce3e17/2026,winter_rye_triticale,harvest,2026-06-28,low,claude,2026-12-13,"gradual from 4.3 early Jun, 1.15 late Jun to 0.5 by 10 Jul; catch crop Aug"
+extra_legume/82902d804639/2024,winter_barley,harvest,2024-06-25,low,claude,2026-12-13,"weak canopy (2.7), gradual to 0.45 by 1 Jul"
+extra_legume/82902d804639/2025,soybean,harvest,2025-10-08,low,claude,2026-12-13,2.15 late Sep to 0.25 mid Oct
+extra_legume/978c319096e8/2025,spring_cereal,harvest,2025-07-08,low,claude,2026-12-13,3.85 late Jun to 0.65 mid Jul
+extra_legume/9d5e9b58a834/2019,soybean,harvest,2019-09-28,low,claude,2026-12-13,"weak canopy (2.05), gradual to 0 by early Oct"
+extra_legume/af2b0ec3b1fd/2024,winter_wheat,harvest,2024-06-05,medium,claude,2026-12-13,early: 2.7 late May to 0.65 by 10 Jun
+extra_legume/c0dd105430f5/2020,winter_rye_triticale,harvest,2020-08-05,low,claude,2026-12-13,"1.4 late Jun, plateau 0.8-0.9 through Jul, 0.3 by mid Aug; previous crop's canopy ended late Oct"
+extra_legume/cf2cc640114f/2019,grassland_forage,resowing_bare,2019-07-15,medium,claude,2026-12-13,"bare (0.3-0.8) until mid Jul, then green-up: summer establishment; date = observed emergence"
+extra_legume/cf2cc640114f/2019,grassland_forage,cut,2019-09-03,high,claude,2026-12-13,"3.85 to 0.45, regrowth after"
+extra_legume/cf2cc640114f/2023,pulses,harvest,2023-08-18,low,claude,2026-12-13,"canopy 6.1 early Jun senescing to 1.2 by late Jul, last step to 0.4 mid Aug; catch crop Sep, gone end Sep"
+extra_legume/cfdd92e5d7a3/2020,sunflower_pumpkin,harvest,2020-09-25,low,claude,2026-12-13,"gradual senescence from 3.45 late Jul, 0.65 to 0.35 late Sep"
+extra_legume/cfdd92e5d7a3/2021,pulses,resowing_bare,2021-06-25,medium,claude,2026-12-13,"bare (0.3) until late Jun, then a canopy to 4.75 late Jul: late sowing or second crop; date = observed emergence"
+extra_legume/cfdd92e5d7a3/2021,pulses,harvest,2021-09-03,low,claude,2026-12-13,3.3 late Aug to 0.55 by 10 Sep
+extra_legume/cfdd92e5d7a3/2026,sunflower_pumpkin,harvest,2026-09-05,low,claude,2026-12-13,gradual from 3.1 mid Jul to 0.3 by 10 Sep
+extra_legume/d0309632e47b/2021,pulses,harvest,2021-06-28,medium,claude,2026-12-13,3.3 to 0.9 within ten days
+extra_legume/e3f92162c1dd/2023,pulses,harvest,2023-07-03,medium,claude,2026-12-13,"weak canopy (1.65), 1.25 to 0.2"
+extra_legume/e3f92162c1dd/2026,grain_maize,resowing_bare,2026-06-25,high,claude,2026-12-13,"no green-up all season, max LAI 0.75; field bare or crop failed"
+extra_legume/e4ebf6627da5/2019,soybean,harvest,2019-09-08,medium,claude,2026-12-13,1.7 to 0.55 within five days
+extra_legume/e4ebf6627da5/2024,grassland_forage,cut,2024-06-28,medium,claude,2026-12-13,"2.3 mid Jun to 0.9 early Jul; weak stand, sown in spring (bare until late Apr)"
+extra_legume/e6a131dca127/2019,grassland_forage,cut,2019-06-12,medium,claude,2026-12-13,"2.05 early Jun to 0.7 by 20 Jun, gap"
+extra_legume/e6a131dca127/2019,grassland_forage,cut,2019-08-12,low,claude,2026-12-13,"1.55 to 0.95, small; regrowth to 2.0 by Oct"
+extra_legume/e6a131dca127/2021,pulses,harvest,2021-07-12,low,claude,2026-12-13,2.45 early Jul gradual to 0.3 by mid Aug
+extra_legume/e83aed50df6f/2019,winter_rye_triticale,harvest,2019-07-01,low,claude,2026-12-13,1.35 mid Jun to 0.65 by 1 Jul
+extra_legume/e8a33c43ac83/2022,potato,harvest,2022-07-20,medium,claude,2026-12-13,2.65 to 0.95; weedy regrowth to 1.35 late Aug; winter cover ended early Mar
+extra_legume/e8a33c43ac83/2024,winter_rye_triticale,harvest,2024-07-03,low,claude,2026-12-13,"weak canopy (2.1), 1.05 to 0.25 early Jul"
+extra_oilseed/0d7b013b863d/2022,winter_wheat,harvest,2022-06-12,low,claude,2026-12-13,"weak stand (max 2.3), 1.55 to 0.4 mid Jun"
+extra_oilseed/0e1622694f13/2021,sunflower_pumpkin,harvest,2021-09-08,low,claude,2026-12-13,"late, weak canopy (2.45 early Aug), 0.7 to 0.45 early Sep"
+extra_oilseed/1dc58be0690d/2019,sugar_beet,none,,medium,claude,2026-12-13,canopy still 1.9 at last obs mid Oct; harvest after the record
+extra_oilseed/253476f65516/2021,winter_rapeseed,harvest,2021-06-20,low,claude,2026-12-13,"late peak 3.3 early Jun, 1.75 to 0.4 by 1 Jul"
+extra_oilseed/283c1286d0aa/2022,winter_wheat,harvest,2022-07-03,low,claude,2026-12-13,"weak stand (max 1.75), 0.85 to 0.45 early Jul"
+extra_oilseed/31fdde09c37f/2026,sunflower_pumpkin,harvest,2026-09-22,low,claude,2026-12-13,"spiky peak mid Jul, 1.1 mid Sep to 0.2 by 1 Oct"
+extra_oilseed/323174f97cbe/2023,winter_rapeseed,harvest,2023-06-25,medium,claude,2026-12-13,2.2 to 0.45
+extra_oilseed/34ddd8205ae0/2019,potato,harvest,2019-08-05,medium,claude,2026-12-13,"3.4 mid Jul down to 0.35 by 15 Aug, steepest late Jul - early Aug"
+extra_oilseed/34ddd8205ae0/2023,sunflower_pumpkin,harvest,2023-08-25,low,claude,2026-12-13,"weak canopy (1.85), 0.6 mid Aug to 0.25 by 1 Sep"
+extra_oilseed/37b43a2fc6a0/2023,winter_rapeseed,harvest,2023-06-27,medium,claude,2026-12-13,2.35 to 0.65; weak autumn establishment
+extra_oilseed/37f2c3f5b4a3/2021,winter_rapeseed,harvest,2021-06-23,high,claude,2026-12-13,4.8 to 1.6
+extra_oilseed/37f2c3f5b4a3/2023,grain_maize,none,,medium,claude,2026-12-13,single-obs dip early Aug recovers (not an event); still 0.7 at last obs mid Oct
+extra_oilseed/37f2c3f5b4a3/2024,soybean,unexplained_drop,2024-08-01,low,claude,2026-12-13,"6.2 to 3.3 within two weeks late Jul - early Aug, before the calendar peak; lands back inside the band"
+extra_oilseed/37f2c3f5b4a3/2024,soybean,harvest,2024-09-10,low,claude,2026-12-13,1.8 end Aug to 0.4 by 20 Sep
+extra_oilseed/389cfaf00246/2023,winter_rapeseed,harvest,2023-06-17,medium,claude,2026-12-13,"noisy early Jun, 2.2 to 0.55 by 20 Jun"
+extra_oilseed/5a9fbca322e2/2019,winter_rye_triticale,harvest,2019-07-01,low,claude,2026-12-13,"weak canopy (1.9), 1.0 to 0.55"
+extra_oilseed/5a9fbca322e2/2023,grain_maize,harvest,2023-10-16,low,claude,2026-12-13,1.05 early Oct to 0.35 late Oct; cover crop (2.7) ended early May before sowing
+extra_oilseed/5ed1043ad607/2023,winter_rapeseed,resowing_bare,2023-03-15,medium,claude,2026-12-13,"bare over winter, weak spring canopy (max 1.45 early Jun) far below the band: failed stand or re-sown in spring"
+extra_oilseed/7c7f55c59975/2020,winter_rye_triticale,harvest,2020-07-15,low,claude,2026-12-13,"1.25 early Jul to 0.5 by 20 Jul, sparse"
+extra_oilseed/7c7f55c59975/2021,winter_rapeseed,resowing_bare,2021-04-10,medium,claude,2026-12-13,"bare until Apr, then a spring-crop curve peaking mid Jun: failed over winter or re-sown; date = observed emergence"
+extra_oilseed/7c7f55c59975/2021,winter_rapeseed,harvest,2021-07-05,low,claude,2026-12-13,3.45 late Jun to 0.85 mid Jul
+extra_oilseed/7c7f55c59975/2026,spring_cereal,harvest,2026-07-05,medium,claude,2026-12-13,1.7 to 0.5 early-mid Jul
+extra_oilseed/7d09d3514f2b/2024,winter_barley,harvest,2024-06-05,low,claude,2026-12-13,early: 3.1 early May to 0.65 by 5 Jun
+extra_oilseed/822a3d3908fd/2024,winter_wheat,harvest,2024-06-25,low,claude,2026-12-13,2.3 mid Jun to 0.5 by 1 Jul
+extra_oilseed/822a3d3908fd/2026,sunflower_pumpkin,harvest,2026-09-03,medium,claude,2026-12-13,1.05 to 0.4
+extra_oilseed/aacc3bc3651a/2023,winter_rapeseed,harvest,2023-06-25,medium,claude,2026-12-13,3.0 to 0.8
+extra_oilseed/ab17ff9894d7/2020,winter_barley,harvest,2020-06-22,medium,claude,2026-12-13,3.0 to 0.8
+extra_oilseed/ab17ff9894d7/2023,winter_rapeseed,harvest,2023-06-25,low,claude,2026-12-13,3.1 early Jun to 0.7 by 1 Jul
+extra_oilseed/ac0ed1102298/2024,winter_wheat,unexplained_drop,2024-05-27,medium,claude,2026-12-13,"5.95 to 1.65 between 20 May and 1 Jun, weeks before ripening, plateau about 2 after"
+extra_oilseed/ac0ed1102298/2024,winter_wheat,harvest,2024-06-22,low,claude,2026-12-13,1.95 mid Jun to 0.35 by 1 Jul
+extra_oilseed/c9aa9e179a1f/2021,grain_maize,harvest,2021-10-22,medium,claude,2026-12-13,"1.35 to 0.4 around 20 Oct, bare by Nov"
+extra_oilseed/eb46ff167915/2020,spring_cereal,harvest,2020-07-05,low,claude,2026-12-13,1.9 late Jun to 0.6 by 10 Jul
+extra_oilseed/eb46ff167915/2026,soybean,unexplained_drop,2026-07-20,medium,claude,2026-12-13,"weak stand (peak 2.15 mid Jul) collapsing to 0.5 by mid Aug, far below the band, weeks before harvest time"
+extra_root_crop/02342945cb0d/2021,sunflower_pumpkin,resowing_bare,2021-06-20,high,claude,2026-12-13,no canopy all season (max 0.7)
+extra_root_crop/02342945cb0d/2023,sugar_beet,harvest,2023-10-10,medium,claude,2026-12-13,4.3 early Oct to 0.05 by 20 Oct
+extra_root_crop/07529f4d2c56/2022,winter_wheat,harvest,2022-06-18,medium,claude,2026-12-13,2.65 to 0.85
+extra_root_crop/07529f4d2c56/2025,soybean,harvest,2025-09-30,low,claude,2026-12-13,2.85 early Sep down to 0.25 by 10 Oct
+extra_root_crop/16752725b39c/2022,spring_cereal,harvest,2022-07-05,low,claude,2026-12-13,"early decline from late May, 1.25 mid Jun to 0.35 by 10 Jul"
+extra_root_crop/16752725b39c/2023,winter_rapeseed,harvest,2023-06-25,medium,claude,2026-12-13,1.9 to 0.45
+extra_root_crop/17ba47744fdc/2023,grain_maize,harvest,2023-10-08,low,claude,2026-12-13,"gradual end of senescence, bare by mid Oct"
+extra_root_crop/2118a26d669f/2023,sugar_beet,unexplained_drop,2023-07-03,high,claude,2026-12-13,"4.45 to 1.55 within ten days at the start of Jul, partial recovery to 2.5 then slow decline; harvest not visible"
+extra_root_crop/22adc6a57c1b/2025,winter_rapeseed,harvest,2025-06-25,low,claude,2026-12-13,"gradual from 2.9 early Jun, 1.25 to 0.5 late Jun"
+extra_root_crop/2498883a0943/2023,sugar_beet,unexplained_drop,2023-08-28,medium,claude,2026-12-13,"5.0 to 1.2 over three weeks late Aug - mid Sep, then flat about 0.9"
+extra_root_crop/2498883a0943/2023,sugar_beet,harvest,2023-10-25,low,claude,2026-12-13,0.9 mid Oct to 0 by 1 Nov
+extra_root_crop/2540fb3a6ffd/2024,grain_maize,harvest,2024-09-02,medium,claude,2026-12-13,"fast collapse 3.4 to 0.6 in late Aug - early Sep, early for grain maize"
+extra_root_crop/2781e27d4f87/2026,grassland_forage,cut,2026-06-10,low,claude,2026-12-13,"decline 3.85 to 2.3 late May, 0.7 by late Jun (gap); cut inside the gap"
+extra_root_crop/38547a7a9bfc/2025,sunflower_pumpkin,harvest,2025-06-22,low,claude,2026-12-13,"mustard on its own, earlier cycle: 3.6 early Jun to 0.55 by 1 Jul"
+extra_root_crop/3c4a8179abca/2023,potato,harvest,2023-07-08,medium,claude,2026-12-13,"weak canopy (peak 1.6), 0.9 to 0.1; a second canopy (catch crop, 3.65) from mid Aug, gone 1 Oct"
+extra_root_crop/3d2320f166db/2023,sugar_beet,harvest,2023-10-17,high,claude,2026-12-13,6.8 to 0.5
+extra_root_crop/4f22133551fd/2020,winter_rapeseed,harvest,2020-07-05,low,claude,2026-12-13,"4.85 late May to 0.4 late Jul, long gap"
+extra_root_crop/4f22133551fd/2021,sugar_beet,harvest,2021-10-04,high,claude,2026-12-13,3.25 to 1.3 to 0.3 within two weeks
+extra_root_crop/6b6262d59eb9/2022,sunflower_pumpkin,harvest,2022-08-05,low,claude,2026-12-13,pumpkin canopy 5.2 late Jun gone by early Aug (1.0 to 0.5)
+extra_root_crop/6ec815434dc1/2019,winter_barley,harvest,2019-06-10,medium,claude,2026-12-13,3.0 to 0.6; catch crop Aug
+extra_root_crop/71feebb0fb18/2026,winter_wheat,harvest,2026-06-20,medium,claude,2026-12-13,"weak stand (2.45), 2.25 to 0.7"
+extra_root_crop/83d56d2a989a/2019,potato,harvest,2019-08-25,low,claude,2026-12-13,"2.6 early Aug to 1.0 by 1 Sep, bare by Oct, gap"
+extra_root_crop/83d56d2a989a/2021,winter_rye_triticale,harvest,2021-07-10,low,claude,2026-12-13,"2.6 late Jun to 0.45 late Jul, long gap"
+extra_root_crop/83d56d2a989a/2023,potato,harvest,2023-09-08,medium,claude,2026-12-13,"late peak 3.65 late Aug, 1.15 to 0.3 early-mid Sep"
+extra_root_crop/850562930936/2021,sugar_beet,harvest,2021-10-29,high,claude,2026-12-13,3.6 to 0.6; slow start (1.0 at 1 Jul)
+extra_root_crop/850562930936/2026,winter_rye_triticale,harvest,2026-06-15,medium,claude,2026-12-13,1.85 to 0.4
+extra_root_crop/914da6973010/2019,grassland_forage,harvest,2019-06-20,medium,claude,2026-12-13,"vetch-cereal forage mix cut once, no regrowth: 2.2 mid Jun to 0.6 by 1 Jul, no regrowth"
+extra_root_crop/914da6973010/2025,potato,harvest,2025-08-08,medium,claude,2026-12-13,1.5 to 0.45 within ten days; cover crop ended mid Apr before planting
+extra_root_crop/92fb260648cb/2019,sugar_beet,harvest,2019-10-01,low,claude,2026-12-13,"2.55 mid Sep to 0 by 20 Oct, gap"
+extra_root_crop/93d3205df202/2019,pulses,harvest,2019-07-20,low,claude,2026-12-13,"weak canopy (1.2), 0.6 to 0.1 by late Jul"
+extra_root_crop/975462381085/2019,winter_wheat,harvest,2019-07-05,medium,claude,2026-12-13,6.5 late Jun to 0.3 by mid Jul
+extra_root_crop/975462381085/2022,soybean,harvest,2022-09-05,low,claude,2026-12-13,"3.95 late Aug to 0.55 mid Sep, gap"
+extra_root_crop/9c9a74c24c23/2025,grassland_forage,cut,2025-06-18,medium,claude,2026-12-13,5.2 mid May falling over three weeks to 0.65 late Jun; steepest 3.05 to 0.85 around 20 Jun
+extra_root_crop/9c9a74c24c23/2025,grassland_forage,cut,2025-08-18,high,claude,2026-12-13,3.85 to 0.45
+extra_root_crop/9c9a74c24c23/2025,grassland_forage,cut,2025-09-20,high,claude,2026-12-13,4.95 to 1.1
+extra_root_crop/ac7935433d14/2021,sugar_beet,harvest,2021-10-10,low,claude,2026-12-13,"5.05 early Sep to 0.25 late Oct, long gap"
+extra_root_crop/adc19a844fd5/2019,potato,harvest,2019-08-20,medium,claude,2026-12-13,2.05 early Aug down to 0.3 by 1 Sep
+extra_root_crop/adc19a844fd5/2021,pulses,harvest,2021-07-08,medium,claude,2026-12-13,4.1 to 0.3 over three weeks
+extra_root_crop/adc19a844fd5/2026,winter_barley,unexplained_drop,2026-05-28,low,claude,2026-12-13,"4.25 to 1.65 within a week at the end of May, early for winter barley; ripening, whole-crop cut or damage unclear"
+extra_root_crop/b88c4f3a8013/2025,sugar_beet,none,,medium,claude,2026-12-13,canopy still 3.25 at last obs end Oct
+extra_root_crop/c35c123a0c52/2019,sugar_beet,harvest,2019-10-20,low,claude,2026-12-13,"3.35 mid Sep to 0 mid Nov, long gap"
+extra_root_crop/c954e70e3ecb/2019,potato,harvest,2019-08-18,medium,claude,2026-12-13,"3.65 to 1.5 mid Aug, 0.3 by mid Sep"
+extra_root_crop/da4cc83c71b4/2023,sugar_beet,harvest,2023-10-30,high,claude,2026-12-13,2.7 to 0.05
+extra_spring_cereal/03a9a67e7859/2020,sugar_beet,none,,low,claude,2026-12-13,"canopy falls 4.45 to 2.35 in late Aug, stays about 2; still 1.5 at last obs end Oct"
+extra_spring_cereal/1536baee1981/2020,winter_barley,harvest,2020-06-12,medium,claude,2026-12-13,2.5 to 0.7; catch crop Aug
+extra_spring_cereal/1536baee1981/2025,spring_cereal,harvest,2025-07-01,medium,claude,2026-12-13,3.9 late Jun to 0.75 early Jul
+extra_spring_cereal/1a6f0af63551/2021,spring_cereal,unexplained_drop,2021-06-15,low,claude,2026-12-13,"3.6 to 1.15 within ten days mid Jun, terminal, three weeks before the calendar's ripening decline; ripening vs damage unclear"
+extra_spring_cereal/1a6f0af63551/2026,sunflower_pumpkin,unexplained_drop,2026-07-01,medium,claude,2026-12-13,"4.0 to 1.7 within ten days around the calendar peak, stays 1.3-1.6 through Jul"
+extra_spring_cereal/1a6f0af63551/2026,sunflower_pumpkin,harvest,2026-09-10,low,claude,2026-12-13,gradual to 0.25 by 10 Sep
+extra_spring_cereal/23a8ee00ccb8/2024,grassland_forage,cut,2024-05-12,low,claude,2026-12-13,"3.4 to 1.9, then regrowth"
+extra_spring_cereal/23a8ee00ccb8/2024,grassland_forage,cut,2024-06-08,high,claude,2026-12-13,3.8 to 0.4
+extra_spring_cereal/23a8ee00ccb8/2024,grassland_forage,cut,2024-07-20,low,claude,2026-12-13,"1.8 to 0.3 by 1 Aug, little regrowth after"
+extra_spring_cereal/33cea7a7c86e/2021,pulses,harvest,2021-08-03,low,claude,2026-12-13,"large canopy (6.7) senescing through Jul, 1.9 to 1.0 early Aug"
+extra_spring_cereal/33cea7a7c86e/2023,spring_cereal,harvest,2023-07-12,medium,claude,2026-12-13,1.3 to 0.4
+extra_spring_cereal/40d03e2ce1bb/2019,winter_rye_triticale,harvest,2019-06-25,low,claude,2026-12-13,"weak canopy (1.95), 1.6 to 0.4"
+extra_spring_cereal/5345533689e8/2020,spring_cereal,harvest,2020-07-15,medium,claude,2026-12-13,2.7 to 0.85
+extra_spring_cereal/642c6adad951/2025,sugar_beet,harvest,2025-10-10,low,claude,2026-12-13,"4.9 mid Sep to 0 early Nov, long gap"
+extra_spring_cereal/790ca3236453/2020,winter_rye_triticale,harvest,2020-07-10,low,claude,2026-12-13,"1.8 early Jun, 1.0 by 1 Aug, long gap"
+extra_spring_cereal/921a7b6203ec/2021,silage_maize,harvest,2021-09-17,high,claude,2026-12-13,"4.75 to 0.25, gap"
+extra_spring_cereal/9ee4cee9cb3f/2020,sugar_beet,harvest,2020-11-01,medium,claude,2026-12-13,1.15 mid Oct to 0.35 early Nov; July dip (3.65 to 2.0) recovers
+extra_spring_cereal/cb3b60b28a83/2023,winter_barley,harvest,2023-06-15,medium,claude,2026-12-13,1.35 to 0.5
+extra_spring_cereal/de69d938b0cb/2023,spring_cereal,harvest,2023-06-28,medium,claude,2026-12-13,3.75 to 0.8
+extra_spring_cereal/f48e2514aa53/2020,sunflower_pumpkin,harvest,2020-09-20,low,claude,2026-12-13,"spiky peak mid Jul (5.6, possibly artefact), gradual to 0.2 by late Sep"
+extra_spring_cereal/f8e6e33cf1f7/2024,potato,harvest,2024-09-15,low,claude,2026-12-13,"high canopy (5.0) senescing over two months, bare by 20 Sep"
+extra_spring_cereal/f8e6e33cf1f7/2025,winter_wheat,harvest,2025-06-22,medium,claude,2026-12-13,2.35 to 0.65
+extra_spring_cereal/f90c515184e1/2026,spring_cereal,resowing_bare,2026-05-10,high,claude,2026-12-13,no canopy all season (max 0.85)
+sites/04be8215bce7/2022,grain_maize,harvest,2022-10-01,low,claude,2026-12-13,"1.05 mid Sep to 0.25 mid Oct, long gap"
+sites/04be8215bce7/2025,grain_maize,harvest,2025-10-05,low,claude,2026-12-13,"2.3 mid Sep to 0.5 late Oct, long gap"
+sites/06ec185b6c93/2022,sunflower_pumpkin,harvest,2022-08-30,medium,claude,2026-12-13,1.85 to 0.15 late Aug - early Sep
+sites/06ec185b6c93/2025,potato,harvest,2025-08-12,medium,claude,2026-12-13,1.95 to 0.55 within ten days
+sites/098b6e87261e/2020,potato,harvest,2020-08-25,low,claude,2026-12-13,4.55 late Jul down to 0.25 by 1 Sep; summer gap
+sites/1069adfe21ef/2025,winter_barley,harvest,2025-06-13,high,claude,2026-12-13,4.65 to 0.9
+sites/12536a5fe6cb/2019,silage_maize,harvest,2019-09-30,low,claude,2026-12-13,"2.6 mid Sep to 0 mid Oct, gap"
+sites/17578e872b3b/2023,silage_maize,harvest,2023-09-25,low,claude,2026-12-13,"2.4 mid Sep to 0 end Oct, gap; bump 1.95 early Jun before the maize"
+sites/17578e872b3b/2024,silage_maize,harvest,2024-09-08,medium,claude,2026-12-13,2.5 early Sep to 0.2 mid Sep; earlier step 4.3 to 3.0 early Aug without recovery
+sites/176e30c9703a/2022,winter_rapeseed,harvest,2022-06-15,medium,claude,2026-12-13,2.4 to 0.7
+sites/2090449e7db4/2024,silage_maize,harvest,2024-08-28,medium,claude,2026-12-13,2.55 to 0.3; green-rye catch crop (4.6) cut late Apr before sowing
+sites/240d8e0c5527/2022,soybean,harvest,2022-09-25,low,claude,2026-12-13,"0.8 early Sep to 0.2 late Oct, gap"
+sites/24bf6e08a77b/2020,winter_rye_triticale,harvest,2020-07-18,low,claude,2026-12-13,"gradual from 4.75 early Jun, 1.0 mid Jul to 0.45 late Jul"
+sites/24e764ca5e7a/2020,silage_maize,harvest,2020-10-08,low,claude,2026-12-13,"4.4 late Sep to 0.3 by 20 Oct, gap"
+sites/27060661725a/2025,soybean,harvest,2025-09-08,medium,claude,2026-12-13,1.85 to 0.7
+sites/28e789972be2/2025,grassland_forage,cut,2025-06-02,high,claude,2026-12-13,4.4 to 0.6; a first cut may hide in the mid-Apr to mid-May gap
+sites/28e789972be2/2025,grassland_forage,cut,2025-08-13,low,claude,2026-12-13,"1.6 to 0.85, small"
+sites/2bd7e33dc508/2021,grain_maize,harvest,2021-10-12,low,claude,2026-12-13,"gradual decline, bare by late Oct"
+sites/2bd7e33dc508/2025,soybean,harvest,2025-09-12,low,claude,2026-12-13,gradual from 6.9 early Aug to 0.45 by 20 Sep
+sites/2c8e597c5b34/2021,silage_maize,harvest,2021-09-20,low,claude,2026-12-13,"5.4 end Aug to 0.25 early Oct, long gap"
+sites/2ed69db23517/2019,grassland_forage,cut,2019-05-12,high,claude,2026-12-13,3.0 to 0.9
+sites/2ed69db23517/2019,grassland_forage,cut,2019-06-22,high,claude,2026-12-13,3.45 to 0.7
+sites/2ed69db23517/2019,grassland_forage,cut,2019-10-01,low,claude,2026-12-13,"2.5 late Sep to 0.75 mid Oct, gap"
+sites/3254719cb844/2025,winter_wheat,harvest,2025-06-18,medium,claude,2026-12-13,3.1 to 1.15
+sites/32c716104130/2019,silage_maize,none,,low,claude,2026-12-13,3.45 late Aug to 1.6 at last obs 10 Sep; possibly harvest in progress
+sites/399babb97a8b/2025,winter_rapeseed,harvest,2025-06-25,low,claude,2026-12-13,"gradual, 1.7 late Jun to 0.65 by 1 Jul; spike 5.95 late May"
+sites/3d9339c72b0d/2019,grain_maize,harvest,2019-10-01,low,claude,2026-12-13,"2.2 mid Sep to 0.25 mid Oct, gap"
+sites/3d9339c72b0d/2021,grain_maize,harvest,2021-10-01,low,claude,2026-12-13,"2.5-3.0 early Sep to 0.2 late Oct, long gap"
+sites/3efea232e612/2019,grassland_forage,cut,2019-06-28,medium,claude,2026-12-13,"1.85 to 0.5, gap before"
+sites/3efea232e612/2019,grassland_forage,cut,2019-07-27,medium,claude,2026-12-13,2.0 to 0.8
+sites/3efea232e612/2019,grassland_forage,cut,2019-09-12,high,claude,2026-12-13,3.65 to 0.5
+sites/45d3966d09c9/2019,winter_wheat,harvest,2019-07-05,low,claude,2026-12-13,"gradual from 3.1 early Jun, 1.0 to 0.5 early Jul"
+sites/4ced0d07b0f0/2022,spring_cereal,harvest,2022-07-20,low,claude,2026-12-13,"5.0 late Jun to 1.1 by 20 Jul, gap"
+sites/4e5490330afc/2020,sunflower_pumpkin,harvest,2020-09-18,low,claude,2026-12-13,"weak canopy (1.8), 0.5 to 0.2 mid Sep"
+sites/4e7f15208f7e/2025,grain_maize,harvest,2025-10-05,low,claude,2026-12-13,steady decline to bare early-mid Oct; small regrowth late Oct
+sites/4ec077393a17/2025,silage_maize,harvest,2025-08-29,high,claude,2026-12-13,3.95 to 0.85
+sites/4f9fa6bdb525/2021,winter_barley,harvest,2021-06-22,medium,claude,2026-12-13,2.9 to 0.8
+sites/57061e3ffcc8/2020,winter_rye_triticale,unexplained_drop,2020-04-25,medium,claude,2026-12-13,"2.3 mid Apr to 1.4 by 1 May, weeks before the calendar peak, stays about 1 to Jun; possibly a green cut"
+sites/57061e3ffcc8/2020,winter_rye_triticale,harvest,2020-06-25,low,claude,2026-12-13,0.6 to 0.25
+sites/5d745988abdb/2024,silage_maize,harvest,2024-08-27,high,claude,2026-12-13,2.3 to 0.25
+sites/60a95ffe6ca7/2019,spring_cereal,harvest,2019-07-12,low,claude,2026-12-13,"2.6 early Jul to 0.55 late Jul, gap"
+sites/60a95ffe6ca7/2022,potato,harvest,2022-08-07,medium,claude,2026-12-13,"2.6 to 0.4, gap"
+sites/60d9225d3685/2021,sunflower_pumpkin,harvest,2021-09-25,low,claude,2026-12-13,"0.5 early Sep to 0.15 mid Oct, gap"
+sites/65c14f113992/2021,sugar_beet,harvest,2021-10-30,high,claude,2026-12-13,2.4 to 0.15
+sites/689a6a3d4026/2020,winter_barley,harvest,2020-06-20,low,claude,2026-12-13,"gradual from 5.05 late Apr, 1.75 mid Jun to 0.5 by 1 Jul"
+sites/689a6a3d4026/2023,silage_maize,harvest,2023-09-17,high,claude,2026-12-13,1.6 to 0.35; catch crop ended late Apr
+sites/69c75b8b9f09/2023,winter_wheat,harvest,2023-07-01,low,claude,2026-12-13,"very weak stand (max 1.5, at the band's lower edge), 0.75 to 0.4 early Jul"
+sites/6f7ace4cd806/2020,soybean,harvest,2020-09-20,low,claude,2026-12-13,"gradual from 4.0 mid Aug, 0.75 by 10 Sep, bare mid Oct"
+sites/6f7ace4cd806/2025,sunflower_pumpkin,harvest,2025-08-05,low,claude,2026-12-13,"pumpkin canopy 2.8 to 1.3 to 0.85 early Aug, low tail after"
+sites/7543bf48ccd4/2024,grain_maize,harvest,2024-09-08,low,claude,2026-12-13,"2.8 late Aug to 0.45 mid Sep, record ends"
+sites/76f68dc1d068/2023,winter_barley,resowing_bare,2023-03-01,medium,claude,2026-12-13,"bare over winter (0-0.25) until Mar, weak canopy after (max 1.7): late sowing or re-sown in spring; date = observed green-up"
+sites/76f68dc1d068/2023,winter_barley,harvest,2023-06-25,low,claude,2026-12-13,1.15 to 0.6
+sites/7930f8004166/2021,grain_maize,none,,low,claude,2026-12-13,"0.9 at last obs mid Oct, harvest not visible"
+sites/7f6b98c43d70/2019,grain_maize,harvest,2019-10-10,low,claude,2026-12-13,"3.2 mid Sep to 0 late Oct, long gap"
+sites/815b1e87f53d/2021,grassland_forage,harvest,2021-06-18,medium,claude,2026-12-13,"vetch-cereal forage mix cut once: 3.95 to 0.85 over 15 days, no regrowth"
+sites/82faf1f3d72a/2024,spring_cereal,harvest,2024-07-08,medium,claude,2026-12-13,2.4 to 0.6
+sites/8406d996a348/2025,silage_maize,harvest,2025-09-25,medium,claude,2026-12-13,1.75 to 0.4
+sites/8570ca5170cb/2022,winter_barley,resowing_bare,2022-03-01,low,claude,2026-12-13,"bare over winter (0) until Mar, then a normal canopy with a late peak: late sowing or re-sown in spring"
+sites/8570ca5170cb/2022,winter_barley,harvest,2022-06-25,medium,claude,2026-12-13,2.25 mid Jun to 0.35 early Jul
+sites/8e2ff9887fa3/2025,winter_rye_triticale,harvest,2025-06-20,low,claude,2026-12-13,1.9 early Jun to 0.85 late Jun; never bare after (undersown or weeds)
+sites/8f14c48badf6/2022,potato,harvest,2022-06-26,high,claude,2026-12-13,early potato: 4.1 to 0.7; catch crop greens from Sep
+sites/91add219d457/2021,grassland_forage,cut,2021-08-25,low,claude,2026-12-13,"4.25 early Aug to 1.1 by 10 Sep, gap; spring very low (0.5) until Jun"
+sites/91add219d457/2025,grassland_forage,resowing_bare,2025-04-10,medium,claude,2026-12-13,bare (LAI 0) until Apr: new spring sowing; date = observed emergence
+sites/91add219d457/2025,grassland_forage,cut,2025-06-12,high,claude,2026-12-13,5.2 to 0.6
+sites/91add219d457/2025,grassland_forage,cut,2025-08-03,high,claude,2026-12-13,3.0 to 0.7
+sites/91add219d457/2025,grassland_forage,cut,2025-09-18,high,claude,2026-12-13,4.0 to 0.85
+sites/93d648143ad2/2024,potato,harvest,2024-08-01,low,claude,2026-12-13,"weak canopy (1.55), 0.6 by 10 Aug, gap"
+sites/963cd330fb32/2022,spring_cereal,harvest,2022-07-25,low,claude,2026-12-13,gradual from 2.3 mid Jun to 0.3 by 1 Aug
+sites/963cd330fb32/2023,winter_barley,harvest,2023-06-15,medium,claude,2026-12-13,2.6 to 0.5
+sites/9b8a3fec75b9/2024,potato,harvest,2024-07-31,medium,claude,2026-12-13,1.55 to 0.4 by 10 Aug
+sites/9bee892d8c60/2022,potato,harvest,2022-08-20,low,claude,2026-12-13,"1.5 early Aug to 0.1 early Sep, sparse record"
+sites/9ccd10ad3b04/2023,winter_wheat,harvest,2023-06-28,medium,claude,2026-12-13,2.6 to 0.7
+sites/9ccd10ad3b04/2025,sunflower_pumpkin,harvest,2025-08-05,low,claude,2026-12-13,pumpkin canopy 2.6 to 0.85 early Aug
+sites/9cd53e1ef973/2022,winter_rye_triticale,harvest,2022-07-01,low,claude,2026-12-13,"weak stand (max 1.45, below the band), bare until Feb, slow fall to 0.55 by early Jul"
+sites/9deb0dcbde77/2025,winter_barley,harvest,2025-06-07,high,claude,2026-12-13,3.1 to 1.1
+sites/a01f9cd9e1a6/2021,winter_rye_triticale,harvest,2021-07-10,low,claude,2026-12-13,1.5 early Jul to 0.65 mid Jul
+sites/a2163586ba62/2020,winter_barley,harvest,2020-07-01,low,claude,2026-12-13,"gradual from 3.7 late Apr, 1.0 mid-late Jun to 0.45 early Jul"
+sites/a5c3baf2d350/2019,sunflower_pumpkin,harvest,2019-08-25,medium,claude,2026-12-13,1.0 to 0.15 late Aug
+sites/a947fc2961af/2019,silage_maize,harvest,2019-09-13,medium,claude,2026-12-13,1.8 to 0.9 to 0.55 around mid Sep
+sites/b1edbbeca817/2020,winter_barley,harvest,2020-06-15,high,claude,2026-12-13,4.35 to 1.2 within ten days
+sites/b2f5bf6177fa/2020,spring_cereal,harvest,2020-07-10,low,claude,2026-12-13,"two very high values late Jun (7.0, 6.5) may be artefacts; 2.45 early Jul to 0.85 late Jul; catch crop from Aug"
+sites/b837b62429bf/2020,winter_rapeseed,harvest,2020-06-17,medium,claude,2026-12-13,2.3 mid Jun to 0.4 late Jun
+sites/b8cec42a821f/2019,grassland_forage,cut,2019-05-10,medium,claude,2026-12-13,3.2 early May to 0.65 by 20 May (gap); later record sparse
+sites/bc0530677763/2024,silage_maize,harvest,2024-08-22,medium,claude,2026-12-13,"4.0 mid Aug to 0.55 by 1 Sep, gap"
+sites/bcc59eeeefad/2020,pulses,resowing_bare,2020-05-15,high,claude,2026-12-13,no canopy all season (max 0.8); field bare or crop failed
+sites/bf089c0385e4/2022,winter_rye_triticale,harvest,2022-06-22,medium,claude,2026-12-13,1.6 to 0.5
+sites/c398a2f06c94/2023,winter_barley,harvest,2023-06-10,low,claude,2026-12-13,"weak stand (max 2.05, below the band), 1.7 to 0.65"
+sites/c4cee841f248/2025,soybean,harvest,2025-09-18,low,claude,2026-12-13,"gradual from 6.7 mid Aug, 1.15 to 0.35 mid-late Sep"
+sites/c93079c6cb9a/2019,winter_rye_triticale,harvest,2019-06-25,medium,claude,2026-12-13,2.35 mid Jun to 0.95 by 1 Jul; single dip early May recovers
+sites/ca99feceeb03/2021,spring_cereal,harvest,2021-06-28,low,claude,2026-12-13,"weak canopy (1.3), 1.25 to 0.5"
+sites/ca99feceeb03/2022,soybean,none,,low,claude,2026-12-13,weak soybean (max 1.65 early Aug) on a cover/weed canopy until Jun; no step
+sites/cb8131ecf68e/2021,grassland_forage,cut,2021-10-22,high,claude,2026-12-13,5.95 mid Oct to 1.35; long summer gaps
+sites/cba25621bdcf/2023,winter_rye_triticale,harvest,2023-06-30,high,claude,2026-12-13,3.5 to 1.55 to 1.05
+sites/cd086b018e68/2019,sugar_beet,harvest,2019-10-05,low,claude,2026-12-13,"3.95 late Jul to 0.25 late Oct, very long gap"
+sites/cd086b018e68/2024,sugar_beet,harvest,2024-10-25,low,claude,2026-12-13,"3.7 early Oct to 0 late Nov, long gap"
+sites/cd8c7d88ed0a/2019,grassland_forage,cut,2019-05-28,high,claude,2026-12-13,6.6 to 0.85
+sites/cd8c7d88ed0a/2019,grassland_forage,cut,2019-09-08,high,claude,2026-12-13,5.7 to 1.35
+sites/cef653de734d/2020,silage_maize,harvest,2020-09-25,high,claude,2026-12-13,4.8 to 0.05
+sites/cf492419194b/2020,winter_rye_triticale,harvest,2020-07-01,low,claude,2026-12-13,"gradual, 1.3 early Jul to 0.7"
+sites/cf492419194b/2023,silage_maize,harvest,2023-09-22,high,claude,2026-12-13,2.9 to 0.25
+sites/cf904ab0b41c/2025,grassland_forage,cut,2025-04-26,high,claude,2026-12-13,"4.8 to 1.0, early first cut"
+sites/cf904ab0b41c/2025,grassland_forage,cut,2025-06-22,high,claude,2026-12-13,4.75 to 1.35
+sites/cf904ab0b41c/2025,grassland_forage,cut,2025-09-10,high,claude,2026-12-13,4.1 to 1.25
+sites/d05949a911ba/2024,sugar_beet,unexplained_drop,2024-08-20,medium,claude,2026-12-13,"4.25 early Aug falling to 0.7 by mid Sep over four weeks, stays 0.5-0.75: canopy collapse, not a harvest step"
+sites/d2177f264c06/2024,sunflower_pumpkin,none,,low,claude,2026-12-13,"gradual decline from 2.6 in Aug, still 0.5 at end Oct; cover crop (2.95) ended late Apr before sowing"
+sites/d2177f264c06/2025,silage_maize,harvest,2025-10-05,low,claude,2026-12-13,"3.25 mid Sep to 0.45 end Oct, long gap; an early canopy (2.3) fell to 1.1 mid Jun before the maize grew"
+sites/d25447a0979b/2021,winter_rapeseed,resowing_bare,2021-05-10,medium,claude,2026-12-13,"bare through winter and spring (max 0.65 until May), weak canopy to 2.5 mid Jun: rapeseed failed, re-sown or weeds; date = observed emergence"
+sites/d282473c8855/2019,spring_cereal,harvest,2019-07-01,low,claude,2026-12-13,"steep fall from 5.8 early Jun, 1.15 by 1 Jul, 0.5 by 10 Jul"
+sites/d282473c8855/2021,sunflower_pumpkin,none,,low,claude,2026-12-13,"late and weak canopy (max 1.4 early Aug), no step"
+sites/d6cc976b4249/2025,spring_cereal,harvest,2025-07-03,medium,claude,2026-12-13,"4.45 to 2.1; catch crop after (6.6 mid Aug, cut 1 Sep, regrows)"
+sites/d7563fa906cd/2020,sunflower_pumpkin,harvest,2020-08-15,medium,claude,2026-12-13,"1.7 to 0.6 mid Aug, bare by 1 Sep; early for sunflower"
+sites/d7563fa906cd/2022,sugar_beet,unexplained_drop,2022-07-22,high,claude,2026-12-13,"3.7 to 1.5 late Jul - early Aug, stays 1-2 to the end of the record"
+sites/d7563fa906cd/2024,potato,harvest,2024-06-28,medium,claude,2026-12-13,"2.9 to 1.8 within five days, then down to 0.45 by 1 Aug"
+sites/d7f94398cfb5/2021,potato,harvest,2021-08-05,medium,claude,2026-12-13,3.0 to 0.5 by 10 Aug; cover crop in Feb-Mar ended before planting
+sites/d8c0cd7a9a64/2025,silage_maize,harvest,2025-10-01,low,claude,2026-12-13,"3.75 mid Sep to 0.2 late Oct, gap; green-rye catch crop (6.4) cut early May"
+sites/dc3da69e387b/2020,soybean,harvest,2020-09-18,low,claude,2026-12-13,"early peak 3.4 mid Jul, slow decline, 1.15 to 0.6 mid Sep; single spike mid May"
+sites/dd284b1f2576/2022,sunflower_pumpkin,harvest,2022-07-20,low,claude,2026-12-13,pumpkin canopy 2.05 to 0.8 by 1 Aug; catch crop in Oct
+sites/dd284b1f2576/2023,grain_maize,harvest,2023-10-10,low,claude,2026-12-13,"gradual senescence, bare by 20 Oct; cover crop ended late Mar"
+sites/e42b5894cdeb/2020,spring_cereal,harvest,2020-08-01,low,claude,2026-12-13,"weak canopy (1.9), gradual to 0.65 by 10 Aug"
+sites/e50e9a568115/2019,grain_maize,none,,medium,claude,2026-12-13,"late crop, still 1.7 at last obs mid Sep"
+sites/e5c2868d3324/2023,winter_wheat,harvest,2023-06-18,medium,claude,2026-12-13,2.85 to 1.0; high autumn canopy (3.65 Dec)
+sites/ed508925e3cd/2025,winter_rapeseed,harvest,2025-06-15,medium,claude,2026-12-13,2.0 to 0.85 to 0.5; weak autumn establishment
+sites/f1bb3c4de677/2021,sugar_beet,harvest,2021-10-28,high,claude,2026-12-13,1.9 to 0; slow early growth (1.25 at 1 Jul)
+sites/f208186abc3a/2024,potato,harvest,2024-08-12,low,claude,2026-12-13,"2.05 mid Jun, 1.05 early Aug (gap), 0.35 by 20 Aug"
+sites/fff1fad4c049/2019,silage_maize,harvest,2019-09-17,high,claude,2026-12-13,1.8 to 0.45; single-obs dip early Aug recovers; catch crop ended early May
+sites/fff1fad4c049/2025,grassland_forage,harvest,2025-06-17,medium,claude,2026-12-13,"pea-cereal forage mix cut once: 3.0 to 0.75 within 15 days, bare until a catch crop greens in Aug"
+wheat/002025a3c70f/2023,winter_wheat,harvest,2023-06-22,medium,claude,2026-12-13,4.6 mid Jun to 0.7 by 1 Jul
+wheat/0ac7be5bfec6/2022,sugar_beet,unexplained_drop,2022-07-15,low,claude,2026-12-13,"6.5 to 3.8 within ten days mid Jul, stays about 3 to Nov (lands near the calendar median)"
+wheat/0fb969d6cd1e/2024,grain_maize,harvest,2024-10-05,low,claude,2026-12-13,0.7 end Sep to 0 by 10 Oct
+wheat/166c7ebbdf0e/2022,soybean,unexplained_drop,2022-08-12,low,claude,2026-12-13,"terminal collapse 2.2 to 1.1 mid Aug, bare by mid Sep, before soybean harvest time; possibly drought ripening"
+wheat/2b1c82873980/2025,winter_rye_triticale,harvest,2025-06-20,low,claude,2026-12-13,1.3 mid Jun to 0.6 late Jun
+wheat/3130025ea02a/2020,grain_maize,none,,medium,claude,2026-12-13,"slow, low canopy (peak 2.8 early Aug) but no step; still 0.75 at last obs mid Oct"
+wheat/3130025ea02a/2023,winter_wheat,harvest,2023-06-22,medium,claude,2026-12-13,1.9 to 0.75
+wheat/484a78031102/2025,soybean,harvest,2025-08-30,medium,claude,2026-12-13,1.6 late Aug to 0.5 early Sep
+wheat/57c56d67c380/2020,soybean,none,,low,claude,2026-12-13,"weak canopy about 1 all summer, below the band; no step"
+wheat/57c56d67c380/2024,soybean,harvest,2024-09-05,medium,claude,2026-12-13,2.55 to 0.55
+wheat/585c17de74eb/2022,spring_cereal,harvest,2022-07-08,low,claude,2026-12-13,"3.15 late Jun to 0.65 mid Jul, gap"
+wheat/5d13040f9821/2020,silage_maize,harvest,2020-09-28,high,claude,2026-12-13,1.4 to 0.3
+wheat/5d13040f9821/2023,soybean,resowing_bare,2023-07-08,medium,claude,2026-12-13,"bare until early Jul, then green-up: late sowing; record ends at 0.9 in late Sep"
+wheat/631ecf18317d/2023,winter_rapeseed,harvest,2023-06-25,medium,claude,2026-12-13,3.65 mid Jun to 0.7 by 1 Jul
+wheat/631ecf18317d/2024,winter_wheat,harvest,2024-06-15,low,claude,2026-12-13,"3.0 early Jun to 0.5 by 1 Jul, long gap; single dip early Mar"
+wheat/6a22fb036b50/2023,winter_wheat,harvest,2023-06-15,medium,claude,2026-12-13,2.0 to 0.65
+wheat/6ac11faca3d8/2025,potato,harvest,2025-08-08,high,claude,2026-12-13,3.85 to 1.3 within five days
+wheat/6bf2949e83c2/2020,grassland_forage,none,,medium,claude,2026-12-13,"smooth meadow curve, shallow dip mid Jun (3.0 to 2.3) without a cut signature"
+wheat/6bf2949e83c2/2022,spring_cereal,harvest,2022-07-30,low,claude,2026-12-13,"gradual from 4.7 mid Jun, 1.1 late Jul to 0.35 by 10 Aug"
+wheat/6bf2949e83c2/2026,winter_barley,harvest,2026-06-12,high,claude,2026-12-13,3.1 to 1.1 to 0.6
+wheat/9208e6f74ea5/2020,grain_maize,harvest,2020-10-20,low,claude,2026-12-13,"gradual decline, 0.85 mid Oct to 0.45 late Oct"
+wheat/922e7dde8888/2021,grain_maize,harvest,2021-10-10,low,claude,2026-12-13,"3.3 early Sep down to 0 by 20 Oct, gap"
+wheat/997b787cf5b6/2023,winter_wheat,harvest,2023-07-03,medium,claude,2026-12-13,2.85 to 0.95
+wheat/9f41480f6c26/2022,soybean,resowing_bare,2022-06-25,high,claude,2026-12-13,no canopy all season (max 1.1)
+wheat/a01cca5a64d1/2022,winter_wheat,harvest,2022-06-22,low,claude,2026-12-13,2.85 mid Jun to 0.7 by 1 Jul
+wheat/a924809ae6b1/2026,winter_rapeseed,harvest,2026-06-25,medium,claude,2026-12-13,2.8 to 0.9
+wheat/a98f40a93da1/2020,winter_rye_triticale,harvest,2020-07-20,low,claude,2026-12-13,"gradual from 3.45 mid May, 0.75 mid Jul to 0.45 late Jul"
+wheat/a98f40a93da1/2022,winter_rapeseed,harvest,2022-06-28,low,claude,2026-12-13,"gradual, 1.5 late Jun to 0.5 early Jul"
+wheat/ac70cdd95536/2022,winter_wheat,harvest,2022-06-25,low,claude,2026-12-13,"spelt: gradual, 1.45 to 0.35 late Jun"
+wheat/b3937ba99490/2022,winter_rapeseed,harvest,2022-06-15,medium,claude,2026-12-13,2.3 to 0.95
+wheat/b3937ba99490/2023,winter_barley,harvest,2023-06-05,medium,claude,2026-12-13,"4.55 late May to 1.35 by 10 Jun, gap"
+wheat/bbe03f29317f/2026,potato,none,,medium,claude,2026-12-13,"late emergence mid Jun, canopy still about 1 at end of record (late Aug)"
+wheat/bceb679f8e23/2024,pulses,harvest,2024-07-28,medium,claude,2026-12-13,3.65 to 0.2 within three weeks; late peak (20 Jul)
+wheat/bffde862e8e2/2024,grain_maize,harvest,2024-09-25,low,claude,2026-12-13,"1.9 mid Sep to 0.5 end Sep, brief regrowth to 1.0 early Oct then bare"
+wheat/c1b3ccb01aa0/2021,silage_maize,harvest,2021-09-30,low,claude,2026-12-13,"2.7 mid Sep to 0 late Oct, long gap"
+wheat/c2b063d9dd0a/2020,soybean,unexplained_drop,2020-07-28,medium,claude,2026-12-13,"7.05 to 2.05 within a week at the peak, stays 2-2.8 for six weeks"
+wheat/c2b063d9dd0a/2020,soybean,harvest,2020-10-05,low,claude,2026-12-13,"2.55 late Sep to 0.3 late Oct, gap"
+wheat/d7678306045f/2026,grassland_forage,cut,2026-05-08,medium,claude,2026-12-13,2.35 to 0.8 within two weeks
+wheat/d7678306045f/2026,grassland_forage,cut,2026-06-25,medium,claude,2026-12-13,"1.4 to 0.45, no regrowth after"
+wheat/e0e66532627b/2020,pulses,harvest,2020-07-15,low,claude,2026-12-13,"5.95 mid Jun, gradual to 0.45 by late Jul"
+wheat/e0e86893f7b1/2020,winter_barley,harvest,2020-06-10,medium,claude,2026-12-13,"weak stand (2.35), 1.9 to 0.6"
+wheat/e0e86893f7b1/2021,winter_rapeseed,resowing_bare,2021-04-20,medium,claude,2026-12-13,"bare (0.2-0.35) through winter until Apr, then a short spring canopy (4.45 early Jun): failed over winter or re-sown"
+wheat/e0e86893f7b1/2021,winter_rapeseed,harvest,2021-06-25,low,claude,2026-12-13,2.35 mid Jun to 0.6 by 10 Jul
+wheat/e234cdbc2e11/2023,winter_barley,harvest,2023-05-30,medium,claude,2026-12-13,3.55 to 1.65 to 0.6
+wheat/e48f88fba18a/2025,sugar_beet,harvest,2025-10-04,high,claude,2026-12-13,3.5 to 1.3 to 0
+wheat/f27fb6798b66/2024,soybean,harvest,2024-09-03,medium,claude,2026-12-13,2.1 to 0.7
+wheat/f705b47166cd/2021,winter_rapeseed,harvest,2021-07-05,low,claude,2026-12-13,"late peak 4.6 mid Jun, 0.85 late Jul, gap"
+wheat/f9403873cae8/2024,silage_maize,harvest,2024-08-28,medium,claude,2026-12-13,1.75 to 0.25; catch crop (4.65) ended early May; regrowth Oct
+wheat/feecba4239fd/2022,winter_wheat,harvest,2022-06-30,medium,claude,2026-12-13,2.65 to 0.75
