@@ -81,12 +81,15 @@ class OutlookSettings:
 
     `horizon` is a number of steps, or `None` for "to the crop's season end", capped
     at `max_horizon` so a 1-day step cannot turn into a year of TiRex-2 steps.
+    `act_on_events` off reads and lists the events but forecasts as v2 did, as if
+    nothing had happened: the base the restart is scored against (v3 T7).
     """
 
     metric: str = "lai"
     step_days: int = 5
     horizon: int | None = None
     max_horizon: int = 48
+    act_on_events: bool = True
 
 
 @dataclass(frozen=True)
@@ -174,9 +177,10 @@ def field_outlook(
 
     step = timedelta(days=settings.step_days)
     dates, values, covariates = _as_of(series, as_of, step)
-    reading = (
+    listed = (
         read_events(dates, values, profile) if settings.metric == EVENT_TARGET else EventReading()
     )
+    reading = listed if settings.act_on_events else EventReading()
     if reading.hide_before is not None:
         start = season_start(dates[-1], profile.calendar.autumn_sown)
         hidden = np.array([start <= day < reading.hide_before for day in dates])
@@ -190,7 +194,7 @@ def field_outlook(
             calendar_median=np.empty(0),
             corrected=False,
             memory_seasons=0,
-            events=reading.events,
+            events=listed.events,
         )
     # A late or second emergence: the forecaster reads the crop's calendar as many
     # days back as the field came up late, so the season it forecasts starts at the
@@ -238,7 +242,7 @@ def field_outlook(
         ),
         corrected=forecaster.corrects(window),
         memory_seasons=memory_seasons,
-        events=reading.events,
+        events=listed.events,
     )
 
 

@@ -22,6 +22,7 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | # | Experiment | Frage | Ergebnis (MAE-Gewinn [95 %]) | Urteil |
 |---|---|---|---|---|
 | 1 | Prognose von jedem Tag (`--all-origins`, [T2](#t2--prognose-von-jedem-tag)) | Korrektur und Band auf allen Rasterterminen gefittet: nicht schlechter als v2? | alle Termine −0,1 % [−0,8; 0,5]; alte Termine **−0,7 %** [−1,3; −0,2]; Körnermais −2,1 %, Zuckerrübe −6,4 %, Kartoffel −7,7 % gesichert schlechter | **verfehlt** (Fähigkeitsregel); ausgeliefert bleibt v2s Fit. Neue Kopfzahl: v2 auf allen Terminen +14,4 % [12,7; 16,0] gegen den verankerten Kalender |
+| 2 | Neustart nach Ereignissen ([T7](#t7--ereignisse-gegen-die-handlabels)) | Prognose nach Schnitt oder Neuansaat neu gestartet: besser als v2 auf den Fenstern danach? | nach Schnitt **+1,6 %** [0,4; 2,9] (1063 Fenster); nach Neuansaat **−85 %** [−197; −5] (86 Fenster, Soja, Wintergerste, Silomais gesichert schlechter) | Schnitt erfüllt die Fähigkeitsregel; Neuansaat verfehlt sie (Entscheidung in T16) |
 
 ## T2 — Prognose von jedem Tag
 
@@ -106,6 +107,159 @@ Ergebnisse: `data/experiments/v3_anyday/compare_all.csv` (alle Termine gegen
 `crop_season_ref`), `compare_named.csv` (alte Termine, im selben Lauf),
 `compare_v2run_named.csv` (alte Termine gegen v2s Lauf; dieselben Zahlen auf ±0,02
 Prozentpunkte).
+
+## T7 — Ereignisse gegen die Handlabels
+
+**Frage.** Wie gut finden die Regeln aus T4 (`forecast/events.py`) die von Hand
+gelabelten Ereignisse aus T5, wie früh, wie viel davon kosten Wolkenlücken, und was
+bringt der Neustart der Prognose nach einem Ereignis?
+
+**Grundlage.** 332 Labels auf 300 Feld-Saisonen (`docs/results/event_labels.csv`):
+36 Schnitte, 248 Ernten, 17 Neuansaaten/kahle Felder, 15 ungeklärte Einbrüche,
+16 Feld-Saisonen ohne Ereignis. Viele Labels sind unsicher (Konfidenz hoch 52,
+mittel 124, niedrig 156), alle stammen von einem Labeller, und die Stichprobe des
+Nutzers (T6) steht noch aus; die Übereinstimmung wird nachgetragen. Die Regeln lesen
+jede Feld-Saison bis zum Saisonende ihrer Kultur, mit den Kalendern von v2s
+bewertetem Modell (Fit 2019–2023, `crop_season_extra/scored_model.json`).
+
+**Festgelegt vor der ersten Bewertung** (`forecast/event_scoring.py`):
+
+- Ein Label ist **gefunden**, wenn die Regeln ein Ereignis desselben Typs melden, dessen
+  Datum innerhalb der **Datumstoleranz** des Labels liegt. Die Toleranz folgt der
+  Konfidenz des Labels: hoch ±10 Tage (sauberer Sprung, zwei Rasterschritte), mittel
+  ±20, niedrig ±30 (Ereignis in einer Wolkenlücke, in deren Mitte datiert). Eine
+  Meldung findet höchstens ein Label, das nächste. Eine Meldung ohne Label ist eine
+  **Fehlmeldung**, gezählt je Feld-Saison, auf der der Typ vorkommen kann (Schnitt nur
+  auf Grünland, die übrigen nur auf Ackerkulturen).
+- **Intervall** des Anteils: das weitere aus Wilson-Intervall über Labels und Bootstrap
+  über Feld-Saisonen (2000 Ziehungen); die Schnitte einer Wiese sind nicht unabhängig,
+  und bei wenigen Feld-Saisonen ist der Bootstrap allein zu eng. 80 % gilt als
+  erreicht, wenn das Intervall ganz darüber liegt, als verfehlt, wenn ganz darunter,
+  sonst als nicht entscheidbar.
+- **Gehaltene Labels**: Die Regeln wurden in T4 ohne Labels gesetzt; für sie sind
+  *beide* Hälften gehalten. Die Labels sind trotzdem je Kultur in zwei geseedete
+  Hälften geteilt (Seed 20261213): `tuning` für alles, was künftig an Labels
+  eingestellt wird, `held_out` für die 80-%-Prüfung. Berichtet wird über alle Labels
+  und je Hälfte.
+- **Verzug**: Die Feldprognose läuft je gefundenem Label Schritt für Schritt über die
+  Saison, wie ein wöchentlicher Lauf; der erste Schritt, an dem sie das Ereignis meldet,
+  ist die Erkennung. Verzug = Erkennung − Labeldatum, sein **Wolkenanteil** die
+  Rasterschritte dazwischen ohne klare Szene. Der Anteil ist gepoolt (Wolkentage durch
+  Verzugstage); eine Erkennung vor dem Labeldatum zählt als kein Verzug.
+
+### Erkennung je Typ
+
+| Typ | Labels | gefunden | Anteil [95 %] | gehaltene Hälfte | in der Saison | Fehlmeldungen je Feld-Saison [95 %] | Datumsfehler Median / MAE | 80 % |
+|---|---:|---:|---|---|---:|---|---|---|
+| Schnitt | 36 | 28 | 78 % [62; 90] | 13/17, 76 % [50; 100] | 92 % | 0,17 [0,04; 0,35] (4 auf 23 Wiesen) | +5 / 5,7 Tage | nicht entscheidbar |
+| Ernte | 248 | 208 | 84 % [79; 88] | 108/127, 85 % [78; 91] | 95 % | 0,16 [0,12; 0,20] (44 auf 277) | +2 / 8,9 Tage | nicht entscheidbar |
+| Neuansaat / kahl | 17 | 0 | 0 % [0; 18] | 0/12, 0 % [0; 24] | 0 % | 0,004 (1) | – | **verfehlt** |
+| ungeklärter Einbruch | 15 | 2 | 13 % [0; 38] | 0/8, 0 % [0; 32] | 13 % | 0,004 (1) | +1 / 2 Tage | **verfehlt** |
+
+Die Tuning-Hälfte liegt bei allen Typen im selben Bereich (Schnitt 79 %, Ernte 83 %,
+Neuansaat 0/5, Einbruch 2/7). „In der Saison“: Anteil der Labels, deren Typ irgendwo in
+der Feld-Saison gemeldet wurde, egal wann.
+
+- **Schnitt.** Alle 20 Schnitte hoher Konfidenz gefunden, von den 16 unsicheren 8. Die
+  Meldung kommt im Median 5 Tage nach dem Labeldatum: Die Regel datiert auf die erste
+  klare Szene nach dem Schnitt. Mit 23 Wiesen ist 80 % weder bestätigt noch verfehlt.
+- **Ernte.** Je Kultur gefunden: Winterweizen, Soja, Sommergetreide 100 %, Wintergerste,
+  Raps, Roggen-Triticale, Hülsenfrüchte 95–96 %, Kartoffel 82 %, Körnermais 72 %,
+  Sonnenblume-Kürbis 63 %, Zuckerrübe 56 %, Silomais 55 % (je 16–23 Labels); die drei
+  Ernten auf Grünland (Futtermischungen) kann die Regel nicht melden. 95 % der Ernten
+  werden in der Saison gemeldet, die Lücke zu 84 % ist meist das Datum: Die Regel
+  datiert auf die erste Szene unter 35 % der Amplitude, das Label auf das Ende des
+  Abfalls. Die Fehlmeldungen sitzen bei Silomais (10), Sonnenblume-Kürbis (9),
+  Zuckerrübe (7) und Soja (5): Kulturen, deren Bestand vor der eigentlichen Ernte
+  zusammenfällt oder zweimal abfällt.
+- **Neuansaat / kahles Feld.** Keines der 17 Labels gefunden. Zwei Ursachen, beide in
+  den Regeln: (1) Sieben Labels sind Winterkulturen, die über den Winter kahl blieben;
+  die Regel prüft späte Emergenz nur bei Sommerkulturen (zwei weitere sind
+  Grünland-Neuansaaten, für die es keine Regel gibt). (2) Bei Sommerkulturen liegt
+  die Emergenzschwelle des Kalenders (12 % der Amplitude über dem Boden) bei LAI
+  0,3–0,6, also im Rauschen des nackten Bodens; ein Feld ohne Bestand (Hülsenfrucht mit
+  höchstens 0,8, Soja mit 1,1) kreuzt sie mit Unkraut oder Rauschen und gilt als
+  aufgelaufen, und die Spät-Emergenz-Regel feuert nie. Späte Saaten, die noch vor der
+  Schwelle `LATE_EMERGENCE_DAYS` (95-%-Schwanz der Fit-Saisonen) aufgehen, sind nach
+  der Regel gar nicht spät.
+- **Ungeklärter Einbruch.** 2 von 15 gefunden; 8 der 13 übrigen meldet die Regel als
+  Ernte, weil der Einbruch schon im Erntefenster liegt (es öffnet 35–135 Tage vor dem
+  Zusammenbruch des Kalenders). Das ist die vorsichtige Seite (T4: eine frühe Ernte als
+  Einbruch zu melden kostet mehr), aber für die Erkennung von Einbrüchen heißt es: Sie
+  wird im Erntefenster blind.
+
+**Folge (Q4).** Neuansaat und ungeklärter Einbruch liegen auf den gehaltenen Labels
+gesichert unter 80 %. Nach der Spec wird dafür ein **gelernter Detektor als Folgearbeit
+vorgeschlagen**, hier nicht gebaut. Vorher lohnt die billigere Korrektur der Regeln,
+nach dieser Analyse: eine Emergenzschwelle über dem Bodenrauschen und eine Kahl-Regel
+für Winterkulturen. Beides darf nur an der Tuning-Hälfte eingestellt und muss an der
+gehaltenen Hälfte bewertet werden; mit 12 bzw. 8 gehaltenen Labels bleibt das Ergebnis
+grob. Schnitt und Ernte liegen nahe 80 % und sind mit diesen Zahlen nicht entscheidbar.
+
+### Verzug und Wolkenlücken (Q16, entscheidet T14)
+
+| Typ | Ereignisse | Verzug Median [95 %] | Mittel | Wolkenanteil [95 %] |
+|---|---:|---|---:|---|
+| Schnitt | 28 | 12 Tage [8; 16] | 14,2 | 49 % [36; 60] |
+| Ernte | 208 | 10,5 Tage [8; 12] | 9,1 | 43 % [38; 48] |
+| ungeklärter Einbruch | 2 | 8,5 Tage | 8,5 | 29 % |
+| **alle** | 238 | **11 Tage** [8; 12] | 9,7 | **44 %** [39; 49] |
+
+Die Erkennung braucht auch bei klarem Himmel zwei Szenen nach dem Ereignis (die erste,
+die es zeigt, und eine bestätigende); von der ersten zur bestätigenden Szene vergehen im
+Median 5 Tage. Ein Fünftel der Erkennungen kommt am oder vor dem Labeldatum (Ernten,
+deren Abfall die Regel früher datiert als das Label).
+
+**Entscheidung T14: Radar wird nicht gebraucht.** Q16 verlangt einen Median-Verzug über
+10 Tagen **und** mehr als die Hälfte davon in Wolkenlücken. Der Median liegt mit 11
+Tagen knapp darüber (Intervall [8; 12] schließt 10 ein), der Wolkenanteil mit 44 % aber
+gesichert unter der Hälfte (Intervall [39; 49]). Das Kriterium ist nicht erfüllt; T14
+wird als nicht nötig geschlossen. Allein für Schnitte (49 % [36; 60], 28 Ereignisse) ist
+die Frage mit diesen Zahlen nicht entscheidbar; wenn Radar wieder aufkommt, dann für
+Grünland.
+
+### Gewinn nach einem Neustart
+
+Jedes Rasterfenster der Testsaisonen 2024–2026 (alle sechs Datensätze, alle Kulturen,
+25 065 Fenster wie T2), auf dem die Feldprognose bis zum Prognosetermin einen Schnitt
+oder eine Neuansaat gelesen hat, zweimal durch die Feldprognose: mit Neustart und so
+wie v2 (`OutlookSettings(act_on_events=False)`, dieselben Ereignisse, keine Reaktion),
+beide mit v2s bewertetem Modell und TiRex-2. Der v2-Zweig reproduziert v2s Bewertung
+aus T2 (MAE 0,9330 gegen 0,9328 auf denselben 1149 Fenstern). Nach einer Ernte endet
+die Prognose und hat nichts zu bewerten. Gepaart, Bootstrap über Feld-Saisonen:
+
+| Fenster | n | Feld-Saisonen | MAE-Gewinn [95 %] | CRPS-Gewinn [95 %] |
+|---|---:|---:|---|---|
+| alle Neustarts | 1149 | 60 | −2,9 % [−9,1; 1,7] | −2,6 % [−7,3; 1,4] |
+| **nach Schnitt** (Grünland) | 1063 | 52 | **+1,6 %** [0,4; 2,9] | +1,1 % [0,2; 1,9] |
+| **nach Neuansaat** | 86 | 8 | **−85 %** [−197; −5] | −66 % [−148; 4] |
+| davon Soja / Wintergerste / Silomais | 27 / 21 / 5 | 2 / 2 / 1 | −203 / −103 / −67 %, gesichert | |
+| von einem Label gedeckt (alles Schnitte) | 168 | 8 | +0,1 % [−4,2; 4,3] | −0,3 % |
+
+Nach Schnitten: 2024 +0,9 % [−1,9; 4,0], 2025 +1,9 % [0,7; 3,3], 2026 +1,9 % [−7,4; 8,4].
+
+**Urteil.** Der **Neustart nach einem Schnitt** ist gesichert besser als v2 (+1,6 %) und
+erfüllt die Fähigkeitsregel (ADR-0014) auf seinen Fenstern. Der **Neustart nach einer
+Neuansaat** ist gesichert schlechter, in drei Kulturen. Er trifft auf den Testsaisonen
+86 Fenster aus 8 Feld-Saisonen, und auf den 300 gelabelten Feld-Saisonen meldete die
+Regel eine einzige Neuansaat, und die war falsch: Was sie meldet, ist meist keine, und
+die Kalenderverschiebung kostet dann. Die
+Entscheidung über die Auslieferung fällt in T16; die Zahlen sprechen dafür, den
+Neustart nach Schnitten zu behalten und eine Neuansaat nur zu melden, bis die Regel
+(oben) repariert ist.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; leicht ~2 s, mit `--restart` ~15 min
+auf MPS):
+
+```bash
+uv run python scripts/experiments/v3_event_scores.py
+nice -n 10 uv run --extra forecast python scripts/experiments/v3_event_scores.py \
+    --restart --device mps
+```
+
+Ergebnisse in `data/experiments/v3_event_scores/`: `labels_scored.csv` (je Label:
+gefunden, Datum, Hälfte), `detections.csv`, `detection_scores.csv`, `delays.csv`,
+`delay_scores.csv`, `restart_windows.csv` (je Fenster und Zweig), `restart_paired.csv`.
 
 ## T10 — Produktivitätsindex gegen die amtlichen Erträge
 

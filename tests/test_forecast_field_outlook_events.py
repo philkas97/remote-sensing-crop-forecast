@@ -19,7 +19,11 @@ import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
 from remote_sensing_crop_forecast.forecast.correction import FEATURES, TreeEnsemble
-from remote_sensing_crop_forecast.forecast.field_outlook import FieldSeries, field_outlook
+from remote_sensing_crop_forecast.forecast.field_outlook import (
+    FieldSeries,
+    OutlookSettings,
+    field_outlook,
+)
 from remote_sensing_crop_forecast.forecast.season_model import CropProfile, CropSeasonModel
 
 SOYBEAN = "308"
@@ -245,3 +249,32 @@ def test_a_failed_stand_that_comes_up_again_is_a_resowing():
     assert event.occurred == date(2024, 6, 14) and event.detected == date(2024, 7, 9)
     # Second emergence 4 July against the calendar's 23 May: 42 days late.
     assert 35 <= (_peak(outlook) - _peak(usual)).days <= 50
+
+
+def test_not_acting_on_events_lists_them_and_forecasts_as_v2_did():
+    # The paired restart score needs v2's forecast on the same series: the cut is
+    # read and listed, but the forecast keeps the uncut canopy in view (lifted by the
+    # correction), and after a harvest it still runs to the season end.
+    cut = {
+        **{d: 3.8 for d in ("2024-05-05", "2024-05-10", "2024-05-15", "2024-05-20")},
+        "2024-05-25": 0.8,
+        "2024-05-30": 1.2,
+        "2024-06-04": 1.7,
+    }
+    grass = _field(_grass_shape, "2024-03-01", "2024-06-04", cut)
+    model = _model("grassland_forage", _grass_shape, correction=_season_max_tree(3.0, 1.5))
+    as_v2 = OutlookSettings(act_on_events=False)
+
+    outlook = field_outlook(
+        grass, GRASS, model, date(2024, 6, 4), settings=as_v2, tirex=_ZeroTirex()
+    )
+
+    (event,) = outlook.events
+    assert event.type == "cut" and event.occurred == date(2024, 5, 25)
+    # Lifted by 1.5 above the path anchored at 1.7: the uncut canopy still counts.
+    assert outlook.median[0] > 3.0
+
+    soy = _field(_soy_shape, "2024-03-01", "2024-08-28", {"2024-08-23": 0.4, "2024-08-28": 0.4})
+    harvested = field_outlook(soy, SOYBEAN, _soy_model(), date(2024, 8, 28), settings=as_v2)
+    assert [e.type for e in harvested.events] == ["harvest"]
+    assert harvested.dates[-1] >= date(2024, 9, 30)
