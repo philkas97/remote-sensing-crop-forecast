@@ -1,0 +1,222 @@
+# Tickets: v3 practical package
+
+Spec: [spec.md](spec.md). Status: `todo`, `doing`, `done`, `blocked`, `waiting` (on the
+user or on a condition). "Blocked by" lists the tickets that must be done first.
+Integration branch: `v3/practical`.
+
+| # | Ticket | Blocked by | Status |
+|---|---|---|---|
+| T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | todo |
+| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | todo |
+| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
+| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | todo |
+| T5 | Event labels: sample, labelling page, ~300 labels | — | todo |
+| T6 | User spot-check of 30 labels | T5 | waiting |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
+| T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
+| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | todo |
+| T10 | Productivity index test against official yields | — | todo |
+| T11 | More fields for weak crops: sample and collect | — | todo |
+| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
+| T13 | Weekly precompute for known fields, served by the API | T1 | todo |
+| T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
+| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
+| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
+
+Rules for every ticket:
+
+- Test first (the `tdd` skill), through the seams the spec names: the field outlook
+  first, then the backtest harness, then the API contract.
+- Data is not in git. In a worktree, link `data` to the release worktree's data
+  (`ln -s ../rscf-release/data data`). Its
+  directories are themselves links into the shared cache and series.
+- Heavy runs (backtests, fits, fine-tunes) only Saturday and Sunday or weekdays
+  18:00–07:30, with `nice`. Downloads any time. If a heavy run would fall into
+  Mon–Fri 07:30–18:00, do not start it; report instead.
+- `uv run pytest -m "not network"`, `uv run ruff check . && uv run ruff format .`,
+  `uv run mypy src` (strict) pass before a ticket is done.
+- Thresholds of products are set on the fit seasons 2019–2023 only. Test seasons
+  2024–2026 are scored once per decision.
+- Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+  Nothing is pushed.
+
+## T1 — Field outlook: the one entry point
+
+A new pure module in `forecast/` with one entry point: observed series (dates, values,
+observation mask), SNAR code and crop history, the season model, the as-of date, and
+the forecast settings in; one value object out. For now it holds the forecast fan to
+the season end and the calendar median. Events, crop dates and the alert stay empty
+until T4, T8 and T9 fill them. The API forecast endpoint's season path calls it, with
+no change in its response.
+
+Done when: the field outlook returns the same fan the API returned before on the same
+request (test against the existing API test cases), an as-of date mid-season and one
+on a cloudy stretch are tested, and the API tests pass unchanged.
+
+## T2 — Forecast from any day
+
+Origins on every 5-day grid step of each crop's season, from its first possible origin
+to its season end, with the existing minimum share of observed context. The correction
+trees and the band scales are fitted on windows from all these origins of the fit
+seasons. The model file records that it was fitted on all origins. A v2 model file
+still loads and predicts as before. `crop_backtest.py` gets a switch for all origins.
+The run is paired against v2 on all origins (new headline) and on v2's three old
+origins (guard), bootstrap over field-seasons, per crop. The capability rule
+(ADR-0014) decides.
+
+Done when: harness tests cover all-origin windows and the two paired comparisons; the
+full run is done in permitted hours, and its result is a row in a new
+`docs/research/v3-experiments.md` with the ADR-0014 verdict.
+
+## T3 — Band that holds
+
+Coverage of the 80 % band per crop on the test seasons. Criterion: every crop with at
+least 50 test forecasts in [75 %, 85 %], pooled CRPS not significantly worse than v2.
+Candidate band methods (per crop, per lead bucket, leave-one-season-out out-of-fold)
+are compared on the fit seasons only; the chosen one is scored once on the test
+seasons. A new band method is a method (ADR-0014): it needs a significant CRPS gain or,
+if CRPS is equal, it must meet the coverage criterion that the current method misses.
+State in the result which applied.
+
+Done when: the coverage metric with the 50-forecast threshold is tested in the harness,
+the choice on the fit seasons is documented, and the test-season result is a row in
+`v3-experiments.md`.
+
+## T4 — Management events
+
+Rule-based detection in the field outlook, built on `forecast/quality.py` (ADR-0005)
+and `forecast/crop_cycle.py`. Types: cut (grassland), harvest, re-sowing / bare field,
+unexplained drop. Each event has type, date, detection date and whether it restarted
+the forecast. Restart: from the new level after a cut, with the calendar shifted to the
+observed emergence after a re-sowing, forecast ends at harvest. An unexplained drop is
+flagged only. Atmospheric spikes are not events.
+
+Done when: synthetic-series tests for each type, for a spike, and for each restart
+behaviour pass through the field outlook. Rule thresholds are set on fit-season series
+only.
+
+## T5 — Event labels
+
+About 300 field-seasons, stratified by crop group, sampled from the fit and test
+seasons of `data/sites`, `data/wheat` and `data/extra_*`. A labelling page built from
+the Prüfstand template shows each field-season's curve and, on request, Sentinel-2
+true-colour chips around candidate dates. Labels (type, date, labeller, labelling
+date, note) are written to a data file under `docs/results/`. The labels are made
+independently of the T4 rules: the labeller must not see their output.
+
+Done when: the sample and the page are reproducible by a script, the labels file has
+about 300 labelled field-seasons with counts per type and crop group, and the 30
+field-seasons for T6 are drawn at random and listed.
+
+## T6 — User spot-check
+
+The user checks the 30 drawn labels on the page and records agree, disagree or
+unsure. Waiting on the user.
+
+Done when: agreement per type is in the labels file's report.
+
+## T7 — Event scoring
+
+Score T4's detection against T5's labels in the backtest: per type, the share detected,
+false detections per field-season and date error. Score the forecast gain after a
+restart (paired, on the windows after events). Measure the delay between a labelled
+event and its detection, and how much of it falls in cloud gaps. That decides T14
+(Q16: median delay > 10 days and more than half from cloud gaps). If a type stays below
+80 % detection on held-out labels (labels not used to tune the rules), a learned
+detector is proposed as a follow-up, not built here.
+
+Done when: harness tests for each score on small known frames, and the scores and the
+T14 decision are a section of `v3-experiments.md`.
+
+## T8 — Crop dates
+
+Peak, maturity and harvest in the field outlook, with a 10–90 % range in days from the
+fan. Definitions per spec (maturity for cereals, rapeseed, pulses, sunflower, soybean;
+grassland none; sugar beet and potato peak only). The truth uses the same definitions
+on the observed series. Metric: error in days per crop and lead, against the dates
+read off the anchored crop calendar.
+
+Done when: tests on known curves through the field outlook (including grassland none
+and beet peak only), the metric is tested in the harness, and the scores are a section
+of `v3-experiments.md`.
+
+## T9 — Departure alert
+
+Active when two consecutive clear observations lie below the 10 % edge of the forecast
+made before them. Since when, and how far below. Truth: the field-season's LAI sum to
+the season end in the lowest tenth of its crop. Precision, recall, lead time in days.
+Edge and count set on the fit seasons; test seasons scored once.
+
+Done when: tests through the field outlook (two observations raise it, one does not),
+the metrics are tested in the harness, and the scores are a section of
+`v3-experiments.md`.
+
+## T10 — Productivity index test
+
+Absorbed radiation over the season per field-season from `productivity.py`, averaged
+per crop × Bundesland × year, against the official yields (Eurostat `apro_cpshr`,
+NUTS-2) 2019–2025 with `scripts/validate_yield.py`. Pass, fixed before the computation:
+within-Bundesland anomaly correlation r ≥ 0.5 with a 95 % interval above 0, for winter
+wheat and grain maize; cells with fewer than 5 fields left out. The criterion is
+committed before the script is run. If it passes, the field outlook can return the
+index (switched on in T16); if it fails, it is written up and not shipped.
+
+Done when: the criterion commit precedes the result commit, and the result (pass or
+fail, with r, interval and cell counts) is a section of `v3-experiments.md`.
+
+## T11 — More fields for weak crops
+
+About 100 more pea and field-bean fields, 60 potato, 40 rapeseed, sampled with the
+existing collection planner into new `data/extra_*` directories, point series
+2019–2026 with 2022 filled. The collection runs in the background; the ticket is done
+when sampling is reproducible and collection has been started and logged. The fields
+enter the fit in T16 under the data rule. Report a shortfall if INVEKOS has too few.
+
+Done when: the sampling command and its counts are documented, the collection runs,
+and its log path is recorded here.
+
+## T12 — API fields and field explorer
+
+The forecast response gains optional fields: events, crop dates, alert. Existing
+fields unchanged. The field explorer draws events on the curve, lists the dates with
+their range, and shows the alert with since-when.
+
+Done when: API contract tests for the new fields and for an old request, and the
+frontend builds and shows the three on a known field.
+
+## T13 — Weekly precompute
+
+A script computes the field outlook for known fields (the parcels the explorer has
+served or a configured list) into a file the API serves; unknown fields are computed
+live. Runs in permitted hours.
+
+Done when: a test that the API serves a precomputed outlook and falls back to live,
+and the script is documented in `scripts/README.md`.
+
+## T14 — Radar in event detection
+
+Only if T7 finds median delay > 10 days with more than half from cloud gaps. Then
+Sentinel-1 joins event detection (not the forecast), using the existing source module,
+and T7's scores are rerun.
+
+Done when: either T7's numbers show the criterion fails (ticket closed as not needed),
+or radar detection is tested and rescored.
+
+## T15 — TiRex-2 adapter fine-tune
+
+One adapter shared over all crops on the departure from the calendar, trunk frozen
+(ADR-0008), windows from all origins of the fit seasons. Paired against the any-day
+model, needs a significant gain (ADR-0014). Reopens ADR-0012 for this one question; the
+write-up says it is the second model decision on 2024–2026 and that 2027 re-checks it.
+
+Done when: the run is done in permitted hours and is a row in `v3-experiments.md` with
+its verdict.
+
+## T16 — Final runs and docs
+
+The shipped model: fitted on all origins with the extra fields (data rule), the band
+method from T3, the fine-tune only if T15 passed, the productivity index only if T10
+passed. README results at all origins and old origins, the products and their metrics,
+"Where it fails" updated; CHANGELOG; `v3-experiments.md` complete; ADR statuses.
+
+Done when: all of the above is committed and the user has the summary. No push.
