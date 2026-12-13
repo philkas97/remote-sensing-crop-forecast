@@ -21,6 +21,7 @@ Integration branch: `v3/practical`.
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
+| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | doing |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
 Rules for every ticket:
@@ -291,3 +292,18 @@ passed. README results at all origins and old origins, the products and their me
 "Where it fails" updated; CHANGELOG; `v3-experiments.md` complete; ADR statuses.
 
 Done when: all of the above is committed and the user has the summary. No push.
+
+## T17 — User decisions of 2026-12-13
+
+The user decided on 2026-12-13, after T7 and T11:
+
+1. **Re-sowing and unexplained drop are flags only in v3.** A detected re-sowing no
+   longer restarts the forecast (T7: detection 0/17, restart −85 %); it is shown like an
+   unexplained drop. The learned detector for both types (Q14) is postponed past v3.
+2. **SNAR 211, 213, 214 join the pulses group** (peas and field beans under their codes
+   since 2023). This changes existing windows and therefore the v2 figures; T16 reports
+   the base again on the new mapping. Then draw the missing pulse fields (target 100,
+   excluding every field already held) and collect them after T11's collection.
+
+Acceptance: the event tests show re-sowing as `flag`; the crop-group tests cover the
+three codes in both mappings; the top-up sample and its collection are running.
