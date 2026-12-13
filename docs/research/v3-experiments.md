@@ -107,6 +107,151 @@ Ergebnisse: `data/experiments/v3_anyday/compare_all.csv` (alle Termine gegen
 `compare_v2run_named.csv` (alte Termine gegen v2s Lauf; dieselben Zahlen auf ±0,02
 Prozentpunkte).
 
+## T8 — Kulturdaten
+
+**Frage.** Wie genau sagt die Feldprognose Höhepunkt, Reife und Ernte eines Feldes
+voraus, in Tagen, und um wie viel genauer als der verankerte Kulturkalender allein?
+
+**Definitionen** (Spec Q6, `forecast/crop_dates.py`), gleich für Prognose und Wahrheit:
+
+- **Höhepunkt**: der Tag mit dem höchsten LAI der Saison.
+- **Reife**: der erste Tag nach dem Höhepunkt mit LAI unter 50 % des Höhepunkts; für
+  Getreide (Körnermais eingeschlossen), Raps, Hülsenfrüchte, Sonnenblume und Ölkürbis,
+  Soja.
+- **Ernte**: das Ernte-Ereignis aus T4, sobald es gesehen ist; davor dieselbe Regel auf
+  der Prognose (zwei Schritte in Folge im Erntefenster unter Brache plus 35 % der
+  Amplitude).
+- Grünland bekommt keine Daten (nur seine Schnitte als Ereignisse), Zuckerrübe und
+  Kartoffel nur den Höhepunkt, Silomais Höhepunkt und Ernte (grün geschnitten, vor
+  der Reife).
+
+Gelesen wird auf den klaren Szenen des Felds bis zum Stichtag (Dunstspitzen entfernt,
+ADR-0005; ein gescheiterter Bestand verborgen wie in der Feldprognose), gefolgt vom
+Median des Fächers. Die Spanne kommt aus einem Kantenpaar des Fächers auf dem Niveau
+des Medians: Die untere Kante fällt zuerst unter das Reife- oder Ernteniveau
+(frühestes Datum), die obere zuletzt (spätestes); beim Höhepunkt sind es die Tage, an
+denen die obere Kante den erwarteten Höhepunkt erreicht. Die Wahrheit liest dieselbe
+Funktion auf der ganzen beobachteten Saison bis zum Saisonende. Die Feldprognose
+liefert die Daten jetzt in `crop_dates` (ADR-0015: ein Leser für API, Vorberechnung
+und Backtest).
+
+**Auf den Fit-Saisonen festgelegt** (2019–2023, 49 429 Fenster auf allen Terminen,
+Test nicht gelesen; Commit 6d87133 vor der Testrechnung):
+
+- **Lesefenster ab 1. Januar des Erntejahrs.** In 29 von 901 Fit-Saisonen der
+  Winterkulturen war der Herbstbestand höher als der Bestand im Frühjahr (Raps 9 von
+  68); als Höhepunkt gelesen verschob er auch die Reife in den Winter.
+- **Kantenpaar je Datum**, das 80 % der wahren Daten der Fit-Saisonen hält (Abdeckung
+  bei vorausliegendem Datum):
+
+  | Kanten | 40/60 % | 30/70 % | 20/80 % | 10/90 % |
+  |---|---:|---:|---:|---:|
+  | Höhepunkt | 0,68 | **0,84** | 0,92 | 0,95 |
+  | Reife | 0,51 | 0,71 | **0,85** | 0,94 |
+  | Ernte | 0,56 | **0,75** | 0,88 | 0,96 |
+
+  Die 10/90-%-Kanten selbst halten 94–96 %: Sie sind Quantile des LAI an jedem Tag,
+  nicht des Datums, und ein Feld mit niedrigem Bestand reift auch auf niedrigerem
+  Niveau (halber eigener Höhepunkt), so dass die 10-%-Kante auf dem Niveau des Medians
+  zu früh unterschreitet. Die Fit-Fächer sind für die Bäume in der Stichprobe (die
+  Bandskalen out of fold); die Wahl kann daher auf den Testsaisonen zu eng ausfallen.
+
+**Rechnung.** Die Fächer des ausgelieferten v2-Fits (`crop_season_extra/
+scored_model.json`) und des verankerten Kalenders auf allen 25 065 Testfenstern von T2,
+gebündelt nach Horizont wie im Backtest (durch `field_outlook` Fenster für Fenster
+wären es zehn Stunden); also ohne Neustart nach Ereignissen, wie T2 sie bewertet hat
+(den Neustart bewertet T7). Ein Datum zählt, wo Wahrheit, Prognose und Kalender es
+haben; Vorlauf ist der Abstand vom Termin zum wahren Datum. „Voraus“ heißt: das wahre
+Datum liegt nicht vor dem Termin. Gewinn = MAE des Kalenders − MAE der Prognose in
+Tagen, Bootstrap-95-%-Intervall über Feld-Saisonen (`evaluate.crop_date_errors`).
+
+**Ergebnis auf den Testsaisonen 2024–2026** (Datum voraus):
+
+| | Prognosen (Feld-Saisonen) | MAE Prognose | MAE Kalender | Gewinn [95 %] | Bias | Abdeckung |
+|---|---:|---:|---:|---|---:|---:|
+| **Ernte**, alle | 12 069 (774) | 8,0 | 9,0 | **+1,0** [0,8; 1,2] | +4,2 | 0,68 |
+| **Reife**, alle | 13 780 (885) | 8,5 | 9,1 | **+0,6** [0,3; 0,8] | +2,4 | 0,86 |
+| **Höhepunkt**, alle | 9854 (1040) | 14,3 | 14,7 | **+0,4** [0,0; 0,8] | −5,2 | 0,85 |
+
+Je Kultur (MAE Prognose / Kalender in Tagen, Gewinn [95 %], Abdeckung; fett: Intervall
+ganz über 0, kursiv: ganz unter 0):
+
+| Kultur | Höhepunkt | Reife | Ernte |
+|---|---|---|---|
+| Winterweizen | 10,3 / 12,0, **+1,7** [1,1; 2,2], 0,93 | 6,7 / 7,3, **+0,6** [0,4; 0,8], 0,86 | 6,3 / 7,0, **+0,7** [0,4; 1,0], 0,73 |
+| Wintergerste | 9,5 / 11,9, **+2,4** [1,4; 3,5], 0,93 | 6,4 / 7,0, +0,5 [0,0; 1,1], 0,84 | 7,3 / 7,5, +0,2 [−0,3; 0,8], 0,62 |
+| Roggen-Triticale | 9,5 / 11,6, **+2,1** [0,8; 3,7], 0,96 | 8,6 / 9,1, +0,5 [−0,5; 1,5], 0,75 | 7,2 / 8,2, +1,1 [0,0; 2,3], 0,67 |
+| Winterraps | 14,2 / 14,3, +0,1 [−0,6; 0,8], 0,76 | 4,7 / 5,1, +0,4 [−0,4; 1,2], 0,99 | 4,6 / 4,3, −0,2 [−0,9; 0,5], 0,79 |
+| Sommergetreide | 16,3 / 18,4, **+2,1** [0,9; 3,5], 0,83 | 9,6 / 11,0, **+1,4** [0,7; 2,1], 0,87 | 8,4 / 9,9, **+1,5** [0,5; 2,6], 0,73 |
+| Körnermais | 11,2 / 10,8, −0,4 [−0,9; 0,0], 0,87 | 10,9 / 11,8, **+0,9** [0,4; 1,4], 0,82 | 12,0 / 14,2, **+2,2** [1,6; 2,9], 0,50 |
+| Silomais | 33,8 / 34,1, +0,3 [−0,2; 0,8], 0,65 | – | 5 Prognosen |
+| Soja | 12,8 / 11,8, −1,0 [−2,3; 0,2], 0,88 | 7,8 / 7,5, −0,3 [−1,1; 0,4], 0,93 | 6,5 / 6,2, −0,3 [−1,0; 0,3], 0,84 |
+| Sonnenblume-Kürbis | 19,0 / 18,3, −0,7 [−4,7; 1,8], 0,74 | 15,3 / 16,2, +0,9 [−2,6; 3,4], 0,86 | 12,5 / 15,7, **+3,2** [1,4; 5,3], 0,63 |
+| Zuckerrübe | 17,9 / 16,8, −1,1 [−3,9; 1,9], 0,78 | – | – |
+| Kartoffel | 20,7 / 14,0, −6,7 [−20,1; 0,8], 0,90 (16 Feld-Saisonen) | – | – |
+| Hülsenfrüchte | 19,7 / 19,5, −0,2 [−2,7; 1,9], 0,46 (7) | 11,4 / 12,4, +1,0 [−0,7; 2,7], 0,98 (6) | 11,8 / 12,2, +0,5 [−2,2; 2,4], 0,86 (5) |
+
+Nach Vorlauf (alle Kulturen; Gewinn in Tagen):
+
+| Vorlauf | Höhepunkt | Reife | Ernte |
+|---|---|---|---|
+| 0–30 Tage | 12,8 / 13,5, **+0,7** | 7,7 / 8,6, **+0,9** | 6,9 / 8,1, **+1,2** |
+| 31–60 Tage | 15,8 / 15,6, −0,2 | 9,4 / 9,8, **+0,5** | 8,6 / 9,7, **+1,1** |
+| 61–90 Tage | 30,5 / 29,8, −0,7 (322) | 9,3 / 9,3, −0,1 | 9,3 / 9,8, **+0,5** |
+| ab 91 Tagen | 13 Prognosen | 6,7 / 7,7, **+1,0** | 7,8 / 8,0, +0,3 |
+
+Liegt das Datum schon hinter dem Termin, ist es gesehen: Ernte und Reife dann im
+Mittel auf 0,0 und 0,1 Tage, der Höhepunkt auf 2,1 Tage (der Fächer kann einen
+gesehenen Höhepunkt noch übertreffen).
+
+**Befunde.**
+
+- **Die Prognose ist bei allen drei Daten gepoolt gesichert genauer als der Kalender**,
+  aber um wenig: einen Tag bei der Ernte, einen halben bei der Reife und beim
+  Höhepunkt. Am meisten gewinnt sie bei den Wintergetreiden am Höhepunkt (+1,7 bis
+  +2,4 Tage), bei Sommergetreide überall und bei der Ernte von Körnermais und
+  Sonnenblume-Kürbis. Gesichert schlechter ist keine Kultur bei keinem Datum.
+- **Die Ernte kommt in den Testsaisonen früher, als die Prognose sagt** (Bias +4,2
+  Tage, Körnermais +10,7), und ihre Spanne hält nur 68 % (Körnermais 50 %,
+  Wintergerste 62 %). Das ist dasselbe frühe Reifen der Jahre 2024–2026, das schon v2
+  und T2 zeigten; der Kalender aus 2019–2023 liegt dort noch weiter daneben. Reife
+  (0,86) und Höhepunkt (0,85) halten ihre Spanne gepoolt.
+- **Der Höhepunkt ist das unschärfste Datum** (14 Tage): Ein Bestand steht wochenlang
+  auf seinem Plateau, und der höchste klare Wert darin fällt auf einen fast zufälligen
+  Tag. Die Prognose setzt ihn im Mittel 5 Tage früher. Bei Silomais liegt sie 34 Tage
+  daneben (Bias −26, der Kalender ebenso); in den Fit-Saisonen lag sein beobachteter
+  Höhepunkt meist im August, der Grund für den frühen Prognose-Höhepunkt ist nicht
+  untersucht. Die Ernte von Silomais liegt fast nie vor dem Saisonende
+  am 15. September im Erntefenster (5 Prognosen) und ist damit nicht bewertet.
+- **Kleine Kulturen**: Kartoffel (16 Feld-Saisonen) und Hülsenfrüchte (5–7) sind zu
+  wenige für ein Urteil; ihre Intervalle sind weit.
+- 283 Ernteprognosen haben kein Datum, wo die Wahrheit eines hat: Der Median fällt bis
+  zum Saisonende nicht unter das Ernteniveau.
+
+**Urteil.** Die Kulturdaten sind ein Produkt, keine Modelländerung: Sie gehen mit
+diesen Definitionen und Kanten in die Feldprognose. Gemessen an ihrem eigenen Maß
+(Fehler in Tagen gegen den Kalender) sind sie besser als der Kalender, aber nur um 0,4
+bis 1,0 Tage; der Wert liegt in Feldern, die vom Kalender abweichen, nicht im Mittel.
+Die Erntespanne ist für die frühen Testjahre zu eng (0,68); ob sie für T16 breiter
+gewählt wird, darf nur auf den Fit-Saisonen entschieden werden, etwa mit Fit-Fächern
+out of fold, und ist ein offener Punkt für T3/T16.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; Fächer ~40 min je Saisonsatz auf MPS):
+
+```bash
+for seasons in fit test; do
+  nice -n 10 uv run --extra train --extra forecast python \
+      scripts/experiments/v3_crop_dates.py fans --seasons $seasons --device mps
+done
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons fit --levels 0.6 0.7 0.8 0.9
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons test
+```
+
+Ergebnisse: `data/experiments/v3_crop_dates/{fit,test}/errors.csv` (je Kultur, Datum
+und Vorlauf), `dates.csv` (je Prognose und Datum), dazu die Fächer je Kultur
+(`<crop>.npz`, Modell und Kalender auf allen Terminen) und die beobachteten
+Saisonen (`<crop>_seasons.pkl`), die T3 und T9 wiederverwenden können.
+
 ## T10 — Produktivitätsindex gegen die amtlichen Erträge
 
 ### Kriterium (festgelegt vor der Rechnung, 2026-12-13)
