@@ -107,6 +107,60 @@ Ergebnisse: `data/experiments/v3_anyday/compare_all.csv` (alle Termine gegen
 `compare_v2run_named.csv` (alte Termine gegen v2s Lauf; dieselben Zahlen auf ±0,02
 Prozentpunkte).
 
+## T9 — Abweichungswarnung
+
+**Regel** (`forecast/departure.py`, in der Feldprognose `field_outlook`). Die Warnung
+ist an, wenn die letzten zwei klaren Beobachtungen der Kultursaison unter dem
+10-%-Rand der Prognose liegen, die vor ihnen gemacht wurde (Stand: der Rasterschritt
+vor der ersten). Sie bleibt an, solange jede weitere klare Beobachtung unter dem Rand
+der Prognose von vor dem Beginn der Strecke bleibt; „seit wann“ ist die erste
+Beobachtung dieser Strecke, „wie weit darunter“ der Abstand der letzten Beobachtung
+zum Rand in LAI. Ohne dieses Halten würde die nächste Prognose am ersten niedrigen
+Wert verankern und ein Feld, das niedrig bleibt, nach zwei Schritten wieder freigeben.
+Wann die Warnung in einer Saison zum ersten Mal kommt, ändert das Halten nicht.
+Dunstspitzen zählen nicht als klare Beobachtung (ADR-0005, wie bei den Ereignissen).
+
+**Bewirtschaftung ist keine schlechte Saison.** Ein Schnitt, eine Neuansaat oder ein
+gescheiterter Bestand (T4, Reaktion „Neustart“) liegt unter jeder Prognose von davor.
+Deshalb zählt eine Prognose als Maßstab nur, wenn sie am oder nach dem Tag gemacht
+wurde, an dem das letzte solche Ereignis erkannt war; die Beobachtungen bis dahin
+werden nicht gelesen. Nach einer Ernte (Reaktion „Ende“) ist die Warnung aus. Ein
+unerklärter Einbruch hält sie nicht auf: Für einen Einbruch, den niemand benennen
+kann, ist sie da.
+
+**Wahrheit.** Eine Feld-Saison ist schlecht, wenn ihre LAI-Summe vom ersten benannten
+Termin der Kultur bis zum Saisonende (5-Tage-Raster, zwischen klaren Beobachtungen
+linear gefüllt; mindestens 25 % der Schritte klar) höchstens das 10. Perzentil der
+Fit-Saisonen ihrer Kultur erreicht (`evaluate.departure_truth`). Die Schwelle kommt
+aus den Fit-Saisonen; ein schlechtes Testjahr darf mehr als ein Zehntel schlechte
+Saisonen haben.
+
+**Metriken** (`evaluate.alert_scores`, je Feld-Saison): Präzision = Anteil der
+gewarnten Feld-Saisonen, die schlecht waren; Trefferquote = Anteil der schlechten,
+die gewarnt wurden; Vorlauf = Median der Tage von der ersten Warnung bis zum
+Saisonende über die gewarnten schlechten Saisonen. Je ein Perzentil-Bootstrap-95-%-
+Intervall über Feld-Saisonen (2000 Ziehungen, Seed 0).
+
+**Prognosen.** Der ausgelieferte v2-Fit (`crop_season_extra/scored_model.json`, gefittet
+auf 2019–2023) auf allen Rasterterminen (T2), für Fit- und Testsaisonen gespeichert;
+die Warnung wird darauf mit derselben Regel nachgespielt (`evaluate.first_alerts`).
+Auf den Fit-Saisonen sind diese Prognosen in-sample (Kalender und Korrekturbäume haben
+diese Saisonen gesehen); das Band ist dort eher etwas zu eng. Deshalb wird dort nur
+aus einem kleinen Raster gewählt. Die Prognosen nach einem Schnitt sind im Nachspiel
+die gespeicherten v2-Prognosen, nicht die neu gestarteten der Feldprognose.
+
+### Kriterium (festgelegt vor der Rechnung, 2026-12-13)
+
+- Rand ∈ {10 %, 20 %, 30 %} × Anzahl ∈ {1, 2, 3}, gewählt auf den Fit-Saisonen
+  2019–2023, alle Kulturen gepoolt, nach dem höchsten F1 (harmonisches Mittel aus
+  Präzision und Trefferquote). Bei Gleichstand gewinnt die Regel der Spec (10 %, 2).
+- Die Testsaisonen 2024–2026 werden danach einmal bewertet, nur mit der gewählten
+  Regel: Präzision, Trefferquote und Vorlauf mit Intervallen, gepoolt, je Saison und
+  je Kultur.
+- Es gibt keine Bestehensschwelle: Die Warnung ist ein Produkt, das mit seinen Zahlen
+  ausgeliefert wird (ADR-0015). Die Zahlen werden nach der Rechnung nicht durch eine
+  andere Regel ersetzt.
+
 ## T10 — Produktivitätsindex gegen die amtlichen Erträge
 
 ### Kriterium (festgelegt vor der Rechnung, 2026-12-13)

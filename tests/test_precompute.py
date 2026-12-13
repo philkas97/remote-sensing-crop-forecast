@@ -81,10 +81,10 @@ def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed):
     assert field["snar_code"] == "138"
     outlook = field["outlook"]
     # Events, crop dates and the alert are in the format from the start, empty until
-    # T4, T8 and T9 fill them, so filling them changes no reader.
+    # T4, T8 and T9 fill them, so filling them changes no reader. The alert is filled.
     assert outlook["events"] == []
     assert outlook["crop_dates"] == []
-    assert outlook["alert"] is None
+    assert set(outlook["alert"]) == {"active", "since", "below_edge"}
     assert outlook["productivity"] is None
     assert outlook["quantiles"] == [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
     assert len(outlook["fan"]) == 9
@@ -95,6 +95,7 @@ def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed):
     (written,) = entries
     assert read.outlook.dates == written.outlook.dates
     assert read.outlook.as_of == written.outlook.as_of
+    assert read.outlook.alert == written.outlook.alert
     np.testing.assert_allclose(read.outlook.fan, written.outlook.fan, atol=1e-4)
     np.testing.assert_allclose(
         read.outlook.calendar_median, written.outlook.calendar_median, atol=1e-4

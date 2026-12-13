@@ -31,11 +31,18 @@ from remote_sensing_crop_forecast.forecast.dataset import (
     windows_from_frame,
     windows_over_history,
 )
+from remote_sensing_crop_forecast.forecast.departure import (
+    AlertRule,
+    EdgeForecast,
+    read_departure,
+)
+from remote_sensing_crop_forecast.forecast.events import read_events, season_start
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import evaluate_forecast
 from remote_sensing_crop_forecast.models import PointQuery
 
 if TYPE_CHECKING:
+    from remote_sensing_crop_forecast.forecast.season_model import CropProfile
     from remote_sensing_crop_forecast.sampling import SampleSite
 
 logger = logging.getLogger(__name__)
@@ -669,3 +676,109 @@ __all__ = [
     "summarise",
     "summarise_by_phase",
 ]
+
+
+def first_alerts(
+    dates: Sequence[date],
+    values: np.ndarray,
+    edges: Mapping[date, Mapping[float, EdgeForecast]],
+    profile: CropProfile,
+    rules: Sequence[AlertRule],
+) -> dict[AlertRule, date | None]:
+    """When the departure alert of each rule is first raised in one field-season.
+
+    The field outlook's rule (`departure.read_departure`) replayed on every grid step
+    of the field's LAI series (NaN where cloudy) after the first stored forecast:
+    `edges[t][level]` is the band edge at quantile `level` of the forecast made as of
+    `t`, per forecast date.
+    The events are read on the series up to each step, as the outlook reads them.
+    """
+    values = np.asarray(values, dtype=float)
+    start = season_start(dates[-1], profile.calendar.autumn_sown)
+    raised: dict[AlertRule, date | None] = dict.fromkeys(rules)
+    if not edges:
+        return raised
+    first = min(edges)
+    for k, as_of in enumerate(dates):
+        if as_of <= first or all(raised[rule] is not None for rule in rules):
+            continue
+        reading = read_events(dates[: k + 1], values[: k + 1], profile)
+        for rule in rules:
+            if raised[rule] is not None:
+                continue
+
+            def edge_as_of(j: int, rule: AlertRule = rule) -> EdgeForecast | None:
+                return edges.get(dates[j], {}).get(rule.edge)
+
+            alert = read_departure(
+                dates[: k + 1],
+                values[: k + 1],
+                edge_as_of,
+                reading,
+                season_start=start,
+                rule=rule,
+            )
+            if alert.active:
+                raised[rule] = as_of
+    return raised
+
+
+#: The share of a crop's field-seasons the departure alert's truth calls bad.
+BAD_SEASON_SHARE = 0.1
+
+
+def departure_truth(frame: pd.DataFrame, fit_years: Sequence[int]) -> pd.Series:
+    """Whether each field-season ended in the lowest tenth of its crop: its LAI sum to
+    the season end (`lai_sum`) at or below the crop's 10th percentile over the fit
+    seasons (`fit_years`). One row per field-season with `crop`, `season` and
+    `lai_sum`; the cut is set on the fit seasons only, so a poor test year can have
+    more bad seasons than a tenth."""
+    fit = frame[frame["season"].isin(list(fit_years))]
+    cuts = fit.groupby("crop")["lai_sum"].quantile(BAD_SEASON_SHARE)
+    return frame["lai_sum"] <= frame["crop"].map(cuts)
+
+
+def alert_scores(
+    frame: pd.DataFrame, *, n_resamples: int = 2000, seed: int = 0
+) -> dict[str, float]:
+    """Precision, recall and lead time of the departure alert, one row per field-season.
+
+    `bad` is the truth (`departure_truth`), `raised` the date the alert was first
+    raised in the season (`first_alerts`, `None` if never), `season_end` the crop's
+    season end. Precision is the share of alerted field-seasons that were bad, recall
+    the share of bad ones alerted, the lead time the median days from the first alert
+    to the season end over the bad seasons alerted. Each with a percentile bootstrap
+    interval over field-seasons (`_lo`, `_hi`).
+    """
+    bad = frame["bad"].to_numpy(dtype=bool)
+    raised = frame["raised"].notna().to_numpy()
+    lead = np.array(
+        [
+            (end - first).days if first is not None and not pd.isna(first) else np.nan
+            for first, end in zip(frame["raised"], frame["season_end"], strict=True)
+        ],
+        dtype=float,
+    )
+
+    def scores(rows: np.ndarray) -> tuple[float, float, float]:
+        hit = bad[rows] & raised[rows]
+        alerts, positives = raised[rows].sum(), bad[rows].sum()
+        return (
+            hit.sum() / alerts if alerts else np.nan,
+            hit.sum() / positives if positives else np.nan,
+            float(np.median(lead[rows][hit])) if hit.any() else np.nan,
+        )
+
+    out: dict[str, float] = {
+        "field_seasons": len(frame),
+        "bad": int(bad.sum()),
+        "alerts": int(raised.sum()),
+    }
+    point = scores(np.arange(len(frame)))
+    rng = np.random.default_rng(seed)
+    draws = np.array([scores(rng.integers(0, len(frame), len(frame))) for _ in range(n_resamples)])
+    for column, name in enumerate(("precision", "recall", "lead_days")):
+        out[name] = float(point[column])
+        low, high = np.nanquantile(draws[:, column], [0.025, 0.975])
+        out[f"{name}_lo"], out[f"{name}_hi"] = float(low), float(high)
+    return out
