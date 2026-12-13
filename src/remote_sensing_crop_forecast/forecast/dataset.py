@@ -774,8 +774,14 @@ def windows_at_origins(
     crop_name: str | None = None,
     snar_code: str | None = None,
     require_scorable: bool = True,
+    every_step: bool = False,
 ) -> list[ForecastWindow]:
     """One window per named forecast date, each predicting through `horizon_end`.
+
+    With `every_step` (v3, a forecast from any day), one window per grid step from
+    the first named origin to the last step before `horizon_end` instead; the named
+    origins are among them, unchanged, and the rest are labelled by their days after
+    the named origin before them (`_grid_origins`).
 
     The sliding windows every other entry point builds answer "how well does the
     model do on average over the season". That is not the question a farmer asks,
@@ -838,9 +844,12 @@ def windows_at_origins(
 
     end_index = int(history.index.searchsorted(end, side="right"))
     windows: list[ForecastWindow] = []
+    named = [
+        (label, int(history.index.searchsorted(pd.Timestamp(origin), side="left")))
+        for label, origin in origins
+    ]
 
-    for label, origin in origins:
-        origin_index = int(history.index.searchsorted(pd.Timestamp(origin), side="left"))
+    for label, origin_index in _grid_origins(named, end_index, step) if every_step else named:
         horizon = end_index - origin_index
         if horizon < 1:
             continue
@@ -863,6 +872,37 @@ def windows_at_origins(
             windows.append(dataclasses.replace(window, label=label))
 
     return windows
+
+
+def _grid_origins(
+    named: Sequence[tuple[str, int]], end_index: int, step: pd.Timedelta
+) -> list[tuple[str, int]]:
+    """Every grid step from the first named origin to the last before `end_index`.
+
+    A named origin keeps its label, so its window is the one `every_step=False`
+    builds; the steps after it are labelled by their distance from it ("apr15+5",
+    "apr15+10", ...), which names the same step in every season whatever weekday the
+    grid falls on.
+    """
+    if not named:
+        return []
+    ordered = sorted(named, key=lambda item: item[1])
+    out: list[tuple[str, int]] = []
+    for position, (label, start) in enumerate(ordered):
+        stop = ordered[position + 1][1] if position + 1 < len(ordered) else end_index
+        for offset, index in enumerate(range(start, min(stop, end_index))):
+            days = offset * step.days
+            out.append((label if offset == 0 else f"{label}{GRID_LABEL_SEPARATOR}{days}", index))
+    return out
+
+
+#: Joins a named origin and the days after it in a grid origin's label ("apr15+10").
+GRID_LABEL_SEPARATOR = "+"
+
+
+def is_named_origin(label: str) -> bool:
+    """Whether a window's label is one of the crop's named origins, not a grid step."""
+    return GRID_LABEL_SEPARATOR not in label
 
 
 def _assemble_window(
@@ -1127,6 +1167,7 @@ __all__ = [
     "build_feature_frame",
     "build_windows",
     "group_windows_by_crop",
+    "is_named_origin",
     "split_by_point",
     "split_by_season",
     "windows_at_origins",

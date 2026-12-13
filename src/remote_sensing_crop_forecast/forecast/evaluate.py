@@ -26,6 +26,7 @@ from remote_sensing_crop_forecast.forecast.crop_cycle import cycle_bounds, seaso
 from remote_sensing_crop_forecast.forecast.dataset import (
     ForecastWindow,
     build_windows,
+    is_named_origin,
     windows_at_origins,
     windows_from_frame,
     windows_over_history,
@@ -237,6 +238,7 @@ def load_origin_windows(
     horizon_end: tuple[int, int],
     snar_codes: Sequence[str] | None = None,
     progress_every: int | None = None,
+    every_step: bool = False,
 ) -> list[ForecastWindow]:
     """Calendar-anchored windows from the site series on disk.
 
@@ -251,6 +253,10 @@ def load_origin_windows(
 
     `snar_codes` restricts which years of a site are scored — a rotation site carries
     maize in some years, and a winter-wheat study must not quietly score those.
+
+    `every_step` (v3) puts an origin on every grid step from the first named origin
+    to the season end (`dataset.windows_at_origins`); the named origins keep their
+    labels and their windows.
     """
     series_dir = Path(series_dir)
     wanted_years = set(years)
@@ -281,6 +287,7 @@ def load_origin_windows(
                 longitude=site.lon,
                 crop_name=site.crop_names.get(year),
                 snar_code=snar,
+                every_step=every_step,
             )
             history = {int(y): str(code) for y, code in site.crop_by_year.items()}
             windows.extend(dataclasses.replace(w, crop_history=history) for w in found)
@@ -369,6 +376,91 @@ def paired_bootstrap(
     tail = 100.0 * (1.0 - confidence) / 2.0
     low, high = np.percentile(means, [tail, 100.0 - tail])
     return float(values.mean()), float(low), float(high)
+
+
+#: What identifies one scored window across two backtest runs.
+WINDOW_KEYS = ("crop_key", "lat", "lon", "origin", "label")
+
+
+def paired_comparison(
+    main: pd.DataFrame,
+    dev: pd.DataFrame,
+    *,
+    n_resamples: int = 2000,
+    seed: int = 0,
+) -> pd.DataFrame:
+    """`dev` against `main` on the windows both scored: pooled, per season, per crop.
+
+    Each frame is one forecaster's score rows (`score_forecaster`, plus `crop_key`).
+    The gain is `1 - MAE_dev / MAE_main` over the matched windows, and its 95 %
+    interval comes from a bootstrap over **field-seasons** (site and season): the
+    windows of one field-season share its weather and management and are not
+    independent, the more so when there is one on every grid step. `worse` and
+    `better` mark an interval wholly below or above zero, which is what ADR-0006 and
+    ADR-0014 decide on. CRPS gets the same treatment; band coverage is reported.
+    """
+    keys = list(WINDOW_KEYS)
+    columns = [*keys, "mae", "crps", "coverage_80"]
+
+    def prepared(frame: pd.DataFrame) -> pd.DataFrame:
+        out = frame[columns].copy()
+        out["lat"] = out["lat"].round(5)
+        out["lon"] = out["lon"].round(5)
+        out["origin"] = pd.to_datetime(out["origin"])
+        return out
+
+    both = prepared(main).merge(prepared(dev), on=keys, suffixes=("_main", "_dev"))
+    both["season"] = both["origin"].dt.year
+    both["unit"] = (
+        both["lat"].astype(str) + "," + both["lon"].astype(str) + "/" + both["season"].astype(str)
+    )
+    rng = np.random.default_rng(seed)
+    groups: list[tuple[str, pd.DataFrame]] = [("all", both)]
+    groups += [(f"season {k}", g) for k, g in both.groupby("season")]
+    groups += [(f"crop {k}", g) for k, g in both.groupby("crop_key")]
+    rows = []
+    for name, part in groups:
+        mae, mae_low, mae_high = _ratio_gain(part, "mae", rng, n_resamples)
+        crps, crps_low, crps_high = _ratio_gain(part, "crps", rng, n_resamples)
+        rows.append(
+            {
+                "group": name,
+                "n": len(part),
+                "field_seasons": part["unit"].nunique(),
+                "mae_main": part["mae_main"].mean(),
+                "mae_dev": part["mae_dev"].mean(),
+                "mae_gain_pct": mae,
+                "lo": mae_low,
+                "hi": mae_high,
+                "crps_gain_pct": crps,
+                "crps_lo": crps_low,
+                "crps_hi": crps_high,
+                "cov80_main": part["coverage_80_main"].mean(),
+                "cov80_dev": part["coverage_80_dev"].mean(),
+                "worse": mae_high < 0,
+                "better": mae_low > 0,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _ratio_gain(
+    frame: pd.DataFrame, metric: str, rng: np.random.Generator, n_resamples: int
+) -> tuple[float, float, float]:
+    """`100 * (1 - sum dev / sum main)` and its bootstrap interval over `unit`."""
+    units = frame.groupby("unit")[[f"{metric}_main", f"{metric}_dev"]].sum()
+    a, b = units[f"{metric}_main"].to_numpy(), units[f"{metric}_dev"].to_numpy()
+    if a.size == 0 or a.sum() == 0:
+        return float("nan"), float("nan"), float("nan")
+    draws = rng.integers(0, a.size, (n_resamples, a.size))
+    boot = 1 - b[draws].sum(axis=1) / a[draws].sum(axis=1)
+    low, high = np.quantile(boot, [0.025, 0.975])
+    return 100 * float(1 - b.sum() / a.sum()), 100 * float(low), 100 * float(high)
+
+
+def named_origins(results: pd.DataFrame) -> pd.DataFrame:
+    """The score rows at the crops' named origins: the only ones v1 and v2 scored."""
+    return results[results["label"].map(is_named_origin)]
 
 
 def _dedupe_overlap(windows: Sequence[ForecastWindow]) -> list[ForecastWindow]:
@@ -569,7 +661,9 @@ __all__ = [
     "load_crop_curves",
     "load_origin_windows",
     "load_site_windows",
+    "named_origins",
     "paired_bootstrap",
+    "paired_comparison",
     "score_forecaster",
     "skill_vs_baseline",
     "summarise",

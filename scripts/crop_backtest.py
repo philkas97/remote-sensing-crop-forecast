@@ -21,7 +21,13 @@
    forecasts with it.
 
 Every site-year is scored at the calendar's fixed origins to the calendar's fixed
-season end, so April and June stay separate questions.
+season end, so April and June stay separate questions. With `--all-origins` (v3, a
+forecast from any day) every 5-day grid step from the crop's first origin to its
+season end is an origin, for fitting the correction and the band as for scoring; the
+named origins keep their labels, so they can still be reported and paired with v2.
+`--reference-model` scores a saved model (v2's `scored_model.json`) on the same test
+windows as `crop_season_ref` and pairs the two (`compare_all.csv`,
+`compare_named.csv` in `--out-dir`).
 """
 
 from __future__ import annotations
@@ -54,7 +60,9 @@ from remote_sensing_crop_forecast.forecast.evaluate import (
     backtest,
     load_crop_curves,
     load_origin_windows,
+    named_origins,
     paired_bootstrap,
+    paired_comparison,
 )
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
@@ -105,6 +113,16 @@ def main() -> None:
         default=[],
         metavar="GROUP",
         help="optional feature groups for the correction (correction.FEATURE_GROUPS)",
+    )
+    parser.add_argument(
+        "--all-origins",
+        action="store_true",
+        help="fit and score on every grid step of each crop's season, not its named origins",
+    )
+    parser.add_argument(
+        "--reference-model",
+        default="",
+        help="a saved model scored on the same test windows as crop_season_ref and paired",
     )
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=16)
@@ -160,8 +178,8 @@ def main() -> None:
             print(f"{key}: {len(found)} fit curves — too few for a calendar, skipped")
             continue
         climatology = SeasonalClimatology.fit({args.target: found})
-        fit_windows[key] = _windows(datasets, calendar, args.fit_years, spec)
-        test_windows[key] = _windows(datasets, calendar, args.test_years, spec)
+        fit_windows[key] = _windows(datasets, calendar, args.fit_years, spec, args.all_origins)
+        test_windows[key] = _windows(datasets, calendar, args.test_years, spec, args.all_origins)
         anchored = AnchoredClimatology.fit_timescale(climatology, fit_windows[key])
         profiles[key] = CropProfile(
             crop=key,
@@ -197,7 +215,8 @@ def main() -> None:
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
         band_scales = {}
-    model = CropSeasonModel(profiles, correction, band_scales, crop_corrections)
+    model = CropSeasonModel(profiles, correction, band_scales, crop_corrections, **_fitting(args))
+    reference = CropSeasonModel.load(args.reference_model) if args.reference_model else None
 
     frames: list[pd.DataFrame] = []
     for key, profile in profiles.items():
@@ -212,6 +231,8 @@ def main() -> None:
                 _Plain(ClimatologyResidual(tirex, profile.climatology)),
                 CropSeasonForecaster(model, tirex),
             ]
+            if reference is not None:
+                models.append(CropSeasonForecaster(reference, tirex, name=REFERENCE_NAME))
         windows = test_windows[key]
         for horizon_key in sorted({(w.label, w.horizon) for w in windows}):
             subset = [w for w in windows if (w.label, w.horizon) == horizon_key]
@@ -237,6 +258,8 @@ def main() -> None:
     pd.DataFrame(fit_report).to_csv(results_dir / "crop_season_fit.csv", index=False)
     print("\n" + summary.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print("\n" + paired.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    if reference is not None:
+        _compare_with_reference(results, out_dir)
     # The model as scored, fitted on the fit seasons only: make_figures.py draws its
     # held-out examples with it, so the figure shows the same skill as the table.
     model.save(out_dir / SCORED_MODEL_FILE)
@@ -245,6 +268,33 @@ def main() -> None:
         deployed = _refit_for_deployment(datasets, curves, profiles, args, spec, tirex)
         deployed.save(args.model_out)
         print(f"\nwrote {args.model_out} ({len(deployed.profiles)} crops)")
+
+
+#: The name `--reference-model` is scored under.
+REFERENCE_NAME = "crop_season_ref"
+
+
+def _fitting(args: argparse.Namespace) -> dict[str, str]:
+    """What the model file records about how it was fitted."""
+    return {
+        "origins": "all" if args.all_origins else "named",
+        "band_method": "per_crop_lead" if args.band_by_lead else "per_crop",
+    }
+
+
+def _compare_with_reference(results: pd.DataFrame, out_dir: Path) -> None:
+    """`crop_season` against the reference model on every origin and on the named ones,
+    paired per window with a bootstrap over field-seasons (ADR-0014)."""
+    dev = results[(results["model"] == "crop_season") & (results["target"] == "lai")]
+    main = results[(results["model"] == REFERENCE_NAME) & (results["target"] == "lai")]
+    for name, a, b in (
+        ("all", main, dev),
+        ("named", named_origins(main), named_origins(dev)),
+    ):
+        table = paired_comparison(a, b)
+        table.to_csv(out_dir / f"compare_{name}.csv", index=False)
+        print(f"\ncrop_season vs {REFERENCE_NAME}, {name} origins")
+        print(table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 
 class _CurveCache:
@@ -319,6 +369,7 @@ def _windows(
     calendar: CropCalendar,
     years: list[int],
     spec: FeatureSpec,
+    every_step: bool = False,
 ) -> list[ForecastWindow]:
     windows: list[ForecastWindow] = []
     for series_dir, sites in datasets:
@@ -331,6 +382,7 @@ def _windows(
                 origins=calendar.origins,
                 horizon_end=calendar.horizon_end,
                 snar_codes=calendar.snar_codes,
+                every_step=every_step,
             )
         )
     return windows
@@ -521,7 +573,9 @@ def _refit_for_deployment(
     for key in profiles:
         found = curves.get_all(key, years, DEPLOY_TARGETS)
         climatology = SeasonalClimatology.fit(found)
-        windows_by_crop[key] = _windows(datasets, CROP_CALENDARS[key], years, spec)
+        windows_by_crop[key] = _windows(
+            datasets, CROP_CALENDARS[key], years, spec, args.all_origins
+        )
         anchored = AnchoredClimatology.fit_timescale(climatology, windows_by_crop[key])
         deployed[key] = CropProfile(
             crop=key,
@@ -539,8 +593,10 @@ def _refit_for_deployment(
             args.band_by_lead,
         )
         print(f"deployed band scales {band_scales}")
-        return CropSeasonModel(deployed, correction, band_scales, crop_corrections)
-    return CropSeasonModel(deployed, correction)
+        return CropSeasonModel(
+            deployed, correction, band_scales, crop_corrections, **_fitting(args)
+        )
+    return CropSeasonModel(deployed, correction, **_fitting(args))
 
 
 def _summary(results: pd.DataFrame) -> pd.DataFrame:

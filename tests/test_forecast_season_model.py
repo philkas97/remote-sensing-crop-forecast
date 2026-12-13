@@ -580,3 +580,44 @@ def test_band_scales_per_lead_round_trip_and_apply_by_step(tmp_path):
     leads = 5 * np.arange(1, 11)
     assert np.allclose(width[leads <= LEAD_EDGES[0]], usual[leads <= LEAD_EDGES[0]])
     assert np.allclose(width[leads > LEAD_EDGES[0]], 2 * usual[leads > LEAD_EDGES[0]])
+
+
+# -- the model file records how it was fitted (v3) ---------------------------------------
+
+
+def test_an_all_origins_model_file_round_trips_its_fitting(tmp_path):
+    model = CropSeasonModel(_model(shift=0.25).profiles, TreeEnsemble(0.25, []), origins="all")
+    model.save(tmp_path / "model.json")
+    loaded = CropSeasonModel.load(tmp_path / "model.json")
+    assert loaded.origins == "all"
+    assert loaded.band_method == "per_crop"
+
+
+def test_a_v2_model_file_loads_as_named_origins_and_predicts_as_before():
+    """A v2 file carries neither key: it was fitted on the three named origins, its
+    band scales are one per crop, and its forecasts do not change."""
+    v2 = _model(shift=0.25)
+    v2.band_scales = {"winter_wheat": 1.0}
+    payload = v2.to_dict()
+    payload.pop("origins", None)
+    payload.pop("band_method", None)
+
+    loaded = CropSeasonModel.from_dict(payload)
+    assert loaded.origins == "named"
+    assert loaded.band_method == "per_crop"
+
+    window = _window()
+    profile = loaded.profiles["winter_wheat"]
+    anchored = AnchoredClimatology(profile.climatology, profile.timescale_days).predict(window)
+    result = CropSeasonForecaster(loaded, _ConstantModel(0.0)).predict(window)
+    assert np.allclose(result[0, MEDIAN_INDEX], anchored[0, MEDIAN_INDEX] + 0.25, atol=1e-3)
+
+
+def test_band_scales_per_lead_are_recorded_as_that_band_method():
+    from remote_sensing_crop_forecast.forecast.correction import LEAD_EDGES
+
+    per_lead = {"winter_wheat": [1.0] * (len(LEAD_EDGES) + 1)}
+    model = CropSeasonModel(_model().profiles, TreeEnsemble(0.0, []), per_lead)
+    payload = model.to_dict()
+    payload.pop("band_method")
+    assert CropSeasonModel.from_dict(payload).band_method == "per_crop_lead"

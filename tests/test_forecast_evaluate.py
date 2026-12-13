@@ -486,3 +486,138 @@ def test_crop_curves_take_only_the_wanted_crop_years_and_observed_steps(tmp_path
     assert curve.index.max() <= pd.Timestamp(2023, 8, 31)
     assert curve.loc["2023-05-01":"2023-05-31"].isna().all()
     assert curve.loc["2023-06-01":"2023-06-30"].notna().all()
+
+
+# --- forecasts from any day (v3) ---------------------------------------------------
+
+
+def _all_origin_windows(tmp_path, every_step: bool):
+    from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows
+
+    _write_site_series(tmp_path, "site-e")
+    site = _wheat_site("site-e", {2025: "138"})
+    return load_origin_windows(
+        tmp_path,
+        [site],
+        ORIGIN_SPEC,
+        years=[2025],
+        origins=ORIGINS,
+        horizon_end=(7, 31),
+        snar_codes=["138"],
+        every_step=every_step,
+    )
+
+
+def test_every_step_puts_an_origin_on_each_grid_step_from_the_first_named_one(tmp_path):
+    """A field's state is wanted every week, not on three dates: every 5-day step
+    from the crop's first origin until the last step before the season end."""
+    windows = _all_origin_windows(tmp_path, every_step=True)
+
+    origins = [w.timestamps[w.context_length] for w in windows]
+    assert set(np.diff(origins)) == {pd.Timedelta(days=5)}
+    # The series' grid starts on 2020-01-01: 2025-04-19 is its first step on or after
+    # 15 April, 2025-07-28 its last step up to the end of July.
+    assert origins[0] == pd.Timestamp("2025-04-19")
+    assert origins[-1] == pd.Timestamp("2025-07-28")
+    assert len(windows) == 21
+    assert [w.horizon for w in windows] == list(range(21, 0, -1))
+
+
+def test_every_step_keeps_the_named_origins_as_they_were(tmp_path):
+    """The named origins stay reporting dates: same label, same origin, same
+    horizon as before, so v2's old forecast dates pair with them."""
+    named = _all_origin_windows(tmp_path, every_step=False)
+    every = _all_origin_windows(tmp_path, every_step=True)
+
+    by_label = {w.label: w for w in every}
+    assert len(named) == 2
+    for window in named:
+        twin = by_label[window.label]
+        assert twin.timestamps.equals(window.timestamps)
+        assert np.array_equal(twin.target_horizon, window.target_horizon)
+
+
+def _scored(errors: dict[tuple[str, int], float], labels=("apr15", "apr15+5", "may15")):
+    """Score rows as `crop_backtest.py` writes them: one per window, MAE `errors`
+    per (crop, site), every site scored in 2024 and 2025 at each of `labels`."""
+    rows = []
+    for (crop, site), error in errors.items():
+        for season in (2024, 2025):
+            for step, label in enumerate(labels):
+                rows.append(
+                    {
+                        "crop_key": crop,
+                        "lat": 48.0 + site / 100,
+                        "lon": 16.0,
+                        "label": label,
+                        "origin": f"{season}-04-{15 + 5 * step}",
+                        "mae": error,
+                        "crps": error / 2,
+                        "coverage_80": 0.8,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def test_paired_comparison_reports_the_gain_pooled_and_per_crop():
+    from remote_sensing_crop_forecast.forecast.evaluate import paired_comparison
+
+    main = _scored({("winter_wheat", 0): 1.0, ("winter_wheat", 1): 2.0, ("soybean", 2): 1.0})
+    dev = main.assign(mae=main["mae"] * 0.9, crps=main["crps"] * 0.8)
+
+    table = paired_comparison(main, dev).set_index("group")
+    assert table.loc["all", "mae_gain_pct"] == pytest.approx(10.0)
+    assert table.loc["all", "lo"] == pytest.approx(10.0)
+    assert table.loc["all", "hi"] == pytest.approx(10.0)
+    assert table.loc["all", "crps_gain_pct"] == pytest.approx(20.0)
+    assert table.loc["crop soybean", "n"] == 6
+    assert table.loc["season 2025", "n"] == 9
+
+
+def test_paired_comparison_resamples_field_seasons_not_windows():
+    """The windows of one field-season share its weather and its management, so the
+    unit of the bootstrap is the field-season (ADR-0006)."""
+    from remote_sensing_crop_forecast.forecast.evaluate import paired_comparison
+
+    main = _scored({("winter_wheat", 0): 1.0, ("winter_wheat", 1): 1.0})
+    table = paired_comparison(main, main).set_index("group")
+    assert table.loc["all", "n"] == 12
+    assert table.loc["all", "field_seasons"] == 4
+
+
+def test_paired_comparison_marks_a_crop_that_is_significantly_worse():
+    from remote_sensing_crop_forecast.forecast.evaluate import paired_comparison
+
+    errors = {("winter_wheat", site): 1.0 + site / 10 for site in range(6)}
+    errors |= {("soybean", site): 1.0 + site / 10 for site in range(6, 12)}
+    main = _scored(errors)
+    dev = main.assign(mae=np.where(main["crop_key"] == "soybean", 1.2, 0.95) * main["mae"])
+
+    table = paired_comparison(main, dev).set_index("group")
+    assert bool(table.loc["crop soybean", "worse"])
+    assert not bool(table.loc["crop winter_wheat", "worse"])
+    assert bool(table.loc["crop winter_wheat", "better"])
+
+
+def test_paired_comparison_pairs_only_the_windows_both_scored():
+    from remote_sensing_crop_forecast.forecast.evaluate import paired_comparison
+
+    main = _scored({("winter_wheat", 0): 1.0})
+    dev = main[main["label"] != "may15"]
+    assert paired_comparison(main, dev).set_index("group").loc["all", "n"] == 4
+
+
+def test_the_old_origins_are_the_named_ones():
+    """v2's three forecast dates are the guard: the grid steps between them were
+    never scored in v2."""
+    from remote_sensing_crop_forecast.forecast.evaluate import named_origins
+
+    scored = _scored({("winter_wheat", 0): 1.0})
+    assert set(named_origins(scored)["label"]) == {"apr15", "may15"}
+
+
+def test_grid_origins_are_labelled_by_days_after_the_last_named_origin(tmp_path):
+    labels = [w.label for w in _all_origin_windows(tmp_path, every_step=True)]
+    assert labels[:3] == ["apr15", "apr15+5", "apr15+10"]
+    assert labels[11:14] == ["apr15+55", "jun15", "jun15+5"]
+    assert labels[-1] == "jun15+40"
