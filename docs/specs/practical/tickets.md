@@ -12,14 +12,14 @@ Integration branch: `v3/practical`.
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
-| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | doing |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | doing |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
-| T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
+| T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
@@ -219,6 +219,8 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
 
 The shipped model: fitted on all origins with the extra fields (data rule), the band
 method from T3, the fine-tune only if T15 passed, the productivity index only if T10
