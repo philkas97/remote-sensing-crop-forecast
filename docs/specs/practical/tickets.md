@@ -15,7 +15,7 @@ Integration branch: `v3/practical`.
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | todo |
-| T10 | Productivity index test against official yields | — | todo |
+| T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | todo |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | todo |
