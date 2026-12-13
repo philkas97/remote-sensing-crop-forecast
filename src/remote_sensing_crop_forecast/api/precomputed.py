@@ -250,6 +250,7 @@ def outlook_to_dict(outlook: FieldOutlook) -> dict[str, Any]:
                 "type": event.type,
                 "occurred": event.occurred.isoformat(),
                 "detected": event.detected.isoformat(),
+                "reaction": event.reaction,
                 "restarted": event.restarted,
             }
             for event in outlook.events
@@ -293,7 +294,7 @@ def outlook_from_dict(raw: dict[str, Any]) -> FieldOutlook:
                 type=item["type"],
                 occurred=date.fromisoformat(item["occurred"]),
                 detected=date.fromisoformat(item["detected"]),
-                restarted=bool(item["restarted"]),
+                reaction=item["reaction"],
             )
             for item in raw.get("events", [])
         ),

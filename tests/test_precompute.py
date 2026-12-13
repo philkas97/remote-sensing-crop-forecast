@@ -22,11 +22,15 @@ from remote_sensing_crop_forecast.api.precomputed import (
     FORMAT_VERSION,
     KnownField,
     load_known_fields,
+    outlook_from_dict,
+    outlook_to_dict,
     read_outlooks,
     run_precompute,
 )
 from remote_sensing_crop_forecast.api.schemas import ForecastRequest
 from remote_sensing_crop_forecast.config import settings
+from remote_sensing_crop_forecast.forecast.events import Event
+from remote_sensing_crop_forecast.forecast.field_outlook import FieldOutlook
 from remote_sensing_crop_forecast.sources.base import SourceError
 
 NOW = datetime(2024, 5, 3, 4, 0, tzinfo=UTC)
@@ -211,3 +215,27 @@ def test_the_known_fields_config_lists_coordinates_and_optional_crop(tmp_path):
 def test_the_shipped_known_fields_config_loads():
     fields = load_known_fields(settings.known_fields_file)
     assert fields, "the default list is empty"
+
+
+def test_events_and_an_ended_forecast_survive_the_file():
+    # After a harvest the outlook has no forecast left; its events say why.
+    outlook = FieldOutlook(
+        as_of=date(2024, 8, 28),
+        crop="soybean",
+        dates=(),
+        fan=np.empty((9, 0)),
+        calendar_median=np.empty(0),
+        corrected=False,
+        memory_seasons=0,
+        events=(
+            Event("unexplained_drop", date(2024, 7, 9), date(2024, 7, 14), "flag"),
+            Event("harvest", date(2024, 8, 23), date(2024, 8, 28), "end"),
+        ),
+    )
+
+    raw = json.loads(json.dumps(outlook_to_dict(outlook)))
+    back = outlook_from_dict(raw)
+
+    assert back.events == outlook.events
+    assert [event["restarted"] for event in raw["events"]] == [False, False]
+    assert back.dates == () and back.fan.shape == (9, 0)
