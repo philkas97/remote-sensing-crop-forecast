@@ -128,6 +128,15 @@ def test_rapeseed_and_soybean_get_different_calendars_despite_one_group():
     assert rapeseed.autumn_sown and not soybean.autumn_sown
 
 
+def test_peas_and_field_beans_under_their_codes_since_2023_are_pulses():
+    # INVEKOS 2023 on: 211 WINTERACKERBOHNEN, 212 SOMMERACKERBOHNEN,
+    # 213 WINTERKÖRNERERBSEN, 214 SOMMERKÖRNERERBSEN (201 and 202 end in 2022).
+    for code in ("211", "212", "213", "214"):
+        assert code in CROP_GROUPS["legume"], code
+        calendar = calendar_for(code)
+        assert calendar is not None and calendar.key == "pulses", code
+
+
 def test_every_origin_precedes_the_horizon_end():
     for calendar in CROP_CALENDARS.values():
         for _, origin in calendar.origins:
