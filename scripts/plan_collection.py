@@ -112,7 +112,8 @@ def main() -> None:
     print("# 1. Check that 2022 can be filled (reads ~20 sites, cached):")
     print("uv run python scripts/check_harmonization.py --sites 20\n")
     print("# 2. Draw the new sites, one dataset per crop group (INVEKOS, minutes).")
-    print("#    --per-group counts per reference year, so the need is split over both:")
+    print("#    --per-group counts per reference year, so the need is split over both;")
+    print("#    --exclude keeps every new site off the fields already collected:")
     out_dirs = []
     for group in sorted(per_group):
         out_dir = f"{args.out_dir}_{group}"
@@ -123,7 +124,8 @@ def main() -> None:
             f"    --per-group {math.ceil(per_group[group] / len(reference_years))} "
             f"--reference-years {' '.join(map(str, reference_years))} "
             f"--stratum extra_{group} \\\n"
-            "    --years 2019 2020 2021 2022 2023 2024 2025 2026"
+            "    --years 2019 2020 2021 2022 2023 2024 2025 2026 \\\n"
+            f"    --exclude {' '.join([*args.datasets, *out_dirs[:-1]])}"
         )
     print("\n# 3. Collect them, with 2022 (resumable; rerun after an interruption):")
     for out_dir in out_dirs:
