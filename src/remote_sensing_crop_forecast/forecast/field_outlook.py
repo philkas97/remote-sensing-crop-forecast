@@ -6,9 +6,12 @@ regular grid, its crop and crop history, the season model and the as-of date, an
 returns one `FieldOutlook`: the forecast fan from the as-of date to the crop's season
 end and the calendar median on the same steps.
 
-Events, crop dates and the departure alert are part of the value object but stay empty
-here; the management-event rules, the crop dates and the alert fill them (v3 practical
-tickets T4, T8, T9).
+The management events of the current crop season (`events.read_events`, LAI only)
+are read first and acted on: after a cut or a failed stand the season's earlier scenes
+are hidden from the forecast, after a late or second emergence the calendar is read
+shifted by the delay, after a harvest there is no forecast (no dates, an empty fan).
+An unexplained drop is only listed. Crop dates and the departure alert are part of the
+value object but stay empty here until v3 practical tickets T8 and T9 fill them.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -28,7 +31,14 @@ import pandas as pd
 from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
 from remote_sensing_crop_forecast.forecast.correction import field_memory
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
-from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+from remote_sensing_crop_forecast.forecast.events import (
+    EVENT_TARGET,
+    Event,
+    EventReading,
+    read_events,
+    season_start,
+)
+from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX, QUANTILE_LEVELS
 from remote_sensing_crop_forecast.forecast.season_model import (
     CropSeasonForecaster,
     CropSeasonModel,
@@ -77,17 +87,6 @@ class OutlookSettings:
     step_days: int = 5
     horizon: int | None = None
     max_horizon: int = 48
-
-
-@dataclass(frozen=True)
-class Event:
-    """A detected management event or unexplained drop: when it happened, when the
-    series showed it, and whether the forecast restarted on it (filled from T4)."""
-
-    type: str
-    occurred: date
-    detected: date
-    restarted: bool
 
 
 @dataclass(frozen=True)
@@ -175,14 +174,34 @@ def field_outlook(
 
     step = timedelta(days=settings.step_days)
     dates, values, covariates = _as_of(series, as_of, step)
+    reading = (
+        read_events(dates, values, profile) if settings.metric == EVENT_TARGET else EventReading()
+    )
+    if reading.hide_before is not None:
+        start = season_start(dates[-1], profile.calendar.autumn_sown)
+        hidden = np.array([start <= day < reading.hide_before for day in dates])
+        values = np.where(hidden, np.nan, values)
+    if reading.ended:
+        return FieldOutlook(
+            as_of=as_of,
+            crop=profile.crop,
+            dates=(),
+            fan=np.empty((len(QUANTILE_LEVELS), 0)),
+            calendar_median=np.empty(0),
+            corrected=False,
+            memory_seasons=0,
+            events=reading.events,
+        )
+    # A late or second emergence: the forecaster reads the crop's calendar as many
+    # days back as the field came up late, so the season it forecasts starts at the
+    # field's emergence and its season end moves with it.
+    shift = timedelta(days=reading.calendar_shift_days)
     horizon = settings.horizon or _steps_to_season_end(
-        dates[-1], profile.calendar.horizon_end, step, settings.max_horizon
+        dates[-1] - shift, profile.calendar.horizon_end, step, settings.max_horizon
     )
     observed = np.isfinite(values).astype(float)
-    timestamps = pd.DatetimeIndex(
-        [pd.Timestamp(d) for d in dates]
-        + [pd.Timestamp(dates[-1] + step * (i + 1)) for i in range(horizon)]
-    )
+    real = [dates[-1] + step * (i + 1) for i in range(horizon)]
+    timestamps = pd.DatetimeIndex([pd.Timestamp(d - shift) for d in [*dates, *real]])
     window = ForecastWindow(
         target_context=interpolate_interior(values)[None, :],
         target_horizon=np.full((1, horizon), np.nan),
@@ -212,13 +231,14 @@ def field_outlook(
     return FieldOutlook(
         as_of=as_of,
         crop=profile.crop,
-        dates=tuple(stamp.date() for stamp in timestamps[-horizon:]),
+        dates=tuple(real),
         fan=fan,
         calendar_median=climatology_curve(
             profile.climatology, settings.metric, timestamps[-horizon:]
         ),
         corrected=forecaster.corrects(window),
         memory_seasons=memory_seasons,
+        events=reading.events,
     )
 
 

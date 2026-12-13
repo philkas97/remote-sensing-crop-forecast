@@ -113,6 +113,7 @@ src/remote_sensing_crop_forecast/
     relational.py  Scoring the pattern inside a field, with the level removed
     dataset.py     Bundles → supervised ForecastWindows
     crop_cycle.py  Emergence, canopy collapse, regime of a window (standing / post-harvest)
+    events.py      Management events by rule: cut, harvest, re-sowing, unexplained drop
     quality.py     Spike rejection that preserves management events
     scaling.py     Normalisation fitted on context only
     baselines.py   Persistence, context mean, linear trend, double logistic, climatology
@@ -290,7 +291,7 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 | **LAI** | Leaf area index, m² leaf per m² ground — our primary forecast target |
 | **FAPAR** | Fraction of absorbed photosynthetically active radiation |
 | **Growth phase** | `green_up`, `stable` or `senescence`; results are stratified by it |
-| **Management event** | Ploughing, cutting or harvest — a real step in the series that spike rejection must preserve |
+| **Management event** | Ploughing, cutting, harvest or re-sowing — a real step in the series that spike rejection must preserve (`forecast/events.py`) |
 
 ## Agent skills
 
