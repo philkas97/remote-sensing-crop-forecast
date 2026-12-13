@@ -9,7 +9,7 @@ Integration branch: `v3/practical`.
 | T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
 | T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | doing |
 | T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
-| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | doing |
+| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
@@ -176,6 +176,8 @@ Done when: the sampling command and its counts are documented, the collection ru
 and its log path is recorded here.
 
 ## T12 — API fields and field explorer
+
+From T4: after a detected harvest the field outlook's fan is empty; the API must say the season has ended instead of returning an empty forecast. From T13: the explorer must send `parcel_id`.
 
 The forecast response gains optional fields: events, crop dates, alert. Existing
 fields unchanged. The field explorer draws events on the curve, lists the dates with
