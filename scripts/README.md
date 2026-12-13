@@ -21,6 +21,43 @@ Run any of them with `uv run python scripts/<name>.py --help`.
 | `collect_sites_loop.sh` | Run `build_sites.py collect` in short batches that pause while the network is down | — |
 | `collect_openmeteo_loop.sh` | Fill Open-Meteo gaps at the pace of its daily quota | — |
 
+## Weekly precompute for the API
+
+`precompute_outlooks.py` computes the field outlook of every known field into the file
+the forecast endpoint serves, so those fields answer at once instead of after a live
+extraction and forecast.
+
+```bash
+nice -n 10 uv run --extra forecast python scripts/precompute_outlooks.py   # this year's season
+uv run python scripts/precompute_outlooks.py --fields my_fields.json --year 2025 --any-time
+```
+
+- **Known fields**: `config/known_fields.json` (`RSCF_KNOWN_FIELDS_FILE`), a list of
+  `{"name", "lat", "lon", "parcel_id", "snar_code"}`. Only `lat`/`lon` are required: a
+  point inside the parcel. INVEKOS cannot be searched by parcel id, so the parcel is
+  found at the point; `parcel_id` checks it, `snar_code` overrides the declared crop.
+- **What it computes**: for each field, the parcel's field mean over the explorer's
+  default range (1 March to 28 October of `--year`), extracted as `/api/grid` does,
+  then the outlook through the endpoint's own season path to the season end, with 4
+  earlier seasons of history. A field whose data cannot be fetched, or whose crop has no
+  calendar, is logged and left out. A finished season is stored as its hindcast, as the
+  endpoint would answer it.
+- **Output**: `data/outlooks/field_outlooks.json` (`RSCF_OUTLOOK_FILE`), replaced in one
+  step. JSON with `format: "rscf-field-outlooks"` and `format_version: 1`; per field its
+  centre, parcel id, crop, the latest observation it saw, the model's fingerprint, and the
+  outlook (`as_of`, `dates`, `quantiles`, `fan`, `calendar_median`, `corrected`,
+  `memory_seasons`, and `events`, `crop_dates`, `alert`, `productivity`, empty until those
+  products exist). New keys do not bump the version; readers ignore keys they do not know.
+- **When the API serves it** (`api/precomputed.py`, `fresh_entry`): a request to the
+  season end (horizon 0) for the same parcel id or field centre (within ~10 m), crop,
+  metric and step, whose as-of date and latest observation (date and value) are the ones
+  the precompute saw, with the model now loaded, computed at most 8 days ago. The
+  response is the live one with `precomputed_at` set. Anything else, a newer scene, one
+  cell's series or another range among them, is computed live.
+- **When to run**: weekly, at night or at the weekend (it refuses on weekdays 07:30-18:00
+  without `--any-time`), e.g. Sunday 03:00 from cron. Cold, a field takes as long as
+  opening it in the explorer for the first time; everything goes through the cache.
+
 ## Experiments behind `docs/research/`
 
 | Script | Question |
