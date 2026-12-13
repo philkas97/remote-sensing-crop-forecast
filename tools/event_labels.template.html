@@ -1,0 +1,908 @@
+<title>Ereignis-Labels</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+
+<style>
+:root {
+  color-scheme: light;
+  --ground:      #f2f5f0;
+  --surface:     #fbfcfa;
+  --surface-2:   #edf1ea;
+  --line:        #dee4db;
+  --line-strong: #c6cfc2;
+  --ink:         #171c18;
+  --ink-2:       #56605a;
+  --ink-3:       #838d86;
+
+  --s1: #2a78d6;  /* tirex2 fine-tuned */
+  --s2: #eb6834;  /* tirex2 zero-shot  */
+  --s3: #1baf7a;  /* last_value        */
+  --s4: #eda100;  /* linear_trend      */
+
+  --good:     #0ca30c;
+  --warning:  #fab219;
+  --serious:  #ec835a;
+  --critical: #d03b3b;
+
+  --band: rgba(42,120,214,.15);
+
+  --step: 4px;
+  --radius: 3px;
+  --shadow: 0 1px 2px rgba(23,28,24,.05), 0 4px 16px rgba(23,28,24,.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground:      #101310;
+    --surface:     #191c17;
+    --surface-2:   #21251f;
+    --line:        #2b302a;
+    --line-strong: #3d443b;
+    --ink:         #e9eee7;
+    --ink-2:       #9aa49b;
+    --ink-3:       #6d776f;
+
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --s4: #c98500;
+
+    --band: rgba(57,135,229,.20);
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground:      #101310;
+  --surface:     #191c17;
+  --surface-2:   #21251f;
+  --line:        #2b302a;
+  --line-strong: #3d443b;
+  --ink:         #e9eee7;
+  --ink-2:       #9aa49b;
+  --ink-3:       #6d776f;
+
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --s4: #c98500;
+
+  --band: rgba(57,135,229,.20);
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 16px rgba(0,0,0,.25);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+
+.eyebrow {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.num { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+button, select, input, textarea { font: inherit; color: inherit; }
+
+:where(button, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ---------- shell ---------- */
+
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+header.top {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: calc(var(--step) * 4) calc(var(--step) * 5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 5);
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.brand h1 {
+  font-stretch: 118%;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -.015em;
+}
+
+.brand p {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  max-width: 62ch;
+}
+
+.preview {
+  margin: 8px 0 0;
+  padding: 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  color: var(--ink);
+  max-width: 62ch;
+}
+
+.tiles { display: flex; gap: calc(var(--step) * 5); flex-wrap: wrap; }
+
+.tile { display: flex; flex-direction: column; gap: 2px; }
+.tile .value { font-family: "IBM Plex Mono", monospace; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tile .value.dim { color: var(--ink-2); }
+
+.workspace {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-height: 0;
+}
+
+/* ---------- rail ---------- */
+
+.rail {
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+}
+
+.filters {
+  padding: calc(var(--step) * 3);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: calc(var(--step) * 2);
+}
+
+.filter-row { display: flex; gap: calc(var(--step) * 2); }
+.filter-row > * { flex: 1 1 0; min-width: 0; }
+
+select {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 5px 7px;
+  font-size: 12px;
+  width: 100%;
+}
+
+.list { overflow-y: auto; flex: 1; min-height: 0; }
+
+.row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  gap: calc(var(--step) * 2);
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 7px calc(var(--step) * 3);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.row:hover { background: var(--surface-2); }
+.row[aria-current="true"] { background: var(--surface-2); border-left-color: var(--ink); }
+
+.row .who { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .where { font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .err { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+
+.spark { display: block; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+
+/* ---------- main ---------- */
+
+main { padding: calc(var(--step) * 5); display: grid; gap: calc(var(--step) * 4); align-content: start; min-width: 0; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.card-head {
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: calc(var(--step) * 4);
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.card-head h2 { font-size: 15px; font-weight: 600; font-stretch: 110%; }
+.card-body { padding: calc(var(--step) * 4); }
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--step) * 2) calc(var(--step) * 6);
+  padding: calc(var(--step) * 3) calc(var(--step) * 4);
+  border-bottom: 1px solid var(--line);
+}
+.meta div { display: flex; flex-direction: column; gap: 1px; }
+.meta .v { font-size: 13px; font-weight: 500; }
+
+.legend { display: flex; flex-wrap: wrap; gap: calc(var(--step) * 2); }
+
+.legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px 3px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.legend button[aria-pressed="false"] { opacity: .42; }
+.legend button .swatch { width: 12px; height: 3px; border-radius: 2px; }
+
+.chart-wrap { overflow-x: auto; }
+.plot { position: relative; }
+.plot-heading { margin: 18px 0 2px; }
+
+.tooltip {
+  position: absolute;
+  min-width: 176px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px 10px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+.tooltip .tip-date { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; color: var(--ink-3); margin-bottom: 5px; }
+.tooltip .tip-row { display: grid; grid-template-columns: 10px 1fr auto; gap: 7px; align-items: center; line-height: 1.7; }
+.tooltip .tip-row b { font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tooltip .tip-muted { color: var(--ink-2); }
+.tooltip .tip-swatch { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
+svg { display: block; max-width: 100%; }
+
+.verdicts { display: flex; flex-wrap: wrap; gap: calc(var(--step) * 2); }
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 7px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.verdict kbd {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  color: var(--ink-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 0 4px;
+}
+.verdict[aria-pressed="true"] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.verdict[aria-pressed="true"] kbd { color: var(--ground); border-color: currentColor; }
+
+textarea {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 9px 11px;
+  font-size: 13px;
+}
+
+.ghost {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ghost:hover { border-color: var(--line-strong); }
+
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; }
+td.num { font-variant-numeric: tabular-nums; }
+tbody tr.best td { font-weight: 600; }
+
+.hint { color: var(--ink-2); font-size: 12px; }
+.hint kbd {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10.5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 0 4px;
+  color: var(--ink-2);
+}
+
+.note-bar { display: flex; gap: calc(var(--step) * 3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+.status {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.empty { padding: calc(var(--step) * 8); text-align: center; color: var(--ink-2); }
+
+@media (max-width: 1040px) {
+  .workspace { grid-template-columns: 1fr; }
+  .rail { position: static; max-height: 420px; border-right: none; border-bottom: 1px solid var(--line); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+<style>
+/* Additions for the labelling page; everything above is the Prüfstand's. */
+input[type=date], input[type=text] {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 5px 7px; font-size: 12px;
+}
+#charts svg { cursor: crosshair; }
+#labels-table td { text-align: left; }
+</style>
+
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <div class="eyebrow">Feld-Saisons · LAI · klare Beobachtungen über dem Kulturkalender</div>
+      <h1>Ereignis-Labels</h1>
+      <p id="provenance">Lade Daten …</p>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail">
+      <div class="filters">
+        <div class="filter-row">
+          <select id="f-crop" aria-label="Kulturgruppe"></select>
+          <select id="f-state" aria-label="Stand"></select>
+        </div>
+      </div>
+      <div class="list" id="list" role="listbox" aria-label="Feld-Saisons"></div>
+    </aside>
+
+    <main>
+      <section class="card" id="detail">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow" id="d-eyebrow">—</div>
+            <h2 id="d-title">—</h2>
+          </div>
+          <span class="hint">Klick in die Kurve setzt das Datum · blau: 10–90 % und Median der Kultur</span>
+        </div>
+        <div class="meta" id="meta"></div>
+        <div class="card-body">
+          <div class="chart-wrap"><div id="charts"></div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Ereignisse dieser Feld-Saison</h2>
+          <span class="hint">
+            <kbd>↑</kbd><kbd>↓</kbd> wechseln · <kbd>1</kbd>–<kbd>5</kbd> Typ · <kbd>Enter</kbd> hinzufügen
+          </span>
+        </div>
+        <div class="card-body" style="display:grid; gap:16px;">
+          <table id="labels-table">
+            <thead><tr><th>Typ</th><th>Datum</th><th>Sicherheit</th><th>von</th><th>Notiz</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div class="verdicts" id="types"></div>
+          <div class="filter-row">
+            <input id="l-date" type="date" aria-label="Datum des Ereignisses">
+            <select id="l-confidence" aria-label="Sicherheit">
+              <option value="high">sicher</option>
+              <option value="medium" selected>eher sicher</option>
+              <option value="low">unsicher</option>
+            </select>
+          </div>
+          <div>
+            <label class="eyebrow" for="l-note">Notiz — was die Kurve zeigt</label>
+            <textarea id="l-note" placeholder="z. B. Einbruch von 4,1 auf 0,6 zwischen 9. und 19. Juli"></textarea>
+          </div>
+          <div class="note-bar">
+            <span class="status" id="form-status">—</span>
+            <button class="ghost" id="add">Ereignis hinzufügen</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="spot-card" hidden>
+        <div class="card-head">
+          <h2>Stichprobe: stimmen die Labels?</h2>
+          <span class="hint"><kbd>a</kbd> stimmt · <kbd>d</kbd> stimmt nicht · <kbd>u</kbd> unsicher</span>
+        </div>
+        <div class="card-body" style="display:grid; gap:16px;">
+          <div class="verdicts" id="spot-verdicts"></div>
+          <div>
+            <label class="eyebrow" for="spot-note">Notiz zur Prüfung</label>
+            <textarea id="spot-note" placeholder="z. B. eher Schnitt als Ernte"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Sichern</h2></div>
+        <div class="card-body note-bar">
+          <label class="eyebrow" for="labeller">Labeller</label>
+          <input id="labeller" type="text" value="user" aria-label="Labeller">
+          <span class="status" id="save-status">—</span>
+          <button class="ghost" id="export-labels">Labels als CSV</button>
+          <button class="ghost" id="export-spot">Stichprobe als CSV</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script id="review-data" type="application/json">__REVIEW_DATA__</script>
+
+<script>
+(function () {
+  "use strict";
+
+  var BUNDLE = JSON.parse(document.getElementById("review-data").textContent);
+  var S = BUNDLE.seasons;
+  var SPOT = {};
+  BUNDLE.spot_check.forEach(function (key) { SPOT[key] = true; });
+
+  var TYPES = [
+    { id: "cut",              label: "Schnitt",                 key: "1", color: "--s3" },
+    { id: "harvest",          label: "Ernte",                   key: "2", color: "--s4" },
+    { id: "resowing_bare",    label: "Neusaat / bleibt kahl",   key: "3", color: "--s2" },
+    { id: "unexplained_drop", label: "Unerklärter Einbruch",    key: "4", color: "--critical" },
+    { id: "none",             label: "Kein Ereignis",           key: "5", color: "--good" }
+  ];
+  var TYPE_BY_ID = {};
+  TYPES.forEach(function (t) { TYPE_BY_ID[t.id] = t; });
+  var SPOT_VERDICTS = [
+    { id: "agree",    label: "Stimmt",       key: "a", color: "--good" },
+    { id: "disagree", label: "Stimmt nicht", key: "d", color: "--critical" },
+    { id: "unsure",   label: "Unsicher",     key: "u", color: "--warning" }
+  ];
+  var CONFIDENCE_LABEL = { high: "sicher", medium: "eher sicher", low: "unsicher" };
+
+  var LOCAL_KEY = "rscf-event-labels-v1";
+  var state = { selected: 0, filtered: [], type: null, edits: {}, spot: {}, db: null };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var svgNS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, text) {
+    var node = document.createElementNS(svgNS, name);
+    for (var key in attrs) { if (attrs[key] !== null && attrs[key] !== undefined) node.setAttribute(key, attrs[key]); }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function today() { return new Date().toISOString().slice(0, 10); }
+  function setStatus(text) { $("save-status").textContent = text; }
+
+  /* ---------------- persistence: the bundle's labels, overridden by edits ---------------- */
+
+  function readLocal() {
+    try {
+      var raw = JSON.parse(window.localStorage.getItem(LOCAL_KEY) || "{}");
+      state.edits = raw.edits || {};
+      state.spot = raw.spot || {};
+      if (raw.labeller) $("labeller").value = raw.labeller;
+    } catch (err) { /* private mode */ }
+  }
+  function persist() {
+    var payload = { edits: state.edits, spot: state.spot, labeller: $("labeller").value };
+    try { window.localStorage.setItem(LOCAL_KEY, JSON.stringify(payload)); } catch (err) { /* private mode */ }
+    if (state.db) {
+      state.db.doc("labels/all").set(payload)
+        .then(function () { setStatus("gesichert · geräteübergreifend"); })
+        .catch(function () { setStatus("lokal gesichert — Speicher nicht erreichbar"); });
+    } else {
+      setStatus("lokal in diesem Browser gesichert");
+    }
+  }
+  function bootstrapStorage() {
+    readLocal();
+    if (!window.claude || !window.claude.use) { setStatus("lokal in diesem Browser gesichert"); return; }
+    window.claude.use("db").then(function (db) {
+      if (!db) return;
+      state.db = db;
+      return db.doc("labels/all").get().then(function (doc) {
+        var stored = doc && doc.data;
+        if (stored) {
+          Object.keys(stored.edits || {}).forEach(function (k) { if (!state.edits[k]) state.edits[k] = stored.edits[k]; });
+          Object.keys(stored.spot || {}).forEach(function (k) { if (!state.spot[k]) state.spot[k] = stored.spot[k]; });
+        }
+        setStatus("geräteübergreifend gesichert");
+        renderAll();
+      });
+    }).catch(function () { setStatus("lokal in diesem Browser gesichert"); });
+  }
+
+  function labelsOf(season) { return state.edits[season.key] || season.labels || []; }
+  function setLabels(season, labels) { state.edits[season.key] = labels; persist(); }
+
+  /* ---------------- filters and list ---------------- */
+
+  function fillSelect(node, options) {
+    node.innerHTML = "";
+    options.forEach(function (opt) {
+      var o = document.createElement("option");
+      o.value = opt.value; o.textContent = opt.label;
+      node.appendChild(o);
+    });
+  }
+  function setupFilters() {
+    var crops = {};
+    S.forEach(function (s) { crops[s.crop_key] = s.crop_label; });
+    fillSelect($("f-crop"), [{ value: "", label: "Alle Kulturgruppen" }].concat(
+      Object.keys(crops).sort().map(function (k) { return { value: k, label: crops[k] }; })));
+    fillSelect($("f-state"), [
+      { value: "", label: "Alle Feld-Saisons" },
+      { value: "open", label: "Noch ohne Label" },
+      { value: "done", label: "Gelabelt" },
+      { value: "spot", label: "Stichprobe (" + BUNDLE.spot_check.length + ")" }
+    ]);
+    ["f-crop", "f-state"].forEach(function (id) { $(id).addEventListener("change", function () { applyFilters(true); }); });
+  }
+  function applyFilters(reset) {
+    var crop = $("f-crop").value, st = $("f-state").value;
+    state.filtered = S.filter(function (s) {
+      if (crop && s.crop_key !== crop) return false;
+      if (st === "open" && labelsOf(s).length) return false;
+      if (st === "done" && !labelsOf(s).length) return false;
+      if (st === "spot" && !SPOT[s.key]) return false;
+      return true;
+    });
+    if (reset || state.filtered.indexOf(current()) === -1) state.selected = 0;
+    renderAll();
+  }
+  function current() { return state.filtered[state.selected]; }
+  function summary(season) {
+    var labels = labelsOf(season);
+    if (!labels.length) return "ohne Label";
+    return labels.map(function (l) { return TYPE_BY_ID[l.type].label + (l.date ? " " + l.date.slice(5) : ""); }).join(" · ");
+  }
+  function renderList() {
+    var host = $("list");
+    host.innerHTML = "";
+    state.filtered.forEach(function (season, index) {
+      var row = document.createElement("button");
+      row.className = "row"; row.type = "button";
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-current", index === state.selected ? "true" : "false");
+      row.setAttribute("aria-selected", index === state.selected ? "true" : "false");
+      var mid = document.createElement("span");
+      mid.style.display = "grid"; mid.style.minWidth = "0";
+      var who = document.createElement("span");
+      who.className = "who";
+      who.textContent = "#" + season.id + " " + season.crop_label + " " + season.year;
+      var where = document.createElement("span");
+      where.className = "where";
+      where.textContent = summary(season);
+      mid.appendChild(who); mid.appendChild(where);
+      row.appendChild(mid);
+      if (SPOT[season.key]) {
+        var dot = document.createElement("span");
+        dot.className = "dot";
+        var verdict = state.spot[season.key];
+        dot.style.background = verdict ? "var(" + SPOT_VERDICTS.filter(function (v) { return v.id === verdict.verdict; })[0].color + ")" : "var(--ink-3)";
+        dot.title = "Stichprobe";
+        row.appendChild(dot);
+      }
+      row.addEventListener("click", function () { state.selected = index; renderAll(); });
+      host.appendChild(row);
+    });
+  }
+  function renderTiles() {
+    var done = 0, spotDone = 0;
+    S.forEach(function (s) { if (labelsOf(s).length) done++; if (state.spot[s.key] && state.spot[s.key].verdict) spotDone++; });
+    var host = $("tiles");
+    host.innerHTML = "";
+    [["Gelabelt", done + " / " + S.length], ["Stichprobe geprüft", spotDone + " / " + BUNDLE.spot_check.length]].forEach(function (t) {
+      var tile = document.createElement("div");
+      tile.className = "tile";
+      var label = document.createElement("span"); label.className = "eyebrow"; label.textContent = t[0];
+      var value = document.createElement("span"); value.className = "value"; value.textContent = t[1];
+      tile.appendChild(label); tile.appendChild(value);
+      host.appendChild(tile);
+    });
+  }
+
+  /* ---------------- chart ---------------- */
+
+  var PLOT = { left: 40, right: 14, top: 14, bottom: 26 };
+  function renderChart(season) {
+    var host = $("charts");
+    host.innerHTML = "";
+    var width = Math.max(host.clientWidth || 700, 420), height = 320;
+    var n = season.dates.length;
+    var t0 = Date.parse(season.dates[0]), t1 = Date.parse(season.dates[n - 1]);
+    var x = function (d) { return PLOT.left + (Date.parse(d) - t0) / (t1 - t0) * (width - PLOT.left - PLOT.right); };
+    var max = 6;
+    season.lai.forEach(function (v) { if (v !== null && v + 0.3 > max) max = v + 0.3; });
+    var y = function (v) { return PLOT.top + (1 - v / max) * (height - PLOT.top - PLOT.bottom); };
+    var svg = el("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height, role: "img",
+      "aria-label": "LAI-Kurve " + season.crop_label + " " + season.year });
+    for (var v = 0; v <= max; v += 1) {
+      svg.appendChild(el("line", { x1: PLOT.left, x2: width - PLOT.right, y1: y(v), y2: y(v), stroke: "var(--line)" }));
+      svg.appendChild(el("text", { x: PLOT.left - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 10, fill: "var(--ink-3)" }, String(v)));
+    }
+    season.dates.forEach(function (d) {
+      if (d.slice(8) <= "05") {
+        var first = d.slice(0, 8) + "01";
+        if (Date.parse(first) < t0) return;
+        svg.appendChild(el("line", { x1: x(first), x2: x(first), y1: PLOT.top, y2: height - PLOT.bottom, stroke: "var(--line-strong)" }));
+        svg.appendChild(el("text", { x: x(first) + 3, y: height - 8, "font-size": 10, fill: "var(--ink-3)" }, first.slice(0, 7)));
+      }
+    });
+    var band = season.band;
+    if (band && band.p10) {
+      var upper = [], lower = [], mid = [];
+      season.dates.forEach(function (d, i) {
+        if (band.p10[i] === null || band.p90[i] === null) return;
+        upper.push(x(d) + "," + y(band.p90[i]));
+        lower.unshift(x(d) + "," + y(band.p10[i]));
+        mid.push(x(d) + "," + y(band.p50[i]));
+      });
+      svg.appendChild(el("polygon", { points: upper.concat(lower).join(" "), fill: "var(--band)" }));
+      svg.appendChild(el("polyline", { points: mid.join(" "), fill: "none", stroke: "var(--s1)", "stroke-width": 1.2, opacity: 0.7 }));
+    }
+    var points = [];
+    season.dates.forEach(function (d, i) { if (season.lai[i] !== null) points.push([d, season.lai[i]]); });
+    svg.appendChild(el("polyline", { points: points.map(function (p) { return x(p[0]) + "," + y(p[1]); }).join(" "),
+      fill: "none", stroke: "var(--ink)", "stroke-width": 1.4 }));
+    points.forEach(function (p) {
+      var c = el("circle", { cx: x(p[0]), cy: y(p[1]), r: 2.8, fill: "var(--ink)" });
+      c.appendChild(el("title", {}, p[0] + ": LAI " + p[1]));
+      svg.appendChild(c);
+    });
+    labelsOf(season).forEach(function (label) {
+      if (!label.date) return;
+      var color = "var(" + TYPE_BY_ID[label.type].color + ")";
+      svg.appendChild(el("line", { x1: x(label.date), x2: x(label.date), y1: PLOT.top, y2: height - PLOT.bottom,
+        stroke: color, "stroke-width": 2, "stroke-dasharray": "4 3" }));
+      svg.appendChild(el("text", { x: x(label.date) + 3, y: PLOT.top + 10, "font-size": 10, fill: color }, TYPE_BY_ID[label.type].label));
+    });
+    svg.addEventListener("click", function (event) {
+      var box = svg.getBoundingClientRect();
+      var frac = (event.clientX - box.left - PLOT.left) / (box.width - PLOT.left - PLOT.right);
+      if (frac < 0 || frac > 1) return;
+      $("l-date").value = new Date(t0 + frac * (t1 - t0)).toISOString().slice(0, 10);
+    });
+    host.appendChild(svg);
+  }
+
+  /* ---------------- detail, form, spot-check ---------------- */
+
+  function renderMeta(season) {
+    var host = $("meta");
+    host.innerHTML = "";
+    [["Kultur", season.crop_name || "—"], ["Gruppe", season.crop_label], ["Bundesland", season.bundesland || "—"],
+     ["Feld-Saison", season.key], ["Koordinate", season.lat.toFixed(4) + ", " + season.lon.toFixed(4)]].forEach(function (e) {
+      var wrap = document.createElement("div");
+      var label = document.createElement("span"); label.className = "eyebrow"; label.textContent = e[0];
+      var value = document.createElement("span"); value.className = "v"; value.textContent = e[1];
+      wrap.appendChild(label); wrap.appendChild(value);
+      host.appendChild(wrap);
+    });
+  }
+  function renderLabels(season) {
+    var body = $("labels-table").querySelector("tbody");
+    body.innerHTML = "";
+    labelsOf(season).forEach(function (label, index) {
+      var row = document.createElement("tr");
+      [TYPE_BY_ID[label.type].label, label.date || "—", CONFIDENCE_LABEL[label.confidence] || label.confidence,
+       label.labeller + " · " + label.labelled_on, label.note || ""].forEach(function (text) {
+        var cell = document.createElement("td"); cell.textContent = text; row.appendChild(cell);
+      });
+      var cell = document.createElement("td");
+      var remove = document.createElement("button");
+      remove.className = "ghost"; remove.type = "button"; remove.textContent = "entfernen";
+      remove.addEventListener("click", function () {
+        var next = labelsOf(season).slice(); next.splice(index, 1);
+        setLabels(season, next); renderAll();
+      });
+      cell.appendChild(remove); row.appendChild(cell);
+      body.appendChild(row);
+    });
+  }
+  function renderTypes() {
+    var host = $("types");
+    host.innerHTML = "";
+    TYPES.forEach(function (type) {
+      var button = document.createElement("button");
+      button.type = "button"; button.className = "verdict";
+      button.setAttribute("aria-pressed", state.type === type.id ? "true" : "false");
+      var dot = document.createElement("span"); dot.className = "dot"; dot.style.background = "var(" + type.color + ")";
+      button.appendChild(dot);
+      button.appendChild(document.createTextNode(type.label));
+      var key = document.createElement("kbd"); key.textContent = type.key; button.appendChild(key);
+      button.addEventListener("click", function () { state.type = type.id; renderTypes(); });
+      host.appendChild(button);
+    });
+  }
+  function addLabel() {
+    var season = current();
+    if (!season) return;
+    if (!state.type) { $("form-status").textContent = "erst einen Typ wählen"; return; }
+    var dateValue = state.type === "none" ? null : $("l-date").value;
+    if (state.type !== "none" && !dateValue) { $("form-status").textContent = "ein Ereignis braucht ein Datum"; return; }
+    var next = labelsOf(season).filter(function (l) { return state.type === "none" ? false : l.type !== "none"; });
+    next.push({ type: state.type, date: dateValue, confidence: $("l-confidence").value,
+      labeller: $("labeller").value || "user", labelled_on: today(), note: $("l-note").value });
+    setLabels(season, next);
+    state.type = null; $("l-note").value = ""; $("form-status").textContent = "hinzugefügt";
+    renderAll();
+  }
+  function renderSpot(season) {
+    var card = $("spot-card");
+    card.hidden = !SPOT[season.key];
+    if (card.hidden) return;
+    var host = $("spot-verdicts");
+    host.innerHTML = "";
+    var currentVerdict = state.spot[season.key] ? state.spot[season.key].verdict : null;
+    SPOT_VERDICTS.forEach(function (verdict) {
+      var button = document.createElement("button");
+      button.type = "button"; button.className = "verdict";
+      button.setAttribute("aria-pressed", currentVerdict === verdict.id ? "true" : "false");
+      var dot = document.createElement("span"); dot.className = "dot"; dot.style.background = "var(" + verdict.color + ")";
+      button.appendChild(dot);
+      button.appendChild(document.createTextNode(verdict.label));
+      var key = document.createElement("kbd"); key.textContent = verdict.key; button.appendChild(key);
+      button.addEventListener("click", function () { spotVerdict(verdict.id); });
+      host.appendChild(button);
+    });
+    $("spot-note").value = state.spot[season.key] ? (state.spot[season.key].note || "") : "";
+  }
+  function spotVerdict(id) {
+    var season = current();
+    if (!season || !SPOT[season.key]) return;
+    var entry = state.spot[season.key] || {};
+    entry.verdict = entry.verdict === id ? null : id;
+    state.spot[season.key] = entry;
+    persist(); renderAll();
+  }
+  function renderAll() {
+    renderTiles();
+    renderList();
+    var season = current();
+    if (!season) { $("d-title").textContent = "Keine Feld-Saison passt auf diese Filter"; $("charts").innerHTML = ""; return; }
+    $("d-eyebrow").textContent = "#" + season.id + " · " + season.dates[0] + " bis " + season.dates[season.dates.length - 1];
+    $("d-title").textContent = season.crop_label + " " + season.year + " — " + (season.bundesland || "");
+    renderMeta(season);
+    renderChart(season);
+    renderLabels(season);
+    renderTypes();
+    renderSpot(season);
+  }
+
+  /* ---------------- export ---------------- */
+
+  function quote(text) { return '"' + String(text || "").replace(/"/g, '""') + '"'; }
+  function labelsCsv() {
+    var lines = ["key,crop_key,type,date,confidence,labeller,labelled_on,note"];
+    S.forEach(function (season) {
+      labelsOf(season).forEach(function (l) {
+        lines.push([season.key, season.crop_key, l.type, l.date || "", l.confidence, l.labeller, l.labelled_on, quote(l.note)].join(","));
+      });
+    });
+    return lines.join("\n") + "\n";
+  }
+  function spotCsv() {
+    var lines = ["id,key,labels,verdict,note"];
+    S.forEach(function (season) {
+      if (!SPOT[season.key]) return;
+      var entry = state.spot[season.key] || {};
+      lines.push([season.id, season.key, quote(summary(season)), entry.verdict || "", quote(entry.note)].join(","));
+    });
+    return lines.join("\n") + "\n";
+  }
+  function save(filename, data) {
+    if (window.claude && window.claude.use) {
+      window.claude.use("downloads").then(function (downloads) {
+        if (!downloads) throw new Error("none");
+        return downloads.save({ filename: filename, data: data }).then(function () { setStatus(filename + " gesichert"); });
+      }).catch(function () { setStatus("Sichern hier nicht verfügbar"); });
+      return;
+    }
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([data], { type: "text/csv" }));
+    link.download = filename;
+    link.click();
+    setStatus(filename + " gesichert");
+  }
+
+  /* ---------------- wiring ---------------- */
+
+  function step(delta) {
+    if (!state.filtered.length) return;
+    state.selected = Math.max(0, Math.min(state.filtered.length - 1, state.selected + delta));
+    renderAll();
+  }
+  function setupKeys() {
+    document.addEventListener("keydown", function (event) {
+      var tag = event.target && event.target.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+      if (event.key === "ArrowDown" || event.key === "j") { event.preventDefault(); step(1); }
+      else if (event.key === "ArrowUp" || event.key === "k") { event.preventDefault(); step(-1); }
+      else if (event.key === "Enter") { addLabel(); }
+      else {
+        TYPES.forEach(function (t) { if (event.key === t.key) { state.type = t.id; renderTypes(); } });
+        SPOT_VERDICTS.forEach(function (v) { if (event.key === v.key) spotVerdict(v.id); });
+      }
+    });
+    $("add").addEventListener("click", addLabel);
+    $("spot-note").addEventListener("input", function () {
+      var season = current();
+      if (!season) return;
+      var entry = state.spot[season.key] || {};
+      entry.note = $("spot-note").value;
+      state.spot[season.key] = entry;
+      persist();
+    });
+    $("labeller").addEventListener("change", persist);
+    $("export-labels").addEventListener("click", function () { save("event_labels.csv", labelsCsv()); });
+    $("export-spot").addEventListener("click", function () { save("event_labels_spotcheck.csv", spotCsv()); });
+    window.addEventListener("resize", function () { var s = current(); if (s) renderChart(s); });
+  }
+
+  function boot() {
+    $("provenance").textContent = S.length + " Feld-Saisons, geschichtet nach Kulturgruppe gezogen. " +
+      "Kalenderband: " + BUNDLE.band_source + ". Erstellt " + BUNDLE.generated +
+      ". Die Regel-Erkennung wird hier bewusst nicht gezeigt: die Labels sind ihr Prüfstein.";
+    bootstrapStorage();
+    setupFilters();
+    setupKeys();
+    applyFilters(true);
+  }
+
+  boot();
+})();
+</script>
