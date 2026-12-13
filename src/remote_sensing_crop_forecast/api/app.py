@@ -488,15 +488,15 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
     available without torch.
     """
     import numpy as np
-    import pandas as pd
 
-    from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
-    from remote_sensing_crop_forecast.forecast.correction import field_memory, window_covariates
-    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
-    from remote_sensing_crop_forecast.forecast.season_model import (
-        CORRECTION_TARGET,
-        CropSeasonForecaster,
+    from remote_sensing_crop_forecast.forecast.correction import window_covariates
+    from remote_sensing_crop_forecast.forecast.field_outlook import (
+        FieldSeries,
+        OffSeasonError,
+        OutlookSettings,
+        field_outlook,
     )
+    from remote_sensing_crop_forecast.forecast.season_model import CORRECTION_TARGET
 
     model = _season_model()
     profile = None if model is None else model.profile_for(request.snar_code)
@@ -516,48 +516,40 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
                 }
             )
     grid_dates, grid_values = _to_regular_grid(request.dates, request.values, step)
-    horizon = request.horizon or _steps_to_season_end(
-        grid_dates[-1], profile.calendar.horizon_end, step
-    )
-    capped = not request.horizon and horizon == MAX_HORIZON
     # The site covariates plus whatever the model's feature groups read (ADR-0010).
     groups = model.correction.groups if model.correction is not None else ()
     covariate_names = window_covariates(groups)
     model_dates, model_values, covariates, crop_history, field_errors = _field_context(
         request, profile.crop, grid_dates, step, covariate_names
     )
-    observed = np.array([v is not None and np.isfinite(v) for v in model_values], dtype=float)
-    context = np.asarray([_interpolate_interior(model_values)], dtype=float)
-    timestamps = pd.DatetimeIndex(
-        [pd.Timestamp(d) for d in model_dates]
-        + [pd.Timestamp(grid_dates[-1] + step * (i + 1)) for i in range(horizon)]
-    )
-
-    from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
-
-    window = ForecastWindow(
-        target_context=context,
-        target_horizon=np.full((1, horizon), np.nan),
-        future_full=None,
-        target_names=(request.metric,),
-        timestamps=timestamps,
-        observed_context=observed,
-        observed_horizon=np.zeros(horizon),
-        latitude=request.lat or 0.0,
-        longitude=request.lon or 0.0,
-        snar_code=request.snar_code,
-        crop_history=crop_history,
-        past_context=covariates,
-        past_covariate_names=covariate_names if covariates is not None else (),
-    )
 
     try:
         tirex = _tirex()
     except ImportError:
         tirex = None
-    forecaster = CropSeasonForecaster(model, tirex)
-    quantiles = forecaster.predict(window)[0]
-    if not np.isfinite(quantiles).all():
+    try:
+        outlook = field_outlook(
+            FieldSeries(
+                dates=model_dates,
+                values=model_values,
+                covariates=covariates,
+                covariate_names=covariate_names,
+                latitude=request.lat or 0.0,
+                longitude=request.lon or 0.0,
+            ),
+            request.snar_code,
+            model,
+            as_of=grid_dates[-1],
+            crop_history=crop_history,
+            settings=OutlookSettings(
+                metric=request.metric,
+                step_days=request.freq_days,
+                horizon=request.horizon or None,
+                max_horizon=MAX_HORIZON,
+            ),
+            tirex=tirex,
+        )
+    except OffSeasonError as exc:
         # The calendar has no value on these dates at all — deep in the off-season.
         # Not "no calendar": handing over to the raw path would claim exactly that.
         label = profile.calendar.label.lower()
@@ -568,17 +560,16 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
                 f"has no data. End the date range inside the season (it ends on "
                 f"{date(2001, *profile.calendar.horizon_end):%d %B})."
             ),
-        )
-    calendar = climatology_curve(profile.climatology, request.metric, timestamps[-horizon:])
+        ) from exc
+    horizon = len(outlook.dates)
+    capped = not request.horizon and horizon == MAX_HORIZON
 
     last_observed = next(
         (v for v in reversed(grid_values) if v is not None and np.isfinite(v)), 0.0
     )
     label = profile.calendar.label
-    corrected = forecaster.corrects(window)
-    _, memory_seasons = field_memory(
-        window, window.crop_history, model.climatologies(), request.metric
-    )
+    corrected = outlook.corrected
+    memory_seasons = outlook.memory_seasons
     kind: Literal["crop_season", "crop_calendar"] = "crop_season" if corrected else "crop_calendar"
     if corrected:
         note = (
@@ -641,32 +632,23 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
         )
 
     return ForecastResponse(
-        dates=list(timestamps[-horizon:].date),
+        dates=list(outlook.dates),
         context_dates=grid_dates,
         context=[None if v is None else round(v, 4) for v in grid_values],
-        median=[round(float(v), 4) for v in quantiles[MEDIAN_INDEX]],
-        lower=[round(float(v), 4) for v in quantiles[0]],
-        upper=[round(float(v), 4) for v in quantiles[-1]],
+        median=[round(float(v), 4) for v in outlook.median],
+        lower=[round(float(v), 4) for v in outlook.lower],
+        upper=[round(float(v), 4) for v in outlook.upper],
         baseline=[round(float(last_observed), 4)] * horizon,
         model=kind,
         crop_calendar=profile.crop,
         crop_label=label,
-        calendar_median=[None if not np.isfinite(v) else round(float(v), 4) for v in calendar],
+        calendar_median=[
+            None if not np.isfinite(v) else round(float(v), 4) for v in outlook.calendar_median
+        ],
         memory_seasons=memory_seasons if corrected else None,
         hindcast_from=hindcast_from,
         note=note,
     )
-
-
-def _steps_to_season_end(last: date, horizon_end: tuple[int, int], step: timedelta) -> int:
-    """Steps from `last` to the crop's season end in that year; a short default when
-    the season is already over (a forecast of stubble to the end of the year helps
-    nobody, but the client asked for one). Capped at the longest horizon a client may
-    ask for explicitly, so a 1-day step cannot turn into a year of TiRex-2 steps."""
-    end = date(last.year, *horizon_end)
-    if end <= last:
-        return 6
-    return min(MAX_HORIZON, max(1, -(-(end - last).days // step.days)))
 
 
 #: Context the hindcast keeps before its forecast date, at the least.
@@ -1152,16 +1134,14 @@ def _site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any
 
 def _interpolate_interior(values: list[float | None]) -> list[float]:
     """Fill gaps between observations linearly; leave the steps before the first and
-    after the last observation empty, as the training windows had them."""
+    after the last observation empty, as the training windows had them. The field
+    outlook does this to every season forecast's context."""
     import numpy as np
 
+    from remote_sensing_crop_forecast.forecast.field_outlook import interpolate_interior
+
     array = np.asarray([np.nan if v is None else v for v in values], dtype=float)
-    finite = np.flatnonzero(np.isfinite(array))
-    if finite.size == 0:
-        return [float("nan")] * len(values)
-    inside = np.arange(finite[0], finite[-1] + 1)
-    array[inside] = np.interp(inside, finite, array[finite])
-    return [float(v) for v in array]
+    return [float(v) for v in interpolate_interior(array)]
 
 
 def _to_regular_grid(

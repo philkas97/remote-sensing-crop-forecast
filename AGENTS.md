@@ -104,6 +104,7 @@ src/remote_sensing_crop_forecast/
     features.py    FeatureSpec — the one object an experiment varies
     crops.py       Crop calendars: SNAR codes grouped by timing, origins, season end
     season_model.py  The season forecaster: anchored crop calendar + learned correction
+    field_outlook.py The field outlook: the one entry point for a field on an as-of date (ADR-0015)
     correction.py  Its correction: features, field memory, trees as plain arrays
     feature_groups.py  Optional correction inputs, off in the shipped model (ADR-0010)
     phenology.py   Thermal time per crop (Wang-Engel), vernalisation — pure
