@@ -12,14 +12,14 @@ Integration branch: `v3/practical`.
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
-| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | doing |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
-| T11 | More fields for weak crops: sample and collect | — | doing |
+| T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
-| T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
+| T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
@@ -177,6 +177,63 @@ enter the fit in T16 under the data rule. Report a shortfall if INVEKOS has too 
 Done when: the sampling command and its counts are documented, the collection runs,
 and its log path is recorded here.
 
+**Sampling (2026-12-13, branch `v3/practical-t11`).** `build_sites.py sample` gained
+`--exclude DIR...`: a parcel that holds a site of those datasets, or a site drawn
+earlier in the same run, is never drawn, so the new sites are other fields, not the
+old ones under new ids. Reference years 2021, 2023, 2024, 2025 instead of the
+planner's 2021 and 2023: a site drawn for a small crop carries it in about one season
+(planner: 1.1–1.4 seasons per site), so drawing only in fit years would add almost no
+test seasons. Seed 11; INVEKOS responses are cached, so a rerun draws the same sites.
+Commands: `data/extra_v3_sample.sh` (`--all` redraws pulses too), in order, each
+excluding `data/sites data/wheat data/extra_legume data/extra_oilseed
+data/extra_root_crop data/extra_spring_cereal` and the new datasets before it:
+
+```
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_pulses sample \
+    --groups legume --snar-codes 201 202 208 212 622 625 --per-group 25 \
+    --reference-years 2021 2023 2024 2025 --stratum extra_v3_pulses \
+    --years 2019 2020 2021 2022 2023 2024 2025 2026 --seed 11 --exclude <old>
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_potato sample \
+    --groups root_crop --snar-codes 513 519 524 525 --per-group 15 ... \
+    --exclude <old> data/extra_v3_pulses
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_rapeseed sample \
+    --groups oilseed --snar-codes 301 302 --per-group 10 ... \
+    --exclude <old> data/extra_v3_pulses data/extra_v3_potato
+```
+
+| Dataset | Sites (asked) | Drawn per reference year 2021/23/24/25 | Crop seasons 2019–23 / 2024–26 |
+|---|---|---|---|
+| `data/extra_v3_pulses` | 39 (100) | 25 / 11 / 0 / 3 | 40 / 5 |
+| `data/extra_v3_potato` | 60 (60) | 15 / 15 / 15 / 15 | 53 / 41 |
+| `data/extra_v3_rapeseed` | 40 (40) | 10 / 10 / 10 / 10 | 34 / 23 |
+
+No site id is shared with the 488 existing sites; the nearest new site lies 454 m from
+an old one and 262 m from another new one.
+
+**Pulses shortfall: our code list, not INVEKOS.** Since 2023 INVEKOS codes peas as
+213 (WINTERKÖRNERERBSEN) and 214 (SOMMERKÖRNERERBSEN) and field beans as 211
+(WINTERACKERBOHNEN) and 212; 201 (KÖRNERERBSEN) and 202 (ACKERBOHNEN) end in 2022
+(counted over the cached INVEKOS responses: 2023 has ~1400 parcels coded 213/214, none
+coded 201). INVEKOS has the fields.
+`CROP_GROUPS` (`sources/crop.py`) and the pulses calendar know only 201 202 208 212
+622 625, so peas from 2023 on and winter field beans belong to no group: the sampler
+cannot draw them (2024: 0 of 25), and the backtest has no pulse windows for them, which
+is why pulses have so few test forecasts. Seed potato 527 (SAATKARTOFFELN) is
+unmapped likewise. Adding 211 213 214 to `legume`/pulses (and 527 to potato) changes
+the crop covariate and the windows of existing sites, so it is a decision for T16, not
+part of this ticket; after it, a top-up draw with `--exclude ... data/extra_v3_pulses`
+reaches the 100. The collected series do not depend on the code list.
+
+**Collection.** Started 2026-12-13 13:22 as one detached process, PID 45046
+(`nohup nice -n 10 sh data/extra_v3_collect.sh > data/extra_v3_collect.log 2>&1 &`),
+which runs `build_sites.py --out-dir <dir> collect --fill-2022 --workers 5 --years
+2019 … 2026 --end 2026-11-30` for pulses, potato, rapeseed one after the other. Logs:
+`data/extra_v3_collect.log` (start and end of each dataset) and
+`data/extra_v3_<crop>/collect.log`, all under
+`../rscf-release/data/`. About 10 h for
+139 sites at the measured Sentinel-2 ceiling; longer while the pixel collection
+shares it. Resumable: rerun the script after an interruption.
+
 ## T12 — API fields and field explorer
 
 From T4: after a detected harvest the field outlook's fan is empty; the API must say the season has ended instead of returning an empty forecast. From T13: the explorer must send `parcel_id`.
@@ -219,6 +276,10 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T11: since 2023 peas are SNAR 213/214 and field beans 211, and no crop group maps them; that is why only 39 of 100 pulse fields could be drawn. Mapping them changes existing windows: decide with the user, then draw the rest.
+
+From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
 
 The shipped model: fitted on all origins with the extra fields (data rule), the band
 method from T3, the fine-tune only if T15 passed, the productivity index only if T10
