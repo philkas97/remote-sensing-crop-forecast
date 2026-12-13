@@ -117,8 +117,11 @@ bringt der Neustart der Prognose nach einem Ereignis?
 **Grundlage.** 332 Labels auf 300 Feld-Saisonen (`docs/results/event_labels.csv`):
 36 Schnitte, 248 Ernten, 17 Neuansaaten/kahle Felder, 15 ungeklärte Einbrüche,
 16 Feld-Saisonen ohne Ereignis. Viele Labels sind unsicher (Konfidenz hoch 52,
-mittel 124, niedrig 156), alle stammen von einem Labeller, und die Stichprobe des
-Nutzers (T6) steht noch aus; die Übereinstimmung wird nachgetragen. Die Regeln lesen
+mittel 124, niedrig 156), alle stammen von einem Labeller. Der Nutzer hat die
+Stichprobe (T6) durchgesehen und die Labels im Ganzen bestätigt, aber kein Urteil je
+Fall abgegeben; bei manchen Feldern ist aus der Kurve nicht zu erkennen, was passiert
+ist. Eine Übereinstimmungsquote gibt es deshalb nicht; die Trefferquoten oben sind
+gegen Labels eines einzelnen Labellers gemessen. Die Regeln lesen
 jede Feld-Saison bis zum Saisonende ihrer Kultur, mit den Kalendern von v2s
 bewertetem Modell (Fit 2019–2023, `crop_season_extra/scored_model.json`).
 

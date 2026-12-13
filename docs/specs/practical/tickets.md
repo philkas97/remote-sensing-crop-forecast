@@ -11,7 +11,7 @@ Integration branch: `v3/practical`.
 | T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | doing |
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
-| T6 | User spot-check of 30 labels | T5 | waiting |
+| T6 | User spot-check of 30 labels | T5 | done (labels accepted as a whole; no per-case verdicts; some fields unreadable) |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | done |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
@@ -276,6 +276,8 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T6: the user accepted the labels as a whole but gave no per-case verdicts; some fields cannot be read from the curve at all. Report detection also on high- and medium-confidence labels only, and say that one labeller made them.
 
 From T8: the harvest range covers 0.68 (grain maize 0.50) of an intended 0.80; any widening is chosen on the fit seasons. Silage maize peak is 34 days off. The T8 backtest read dates outside the field outlook and without restarts; the final run must go through the field outlook.
 
