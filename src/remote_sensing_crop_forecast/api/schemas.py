@@ -7,7 +7,7 @@ should not be able to force a change in the domain model.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -143,6 +143,11 @@ class ForecastRequest(BaseModel):
         "crop rotation and history for the season forecast's correction",
     )
     lon: float | None = Field(default=None, ge=-180, le=180)
+    parcel_id: str | None = Field(
+        default=None,
+        description="INVEKOS parcel id (`geo_id`), if the client knows it. Used only to "
+        "find this field's precomputed outlook; `lat`/`lon` find it too.",
+    )
     use_weather: bool = Field(
         default=False,
         description="Feed weather as past covariates when lat/lon are supplied. Only on "
@@ -180,6 +185,12 @@ class ForecastResponse(BaseModel):
         "the forecast was then made from this calendar forecast date, with only the "
         "observations up to it — what the forecast would have said then. The "
         "observations after it are the truth to compare against.",
+    )
+    precomputed_at: datetime | None = Field(
+        default=None,
+        description="Set when the season forecast came from the weekly precompute "
+        "(`scripts/precompute_outlooks.py`) rather than live: when it was computed. "
+        "Served only when it saw the same latest scene as the request.",
     )
     covariates: list[str] = Field(
         default_factory=list,
