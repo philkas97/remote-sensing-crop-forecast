@@ -10,7 +10,7 @@ Integration branch: `v3/practical`.
 | T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | doing |
 | T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | doing |
-| T5 | Event labels: sample, labelling page, ~300 labels | — | doing |
+| T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
