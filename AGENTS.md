@@ -39,6 +39,7 @@ uv run uvicorn remote_sensing_crop_forecast.api.app:app --reload   # explorer ba
 cd frontend && npm run dev    # explorer frontend, http://localhost:5173
 uv run rscf --help             # CLI
 uv run python scripts/warm_cache.py       # pre-fetch points before experimenting
+uv run --extra forecast python scripts/precompute_outlooks.py   # weekly: outlooks of config/known_fields.json for the API
 uv run python scripts/build_dataset.py sample    # v2: draw point-seasons
 uv run python scripts/build_dataset.py collect   # v2: fetch every point's season (hours)
 uv run python scripts/build_sites.py sample      # v3: draw sites + their crop rotation
@@ -97,6 +98,7 @@ src/remote_sensing_crop_forecast/
   api/
     app.py         FastAPI endpoints: parcels, grid, forecast
     schemas.py     Wire format, deliberately separate from models.py
+    precomputed.py Weekly field outlooks of known fields: file format, freshness, run
   zones.py         Management zones inside one field — pure, over a FieldGrid
   subseasonal.py   Weekly outlooks: regions, quintiles, RPS, baselines — pure
   subseasonal_calibration.py  Ensembles onto quintile probabilities, one normal scale — pure
@@ -104,6 +106,7 @@ src/remote_sensing_crop_forecast/
     features.py    FeatureSpec — the one object an experiment varies
     crops.py       Crop calendars: SNAR codes grouped by timing, origins, season end
     season_model.py  The season forecaster: anchored crop calendar + learned correction
+    field_outlook.py The field outlook: the one entry point for a field on an as-of date (ADR-0015)
     correction.py  Its correction: features, field memory, trees as plain arrays
     feature_groups.py  Optional correction inputs, off in the shipped model (ADR-0010)
     phenology.py   Thermal time per crop (Wang-Engel), vernalisation — pure
@@ -112,6 +115,7 @@ src/remote_sensing_crop_forecast/
     relational.py  Scoring the pattern inside a field, with the level removed
     dataset.py     Bundles → supervised ForecastWindows
     crop_cycle.py  Emergence, canopy collapse, regime of a window (standing / post-harvest)
+    events.py      Management events by rule: cut, harvest, re-sowing, unexplained drop
     quality.py     Spike rejection that preserves management events
     scaling.py     Normalisation fitted on context only
     baselines.py   Persistence, context mean, linear trend, double logistic, climatology
@@ -289,7 +293,7 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 | **LAI** | Leaf area index, m² leaf per m² ground — our primary forecast target |
 | **FAPAR** | Fraction of absorbed photosynthetically active radiation |
 | **Growth phase** | `green_up`, `stable` or `senescence`; results are stratified by it |
-| **Management event** | Ploughing, cutting or harvest — a real step in the series that spike rejection must preserve |
+| **Management event** | Ploughing, cutting, harvest or re-sowing — a real step in the series that spike rejection must preserve (`forecast/events.py`) |
 
 ## Agent skills
 

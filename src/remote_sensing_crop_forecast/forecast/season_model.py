@@ -64,6 +64,14 @@ CORRECTION_TARGET = "lai"
 #: variable can physically take.
 NON_NEGATIVE_TARGETS = frozenset({"lai", "cire", "fapar", "fcover"})
 
+#: Which forecast origins the correction and the band were fitted on: the three named
+#: origins per crop (v1, v2), or every grid step of the crop's season (v3, a forecast
+#: from any day; `dataset.windows_at_origins(every_step=True)`).
+ORIGIN_SETS = ("named", "all")
+#: How the band scales are fitted (`correction.fit_band_scales`): one per crop, or
+#: one per crop and lead bucket.
+BAND_METHODS = ("per_crop", "per_crop_lead")
+
 
 @dataclass
 class CropProfile:
@@ -89,7 +97,11 @@ class CropSeasonModel:
         correction: TreeEnsemble | None = None,
         band_scales: Mapping[str, float | list[float]] | None = None,
         crop_corrections: Mapping[str, TreeEnsemble] | None = None,
+        origins: str = "named",
+        band_method: str | None = None,
     ) -> None:
+        if origins not in ORIGIN_SETS:
+            raise ValueError(f"unknown origin set {origins!r}")
         self.profiles = dict(profiles)
         self.correction = correction
         #: Crop key -> a correction fitted for that crop alone (v2), used instead of
@@ -98,6 +110,17 @@ class CropSeasonModel:
         #: Crop key -> how much the corrected band is widened around its median, so
         #: that it holds 80 % of out-of-fold truths (`correction.fit_band_scales`).
         self.band_scales = dict(band_scales or {})
+        #: The origins the correction and the band were fitted on (`ORIGIN_SETS`). A
+        #: file without the key is v2's: fitted on the named origins.
+        self.origins = origins
+        #: How the band scales were fitted (`BAND_METHODS`). Read off the scales when
+        #: not given, which is what a v2 file needs.
+        if band_method is None:
+            per_lead = any(isinstance(v, list) for v in self.band_scales.values())
+            band_method = "per_crop_lead" if per_lead else "per_crop"
+        if band_method not in BAND_METHODS:
+            raise ValueError(f"unknown band method {band_method!r}")
+        self.band_method = band_method
 
     def correction_for(self, crop: str) -> TreeEnsemble | None:
         """The crop's own correction if it has one, else the shared one."""
@@ -127,6 +150,8 @@ class CropSeasonModel:
             "created": date.today().isoformat(),
             "correction": None if self.correction is None else self.correction.to_dict(),
             "band_scales": self.band_scales,
+            "origins": self.origins,
+            "band_method": self.band_method,
             "profiles": {
                 key: {
                     "timescale_days": profile.timescale_days,
@@ -180,6 +205,8 @@ class CropSeasonModel:
                 for key, raw in payload.get("crop_corrections", {}).items()
                 if key in CROP_CALENDARS
             },
+            origins=str(payload.get("origins", "named")),
+            band_method=payload.get("band_method"),
         )
 
     def save(self, path: Path | str) -> None:
@@ -379,8 +406,10 @@ def _batch(forecaster: Any, windows: list[ForecastWindow]) -> list[np.ndarray]:
 
 
 __all__ = [
+    "BAND_METHODS",
     "CORRECTION_TARGET",
     "DEFAULT_MODEL_FILE",
+    "ORIGIN_SETS",
     "CropProfile",
     "CropSeasonForecaster",
     "CropSeasonModel",

@@ -6,20 +6,20 @@ Integration branch: `v3/practical`.
 
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
-| T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | todo |
-| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | todo |
-| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
-| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | todo |
-| T5 | Event labels: sample, labelling page, ~300 labels | — | todo |
+| T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
+| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | done (refit fails ADR-0014; v2 fit kept, scored on all origins) |
+| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | doing |
+| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
+| T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
-| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
-| T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
-| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | todo |
-| T10 | Productivity index test against official yields | — | todo |
-| T11 | More fields for weak crops: sample and collect | — | todo |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
+| T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
+| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
+| T10 | Productivity index test against official yields | — | done (failed: not shipped) |
+| T11 | More fields for weak crops: sample and collect | — | doing |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
-| T13 | Weekly precompute for known fields, served by the API | T1 | todo |
-| T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
+| T13 | Weekly precompute for known fields, served by the API | T1 | done |
+| T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
@@ -69,6 +69,8 @@ full run is done in permitted hours, and its result is a row in a new
 `docs/research/v3-experiments.md` with the ADR-0014 verdict.
 
 ## T3 — Band that holds
+
+Base after T2: the shipped v2 fit, scored on all origins (refitting on all origins failed ADR-0014, `v3-experiments.md` row 1). Its band covers 0.861 pooled on all origins.
 
 Coverage of the 80 % band per crop on the test seasons. Criterion: every crop with at
 least 50 test forecasts in [75 %, 85 %], pooled CRPS not significantly worse than v2.
@@ -234,6 +236,8 @@ shares it. Resumable: rerun the script after an interruption.
 
 ## T12 — API fields and field explorer
 
+From T4: after a detected harvest the field outlook's fan is empty; the API must say the season has ended instead of returning an empty forecast. From T13: the explorer must send `parcel_id`.
+
 The forecast response gains optional fields: events, crop dates, alert. Existing
 fields unchanged. The field explorer draws events on the curve, lists the dates with
 their range, and shows the alert with since-when.
@@ -242,6 +246,8 @@ Done when: API contract tests for the new fields and for an old request, and the
 frontend builds and shows the three on a known field.
 
 ## T13 — Weekly precompute
+
+Done 05ae625. Open for T12: the explorer must send `parcel_id`; `history_years` is not part of the match.
 
 A script computes the field outlook for known fields (the parcels the explorer has
 served or a configured list) into a file the API serves; unknown fields are computed
@@ -270,6 +276,8 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
 
 The shipped model: fitted on all origins with the extra fields (data rule), the band
 method from T3, the fine-tune only if T15 passed, the productivity index only if T10
