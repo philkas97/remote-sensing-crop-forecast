@@ -13,7 +13,7 @@ Integration branch: `v3/practical`.
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
-| T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
+| T8 | Crop dates in the field outlook + date error metric | T1, T2 | done |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
@@ -276,6 +276,8 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+From T8: the harvest range covers 0.68 (grain maize 0.50) of an intended 0.80; any widening is chosen on the fit seasons. Silage maize peak is 34 days off. The T8 backtest read dates outside the field outlook and without restarts; the final run must go through the field outlook.
 
 From T11: since 2023 peas are SNAR 213/214 and field beans 211, and no crop group maps them; that is why only 39 of 100 pulse fields could be drawn. Mapping them changes existing windows: decide with the user, then draw the rest.
 
