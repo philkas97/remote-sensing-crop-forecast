@@ -28,6 +28,17 @@ class Settings(BaseSettings):
         "immutable, but recent dates get revised, so we do not cache forever.",
     )
 
+    # --- Weekly precompute (scripts/precompute_outlooks.py) ---------------------
+    known_fields_file: Path = Field(
+        default=Path("config/known_fields.json"),
+        description="The fields the weekly precompute computes the field outlook for.",
+    )
+    outlook_file: Path = Field(
+        default=Path("data/outlooks/field_outlooks.json"),
+        description="Where the precompute writes the outlooks and the API reads them; "
+        "a missing file means every forecast is computed live.",
+    )
+
     # --- HTTP --------------------------------------------------------------------
     http_timeout: float = 60.0
     http_retries: int = 4
