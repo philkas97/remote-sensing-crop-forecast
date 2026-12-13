@@ -21,7 +21,7 @@ Integration branch: `v3/practical`.
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
-| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | doing |
+| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 sites, collection queued after T11) |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
 Rules for every ticket:
@@ -307,3 +307,21 @@ The user decided on 2026-12-13, after T7 and T11:
 
 Acceptance: the event tests show re-sowing as `flag`; the crop-group tests cover the
 three codes in both mappings; the top-up sample and its collection are running.
+
+**Done (2026-12-13, branch `v3/practical-t17`).** Re-sowing is reacted to with
+`flag`: no restart, no calendar shift; the detector rules are unchanged (a harvest
+after a second emergence is still read on the new stand). `EventReading` lost its
+calendar shift. The three codes were checked over the cached INVEKOS responses before
+mapping: 211 WINTERACKERBOHNEN, 213 WINTERKÖRNERERBSEN, 214 SOMMERKÖRNERERBSEN in
+2023-2026 only, never under another name. Note that 211 and 213 are autumn-sown and
+read on the pulses calendar, which starts on 1 January.
+
+Top-up: `data/extra_v3_pulses_topup/sample.sh` (seed 17, reference years 2021 2023
+2024 2025, `--per-group 16`, the legume codes with 211 213 214, `--exclude` the six
+v2 datasets and the three `extra_v3_*`: 627 sites). 64 sites, 16 per reference year,
+so 103 pulse fields with the 39 of `data/extra_v3_pulses`; pulse seasons 2019-23 / 2024-26:
+38 / 38. Collection: `data/extra_v3_pulses_topup/collect.sh`, started 19:50 detached
+(`nohup caffeinate -i sh collect.sh >> collect.log`, PID 80804); it polls every 5 min
+until no other `build_sites.py` collect (nor T11's `extra_v3_collect.sh`) runs, then
+collects with T11's settings under `nice -n 20`. Log:
+`../rscf-release/data/extra_v3_pulses_topup/collect.log`.
