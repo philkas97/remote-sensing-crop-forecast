@@ -6,19 +6,19 @@ Integration branch: `v3/practical`.
 
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
-| T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | todo |
-| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | todo |
+| T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
+| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | doing |
 | T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
-| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | todo |
-| T5 | Event labels: sample, labelling page, ~300 labels | — | todo |
+| T4 | Management events: rule detection, typed, restart in the field outlook | T1 | doing |
+| T5 | Event labels: sample, labelling page, ~300 labels | — | doing |
 | T6 | User spot-check of 30 labels | T5 | waiting |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | todo |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
-| T11 | More fields for weak crops: sample and collect | — | todo |
+| T11 | More fields for weak crops: sample and collect | — | doing |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
-| T13 | Weekly precompute for known fields, served by the API | T1 | todo |
+| T13 | Weekly precompute for known fields, served by the API | T1 | doing |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
