@@ -175,6 +175,63 @@ enter the fit in T16 under the data rule. Report a shortfall if INVEKOS has too 
 Done when: the sampling command and its counts are documented, the collection runs,
 and its log path is recorded here.
 
+**Sampling (2026-12-13, branch `v3/practical-t11`).** `build_sites.py sample` gained
+`--exclude DIR...`: a parcel that holds a site of those datasets, or a site drawn
+earlier in the same run, is never drawn, so the new sites are other fields, not the
+old ones under new ids. Reference years 2021, 2023, 2024, 2025 instead of the
+planner's 2021 and 2023: a site drawn for a small crop carries it in about one season
+(planner: 1.1–1.4 seasons per site), so drawing only in fit years would add almost no
+test seasons. Seed 11; INVEKOS responses are cached, so a rerun draws the same sites.
+Commands: `data/extra_v3_sample.sh` (`--all` redraws pulses too), in order, each
+excluding `data/sites data/wheat data/extra_legume data/extra_oilseed
+data/extra_root_crop data/extra_spring_cereal` and the new datasets before it:
+
+```
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_pulses sample \
+    --groups legume --snar-codes 201 202 208 212 622 625 --per-group 25 \
+    --reference-years 2021 2023 2024 2025 --stratum extra_v3_pulses \
+    --years 2019 2020 2021 2022 2023 2024 2025 2026 --seed 11 --exclude <old>
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_potato sample \
+    --groups root_crop --snar-codes 513 519 524 525 --per-group 15 ... \
+    --exclude <old> data/extra_v3_pulses
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_rapeseed sample \
+    --groups oilseed --snar-codes 301 302 --per-group 10 ... \
+    --exclude <old> data/extra_v3_pulses data/extra_v3_potato
+```
+
+| Dataset | Sites (asked) | Drawn per reference year 2021/23/24/25 | Crop seasons 2019–23 / 2024–26 |
+|---|---|---|---|
+| `data/extra_v3_pulses` | 39 (100) | 25 / 11 / 0 / 3 | 40 / 5 |
+| `data/extra_v3_potato` | 60 (60) | 15 / 15 / 15 / 15 | 53 / 41 |
+| `data/extra_v3_rapeseed` | 40 (40) | 10 / 10 / 10 / 10 | 34 / 23 |
+
+No site id is shared with the 488 existing sites; the nearest new site lies 454 m from
+an old one and 262 m from another new one.
+
+**Pulses shortfall: our code list, not INVEKOS.** Since 2023 INVEKOS codes peas as
+213 (WINTERKÖRNERERBSEN) and 214 (SOMMERKÖRNERERBSEN) and field beans as 211
+(WINTERACKERBOHNEN) and 212; 201 (KÖRNERERBSEN) and 202 (ACKERBOHNEN) end in 2022
+(counted over the cached INVEKOS responses: 2023 has ~1400 parcels coded 213/214, none
+coded 201). INVEKOS has the fields.
+`CROP_GROUPS` (`sources/crop.py`) and the pulses calendar know only 201 202 208 212
+622 625, so peas from 2023 on and winter field beans belong to no group: the sampler
+cannot draw them (2024: 0 of 25), and the backtest has no pulse windows for them, which
+is why pulses have so few test forecasts. Seed potato 527 (SAATKARTOFFELN) is
+unmapped likewise. Adding 211 213 214 to `legume`/pulses (and 527 to potato) changes
+the crop covariate and the windows of existing sites, so it is a decision for T16, not
+part of this ticket; after it, a top-up draw with `--exclude ... data/extra_v3_pulses`
+reaches the 100. The collected series do not depend on the code list.
+
+**Collection.** Started 2026-12-13 13:22 as one detached process, PID 45046
+(`nohup nice -n 10 sh data/extra_v3_collect.sh > data/extra_v3_collect.log 2>&1 &`),
+which runs `build_sites.py --out-dir <dir> collect --fill-2022 --workers 5 --years
+2019 … 2026 --end 2026-11-30` for pulses, potato, rapeseed one after the other. Logs:
+`data/extra_v3_collect.log` (start and end of each dataset) and
+`data/extra_v3_<crop>/collect.log`, all under
+`../rscf-release/data/`. About 10 h for
+139 sites at the measured Sentinel-2 ceiling; longer while the pixel collection
+shares it. Resumable: rerun the script after an interruption.
+
 ## T12 — API fields and field explorer
 
 The forecast response gains optional fields: events, crop dates, alert. Existing
