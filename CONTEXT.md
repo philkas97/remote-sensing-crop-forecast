@@ -32,10 +32,41 @@ growing season. This is what we forecast.
 `senescence`. Difficulty differs between them by about a factor of ten, so results
 are always reported stratified by phase.
 
-**Management event** — ploughing, cutting or harvest. A real, permanent step in the
+**Management event** — ploughing, cutting, harvest or re-sowing. A real, permanent step in the
 series, caused by a human decision rather than by physics, and therefore not
 predictable from reflectance history. Distinguishing these from atmospheric spikes is
-a core requirement of the data-quality layer.
+a core requirement of the data-quality layer. The field outlook detects cut, harvest
+and re-sowing (or a field that stays bare) and restarts the forecast on them.
+
+**Unexplained drop** — a sustained drop in the middle of the season, outside the
+crop's harvest window, with no signature of a management event. It may be hail,
+flooding, lodging or a decision the data cannot name, so it is flagged and the
+forecast is not restarted. Never labelled with a cause.
+
+**Restart** — after a detected management event the forecast starts again from what
+the field now is: from the new level after a cut, with the calendar shifted to the
+observed emergence after a re-sowing; after harvest it ends.
+
+**Field outlook** — everything the project says about one field on one as-of date:
+the forecast fan to the season end, detected events, crop dates and the departure
+alert. One function computes it; the API, the weekly precompute and the backtest call
+only that (ADR-0015).
+
+**Origin** — the date a forecast is made from. Since v3 every 5-day grid step of the
+crop's season is an origin; the three named origins per crop are reporting dates.
+
+**Crop dates** — dates read off a growth curve with one definition for the forecast
+and the observed curve: peak (highest LAI), maturity (first date after the peak below
+50 % of it; cereals, rapeseed, pulses, sunflower, soybean), harvest (the harvest
+event).
+
+**Departure alert** — raised when two consecutive clear observations lie below the
+10 % edge of the forecast made before them. Scored by precision, recall and lead time
+against seasons that end in the lowest tenth of their crop.
+
+**Capability** — a change that makes the model usable where it was not, rather than
+more accurate where it was (any-day forecast, restart). Ships if not significantly
+worse (ADR-0014).
 
 **Forecast window** — one supervised example: a context block the model sees and a
 horizon block it must predict, with covariates spanning both.
