@@ -458,6 +458,101 @@ def _ratio_gain(
     return 100 * float(1 - b.sum() / a.sum()), 100 * float(low), 100 * float(high)
 
 
+#: Lead buckets of the crop-date error, in days from the origin to the true date.
+DATE_LEADS: tuple[tuple[str, int, int], ...] = (
+    ("0-30", 0, 30),
+    ("31-60", 31, 60),
+    ("61-90", 61, 90),
+    ("91+", 91, 10_000),
+)
+
+
+def crop_date_errors(rows: pd.DataFrame, *, n_resamples: int = 2000, seed: int = 0) -> pd.DataFrame:
+    """Error in days of forecast crop dates against the anchored calendar's (Q6).
+
+    `rows`: one per forecast and crop date, with `crop_key`, `date` (peak, maturity,
+    harvest), `lat`, `lon`, `origin`, the observed `truth`, the forecast's `model`
+    date with its `earliest` and `latest`, and the `calendar`'s date (all datetimes,
+    NaT where a curve has no such date). Rows without a truth are not scored.
+
+    Out: per crop (and `all`), date and lead bucket, where the lead is days from the
+    origin to the true date: `seen` for a date already behind the origin, `ahead` for
+    every bucket after it. `mae_model`, `mae_calendar` and `bias_model` in days over
+    the rows where both have the date; `gain_days` is the calendar's MAE minus the
+    forecast's, with a 95 % bootstrap interval over field-seasons (`lo`, `hi`);
+    `coverage` the share of truths inside the forecast's range; `no_date` the rows
+    where the truth has the date and the forecast does not.
+    """
+    frame = rows[rows["truth"].notna()].copy()
+    frame["lead_days"] = (frame["truth"] - frame["origin"]).dt.days
+    frame["unit"] = (
+        frame["lat"].round(5).astype(str)
+        + ","
+        + frame["lon"].round(5).astype(str)
+        + "/"
+        + frame["truth"].dt.year.astype(str)
+    )
+    rng = np.random.default_rng(seed)
+    groups: list[tuple[str, str, str, pd.DataFrame]] = []
+    for crop, by_crop in [("all", frame), *frame.groupby("crop_key")]:
+        for name, by_date in by_crop.groupby("date"):
+            lead = by_date["lead_days"]
+            groups.append((str(crop), str(name), "seen", by_date[lead < 0]))
+            groups.append((str(crop), str(name), "ahead", by_date[lead >= 0]))
+            for label, first, last in DATE_LEADS:
+                groups.append((str(crop), str(name), label, by_date[lead.between(first, last)]))
+    out = []
+    for crop, name, label, part in groups:
+        scored = part[part["model"].notna() & part["calendar"].notna()]
+        if scored.empty:
+            continue
+        model = (scored["model"] - scored["truth"]).dt.days.astype(float)
+        calendar = (scored["calendar"] - scored["truth"]).dt.days.astype(float)
+        inside = (scored["earliest"] <= scored["truth"]) & (scored["truth"] <= scored["latest"])
+        gain, low, high = _days_gain(
+            scored["unit"].to_numpy(),
+            model.abs().to_numpy(),
+            calendar.abs().to_numpy(),
+            rng,
+            n_resamples,
+        )
+        out.append(
+            {
+                "crop_key": crop,
+                "date": name,
+                "lead": label,
+                "n": len(scored),
+                "field_seasons": scored["unit"].nunique(),
+                "mae_model": float(model.abs().mean()),
+                "mae_calendar": float(calendar.abs().mean()),
+                "gain_days": gain,
+                "lo": low,
+                "hi": high,
+                "bias_model": float(model.mean()),
+                "coverage": float(inside.mean()),
+                "no_date": int((part["model"].isna() & part["calendar"].notna()).sum()),
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def _days_gain(
+    units: np.ndarray,
+    model: np.ndarray,
+    calendar: np.ndarray,
+    rng: np.random.Generator,
+    n_resamples: int,
+) -> tuple[float, float, float]:
+    """Mean of `calendar - model` and its bootstrap interval over `units`."""
+    labels, index = np.unique(units, return_inverse=True)
+    sums = np.bincount(index, weights=calendar - model, minlength=labels.size)
+    counts = np.bincount(index, minlength=labels.size).astype(float)
+    draws = rng.integers(0, labels.size, (n_resamples, labels.size))
+    boot = sums[draws].sum(axis=1) / counts[draws].sum(axis=1)
+    low, high = np.quantile(boot, [0.025, 0.975])
+    return float(sums.sum() / counts.sum()), float(low), float(high)
+
+
 def named_origins(results: pd.DataFrame) -> pd.DataFrame:
     """The score rows at the crops' named origins: the only ones v1 and v2 scored."""
     return results[results["label"].map(is_named_origin)]
@@ -658,6 +753,7 @@ __all__ = [
     "backtest",
     "collect_point_year_windows",
     "collect_windows",
+    "crop_date_errors",
     "load_crop_curves",
     "load_origin_windows",
     "load_site_windows",

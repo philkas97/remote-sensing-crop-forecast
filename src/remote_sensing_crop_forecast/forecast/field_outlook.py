@@ -10,8 +10,10 @@ The management events of the current crop season (`events.read_events`, LAI only
 are read first and acted on: after a cut or a failed stand the season's earlier scenes
 are hidden from the forecast, after a late or second emergence the calendar is read
 shifted by the delay, after a harvest there is no forecast (no dates, an empty fan).
-An unexplained drop is only listed. Crop dates and the departure alert are part of the
-value object but stay empty here until v3 practical tickets T8 and T9 fill them.
+An unexplained drop is only listed. The crop dates (peak, maturity, harvest with their
+10-90 % range, `crop_dates.py`) are read off the season's clear scenes and the fan, LAI
+only. The departure alert is part of the value object but stays empty until v3
+practical ticket T9 fills it.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -30,13 +32,13 @@ import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
 from remote_sensing_crop_forecast.forecast.correction import field_memory
+from remote_sensing_crop_forecast.forecast.crop_dates import CropDate, read_crop_dates
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.events import (
     EVENT_TARGET,
     Event,
     EventReading,
     read_events,
-    season_start,
 )
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX, QUANTILE_LEVELS
 from remote_sensing_crop_forecast.forecast.season_model import (
@@ -87,16 +89,6 @@ class OutlookSettings:
     step_days: int = 5
     horizon: int | None = None
     max_horizon: int = 48
-
-
-@dataclass(frozen=True)
-class CropDate:
-    """An expected crop date with its 10-90 % range (filled from T8)."""
-
-    name: str
-    expected: date
-    earliest: date
-    latest: date
 
 
 @dataclass(frozen=True)
@@ -177,10 +169,7 @@ def field_outlook(
     reading = (
         read_events(dates, values, profile) if settings.metric == EVENT_TARGET else EventReading()
     )
-    if reading.hide_before is not None:
-        start = season_start(dates[-1], profile.calendar.autumn_sown)
-        hidden = np.array([start <= day < reading.hide_before for day in dates])
-        values = np.where(hidden, np.nan, values)
+    values = reading.visible(dates, values, profile.calendar.autumn_sown)
     if reading.ended:
         return FieldOutlook(
             as_of=as_of,
@@ -191,6 +180,7 @@ def field_outlook(
             corrected=False,
             memory_seasons=0,
             events=reading.events,
+            crop_dates=read_crop_dates(dates, values, profile, reading.events),
         )
     # A late or second emergence: the forecaster reads the crop's calendar as many
     # days back as the field came up late, so the season it forecasts starts at the
@@ -239,6 +229,11 @@ def field_outlook(
         corrected=forecaster.corrects(window),
         memory_seasons=memory_seasons,
         events=reading.events,
+        crop_dates=(
+            read_crop_dates(dates, values, profile, reading.events, real, fan)
+            if settings.metric == EVENT_TARGET
+            else ()
+        ),
     )
 
 

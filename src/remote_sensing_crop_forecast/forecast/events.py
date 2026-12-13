@@ -169,6 +169,16 @@ class EventReading:
     ended: bool = False
     calendar_shift_days: int = 0
 
+    def visible(self, dates: Sequence[date], values: np.ndarray, autumn_sown: bool) -> np.ndarray:
+        """`values` with the season's scenes before `hide_before` hidden (NaN): what
+        the field now is, after a cut or a failed stand."""
+        values = np.asarray(values, dtype=float)
+        if self.hide_before is None or not dates:
+            return values
+        start = season_start(dates[-1], autumn_sown)
+        hidden = np.array([start <= day < self.hide_before for day in dates])
+        return np.where(hidden, np.nan, values)
+
 
 @dataclass(frozen=True)
 class CalendarMarks:
