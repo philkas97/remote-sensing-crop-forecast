@@ -7,14 +7,14 @@ Integration branch: `v3/practical`.
 | # | Ticket | Blocked by | Status |
 |---|---|---|---|
 | T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
-| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | doing |
-| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | todo |
+| T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | done (refit fails ADR-0014; v2 fit kept, scored on all origins) |
+| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | doing |
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | waiting |
-| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | todo |
-| T8 | Crop dates in the field outlook + date error metric | T1, T2 | todo |
-| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | todo |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | doing |
+| T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
+| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | doing |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
@@ -69,6 +69,8 @@ full run is done in permitted hours, and its result is a row in a new
 `docs/research/v3-experiments.md` with the ADR-0014 verdict.
 
 ## T3 — Band that holds
+
+Base after T2: the shipped v2 fit, scored on all origins (refitting on all origins failed ADR-0014, `v3-experiments.md` row 1). Its band covers 0.861 pooled on all origins.
 
 Coverage of the 80 % band per crop on the test seasons. Criterion: every crop with at
 least 50 test forecasts in [75 %, 85 %], pooled CRPS not significantly worse than v2.
