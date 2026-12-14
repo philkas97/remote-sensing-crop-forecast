@@ -17,7 +17,7 @@ Integration branch: `v3/practical`.
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | done (precision 0.19, recall 0.45, lift 1.24: ship decision in T16) |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
-| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | doing |
+| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | doing |
@@ -245,6 +245,22 @@ their range, and shows the alert with since-when.
 
 Done when: API contract tests for the new fields and for an old request, and the
 frontend builds and shows the three on a known field.
+
+**Done (2026-12-14, branch `v3/practical-t12`).** `/api/forecast` gained optional
+`events` (type, occurred, detected, reaction), `crop_dates` (expected, earliest,
+latest), `alert` (active, since, below_edge, precision, recall, lead_days, note) and
+`season_ended` (the harvest date; the fan is then empty and the note says the season
+has ended). Re-sowing and unexplained drop come as events with reaction `flag` and a
+"check the field" sentence in the note. The alert's test-season skill lives once in
+code, `departure.SHIPPED_SKILL` (T9 after T17: 0.185, 0.451, 79 days); the API sends
+it with every alert and the explorer shows the server's note. The precompute file
+needed no change (format 1 already held the fields); a served outlook carries the
+same fields as a live one. The explorer sends `parcel_id` for the field mean (not
+for a cell), draws events as marked rules on the curve, crop dates as range bars,
+the alert as a tint from `since`, and lists all three under the chart (in English,
+as the explorer is). Tests: `tests/test_api_field_outlook.py`. Not checked in a
+browser: the frontend builds and lints; the API response was checked live on site
+5f67d4d54699 (grain maize 2025).
 
 ## T13 — Weekly precompute
 

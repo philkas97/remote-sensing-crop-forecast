@@ -128,6 +128,7 @@ export function fetchForecast(
   freqDays = 5,
   signal?: AbortSignal,
   historyYears = 0,
+  parcelId: string | null = null,
 ): Promise<Forecast> {
   return request<Forecast>("/api/forecast", {
     method: "POST",
@@ -142,6 +143,7 @@ export function fetchForecast(
       lon: location?.lon ?? null,
       use_weather: useWeather,
       history_years: historyYears,
+      parcel_id: parcelId,
     }),
     signal,
   });

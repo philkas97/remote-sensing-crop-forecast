@@ -87,6 +87,27 @@ class DepartureAlert:
 INACTIVE = DepartureAlert(active=False)
 
 
+@dataclass(frozen=True)
+class AlertSkill:
+    """How well an alert rule found bad seasons, scored once on the test seasons.
+
+    `precision`: the share of alerted field-seasons that ended in the lowest tenth of
+    their crop; `recall`: the share of those that were alerted; `lead_days`: the median
+    days from the first alert to the season end.
+    """
+
+    precision: float
+    recall: float
+    lead_days: int
+    seasons: str
+
+
+#: The skill of the shipped rule (`AlertRule()`): `docs/research/v3-experiments.md`,
+#: T9, rescored after T17 on the test seasons. The one place these numbers live in
+#: code; the API sends them with every alert and the explorer reads them from there.
+SHIPPED_SKILL = AlertSkill(precision=0.185, recall=0.451, lead_days=79, seasons="2024-2026")
+
+
 def read_departure(
     dates: Sequence[date],
     values: np.ndarray,
@@ -152,7 +173,9 @@ def read_departure(
 
 __all__ = [
     "INACTIVE",
+    "SHIPPED_SKILL",
     "AlertRule",
+    "AlertSkill",
     "DepartureAlert",
     "EdgeForecast",
     "read_departure",

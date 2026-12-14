@@ -9,8 +9,9 @@ is fresh for the request (`fresh_entry`) and computes it live otherwise.
 The file is JSON, `format` "rscf-field-outlooks", `format_version` 1. The version is
 bumped only by a change that breaks a reader; new keys do not bump it, and readers
 ignore keys they do not know. Events, crop dates, the departure alert and the
-productivity index are in the format from version 1 on, empty until the v3 practical
-tickets T4, T8 and T9 fill them.
+productivity index are in the format from version 1 on; the field outlook fills the
+first three (v3 practical T4, T8, T9) and the API serves them as the live path does
+(T12). The productivity index stays empty: it failed its test (T10).
 """
 
 from __future__ import annotations

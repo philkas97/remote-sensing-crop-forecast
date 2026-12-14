@@ -1,0 +1,171 @@
+"""The forecast endpoint carries the field outlook: events, crop dates, the alert.
+
+API contract tests (v3 practical, T12). A soybean field goes in as the explorer sends
+it (scene dates and values, the SNAR code, "to the end of the season"), on the
+soybean calendar of the field-outlook event tests, whose emergence and harvest
+window are known by construction. Nothing touches the network.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from test_api import _ZeroTirex
+from test_forecast_field_outlook_events import _field, _grid, _soy_model, _soy_shape
+
+from remote_sensing_crop_forecast.api import app as app_module
+from remote_sensing_crop_forecast.api.app import create_app
+from remote_sensing_crop_forecast.api.precomputed import KnownField, run_precompute
+from remote_sensing_crop_forecast.api.schemas import ForecastRequest
+from remote_sensing_crop_forecast.config import settings
+
+SOYBEAN = "308"
+
+
+@pytest.fixture
+def soybean(monkeypatch, tmp_path):
+    """The soybean calendar, no TiRex-2, and an outlook file that does not exist yet."""
+    monkeypatch.setattr(app_module, "_season_model", _soy_model)
+    monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    monkeypatch.setattr(settings, "outlook_file", tmp_path / "outlooks.json")
+    return tmp_path / "outlooks.json"
+
+
+def _no_tirex():
+    raise ImportError("tirex2")
+
+
+def _request(end: str, overrides: dict[str, float | None] | None = None) -> ForecastRequest:
+    """The explorer's request for a soybean field from 1 March to `end`."""
+    series = _field(_soy_shape, "2024-03-01", end, overrides)
+    return ForecastRequest(
+        dates=list(series.dates),
+        values=list(series.values),
+        snar_code=SOYBEAN,
+        horizon=0,
+        parcel_id="AT-308",
+        lat=None,
+        lon=None,
+    )
+
+
+def _post(request: ForecastRequest) -> dict:
+    response = TestClient(create_app()).post("/api/forecast", json=request.model_dump(mode="json"))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+#: The shipped alert rule's test-season scores, `docs/research/v3-experiments.md`, T9
+#: (after T17): precision 0.185, recall 0.451, lead 79 days.
+PRECISION, RECALL, LEAD_DAYS = 0.185, 0.451, 79
+
+
+def test_a_usual_field_gets_its_crop_dates_an_inactive_alert_and_no_events(soybean):
+    body = _post(_request("2024-07-09"))
+
+    # The old fields are all still there.
+    for key in ("dates", "median", "lower", "upper", "calendar_median", "note", "model"):
+        assert body[key], key
+    assert body["events"] == []
+    assert body["season_ended"] is None
+    names = [crop_date["name"] for crop_date in body["crop_dates"]]
+    assert names == ["peak", "maturity", "harvest"]
+    for crop_date in body["crop_dates"]:
+        assert crop_date["earliest"] <= crop_date["expected"] <= crop_date["latest"]
+    alert = body["alert"]
+    assert alert["active"] is False
+    assert alert["since"] is None and alert["below_edge"] is None
+    # The alert's known precision travels with it, active or not.
+    assert (alert["precision"], alert["recall"], alert["lead_days"]) == (
+        PRECISION,
+        RECALL,
+        LEAD_DAYS,
+    )
+    assert "hint" in alert["note"]
+
+
+def test_a_field_below_its_band_raises_the_alert_with_since_when(soybean):
+    # The canopy stalls at LAI 2.5 from 4 July: three clear scenes below the 30 % edge.
+    stall = {"2024-07-04": 2.6, "2024-07-09": 2.5, "2024-07-14": 2.5}
+    alert = _post(_request("2024-07-14", stall))["alert"]
+
+    assert alert["active"] is True
+    assert alert["since"] == "2024-07-04"
+    assert alert["below_edge"] > 0
+    assert "4 July" in alert["note"]
+    assert "hint" in alert["note"]
+
+
+def test_after_a_harvest_the_api_says_the_season_has_ended(soybean):
+    harvest = {"2024-08-23": 0.4, "2024-08-28": 0.4}
+    body = _post(_request("2024-08-28", harvest))
+
+    assert body["season_ended"] == "2024-08-23"
+    assert body["events"] == [
+        {
+            "type": "harvest",
+            "occurred": "2024-08-23",
+            "detected": "2024-08-28",
+            "reaction": "end",
+        }
+    ]
+    assert body["dates"] == [] and body["median"] == []
+    assert "harvest" in body["note"] and "season has ended" in body["note"]
+    harvest_date = next(d for d in body["crop_dates"] if d["name"] == "harvest")
+    assert harvest_date["expected"] == "2024-08-23"
+    assert body["alert"]["active"] is False
+
+
+def test_an_unexplained_drop_is_a_flag_and_the_forecast_runs_on(soybean):
+    drop = {"2024-07-09": 1.8, "2024-07-14": 1.9, "2024-07-19": 2.0}
+    body = _post(_request("2024-07-19", drop))
+
+    (event,) = body["events"]
+    assert (event["type"], event["reaction"]) == ("unexplained_drop", "flag")
+    assert (event["occurred"], event["detected"]) == ("2024-07-09", "2024-07-14")
+    assert body["season_ended"] is None
+    assert body["dates"][-1] >= "2024-09-30"
+    assert "unexplained drop" in body["note"]
+
+
+def test_a_field_still_bare_in_summer_is_flagged_as_a_resowing(soybean):
+    bare = {day.isoformat(): 0.3 for day in _grid("2024-03-01", "2024-07-19")}
+    body = _post(_request("2024-07-19", bare))
+
+    (event,) = body["events"]
+    assert (event["type"], event["reaction"]) == ("resowing", "flag")
+    assert body["season_ended"] is None and body["dates"]
+    assert "re-sowing" in body["note"]
+
+
+def test_a_crop_without_a_calendar_has_no_outlook_fields(soybean, monkeypatch):
+    monkeypatch.setattr(app_module, "_tirex", _ZeroTirex)
+    request = _request("2024-07-09").model_copy(update={"snar_code": "999999", "horizon": 6})
+    body = _post(request)
+
+    assert body["model"] == "tirex2"
+    assert body["events"] is None
+    assert body["crop_dates"] is None
+    assert body["alert"] is None
+    assert body["season_ended"] is None
+
+
+def test_the_precompute_serves_the_same_events_dates_and_alert(soybean):
+    harvest = {"2024-08-23": 0.4, "2024-08-28": 0.4}
+    request = _request("2024-08-28", harvest)
+    live = _post(request)
+    field = KnownField(name="soy", parcel_id="AT-308", lat=48.2, lon=16.7, snar_code=SOYBEAN)
+
+    run_precompute([field], soybean, request_for=lambda _: request, now=datetime.now(UTC))
+    served = _post(request)
+
+    assert served["precomputed_at"] is not None
+    for key in ("events", "crop_dates", "alert", "season_ended", "dates"):
+        assert served[key] == live[key], key
+    raw = json.loads(soybean.read_text())
+    assert raw["format_version"] == 1
+    assert [e["type"] for e in raw["fields"][0]["outlook"]["events"]] == ["harvest"]
+    assert date.fromisoformat(raw["fields"][0]["outlook"]["as_of"]) == date(2024, 8, 28)

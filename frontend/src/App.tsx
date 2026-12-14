@@ -45,6 +45,7 @@ import { CellTable } from "./components/CellTable";
 import { ContextPanel } from "./components/ContextPanel";
 import { FieldMap, MIN_PARCEL_ZOOM } from "./components/FieldMap";
 import { Legend } from "./components/Legend";
+import { OutlookPanel } from "./components/OutlookPanel";
 import { Timeline } from "./components/Timeline";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
 
@@ -334,6 +335,9 @@ export default function App() {
       5,
       undefined,
       historyReady ? HISTORY_YEARS : 0,
+      // The parcel id finds the field's weekly precomputed outlook. That outlook is
+      // of the field mean, so a single cell's forecast goes without it.
+      selectedCell ? null : (selectedParcel?.properties.parcel_id ?? null),
     )
       .then(setForecast)
       .catch((err) =>
@@ -905,6 +909,7 @@ export default function App() {
               </button>
             </p>
           )}
+          {forecast && <OutlookPanel forecast={forecast} />}
         </section>
       )}
 
