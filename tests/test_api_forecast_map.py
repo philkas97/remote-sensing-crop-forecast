@@ -150,6 +150,11 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     def extract(self: Any, geometry: dict[str, Any], start: date, end: date, **kwargs: Any):
         seen.append({"geometry": geometry, "start": start, "end": end, **kwargs})
         grid = _field_grid(start, end)
+        searched = kwargs.get("search_progress")
+        if searched is not None:
+            years = end.year - start.year + 1
+            for done in range(years + 1):
+                searched(done, years)
         progress = kwargs.get("progress")
         if progress is not None:
             for done in range(1, grid.scene_count + 1):
@@ -262,10 +267,17 @@ def test_progress_streams_before_the_map(client: TestClient, reads: list[dict[st
     events = _events(response)
     assert [e["event"] for e in events[:-1]] == ["progress"] * (len(events) - 1)
     stages = [e["stage"] for e in events[:-1]]
-    assert stages.index("parcels") < stages.index("read") < stages.index("forecast")
+    assert (
+        stages.index("parcels")
+        < stages.index("search")
+        < stages.index("read")
+        < stages.index("forecast")
+    )
+    searches = [e for e in events if e.get("stage") == "search"]
+    assert searches[0]["done"] == 0 < searches[-1]["done"] == searches[-1]["total"]
     last_read = [e for e in events if e.get("stage") == "read"][-1]
     assert last_read["done"] == last_read["total"] > 0
-    assert set(events[-1]["timings_s"]) >= {"parcels", "read", "site", "forecast"}
+    assert set(events[-1]["timings_s"]) >= {"parcels", "search", "read", "site", "forecast"}
 
 
 def test_the_read_spans_every_pixel_season_and_stops_at_the_forecast_date(

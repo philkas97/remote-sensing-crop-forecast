@@ -1179,14 +1179,18 @@ def _point_history(
     return [stamp.date() for stamp in series.index], [float(v) for v in series]
 
 
-@functools.lru_cache(maxsize=64)
 def _site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any:
-    """Weather, soil and crop rotation at a point over whole years, for the correction."""
+    """Weather, soil and crop rotation at a point over whole years, for the correction.
+
+    Kept on disk across requests and processes (`PointCollector.collect_site`), and
+    not per process as well: a season still running is assembled again after a few
+    hours, which a process-lifetime cache would hide.
+    """
     from remote_sensing_crop_forecast.collect import PointCollector
 
     query = PointQuery(lat=lat, lon=lon, start=date(first_year, 1, 1), end=date(last_year, 12, 31))
     with PointCollector() as collector:
-        return collector.collect(query, include_satellite=False, include_soil=True)
+        return collector.collect_site(query, SITE_SOURCES)
 
 
 # -- the forecast map --------------------------------------------------------------
@@ -1305,6 +1309,11 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
 
     start = date(FIRST_MAP_SEASON - 1, 8, 1)
 
+    def search_progress(done: int, total: int) -> None:
+        emit(MapProgress(stage="search", done=done, total=total, message="scene search, by year"))
+        if done == total:
+            lap("search")  # the read follows on this thread
+
     def read_progress(done: int, total: int) -> None:
         emit(MapProgress(stage="read", done=done, total=total, message="Sentinel-2 scenes"))
 
@@ -1318,6 +1327,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         metrics=["lai"],
         edge_buffer_m=DEFAULT_EDGE_BUFFER_M,
         progress=read_progress,
+        search_progress=search_progress,
     )
     field = pixel_field_from_grid("map", plan.lat, plan.lon, grid, parcels, DEFAULT_EDGE_BUFFER_M)
     lap("read")

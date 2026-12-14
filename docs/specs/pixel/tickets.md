@@ -17,7 +17,7 @@ first where there is code.
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | blocked (endpoint done; 22 ha takes 37-124 s, over a minute: the user decides) |
-| P9b | Forecast map speed: cache scene search, weather and soil | P9 | doing |
+| P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
 | P10 | Forecast map in the frontend | P9 | todo |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
@@ -143,6 +143,21 @@ A field whose window reads are not cached reads 8 seasons cold: 1174-1189 s per 
 the wheat collection (`pixels_wheat.log`). Over a minute either way: nothing coarsened
 or cached further until the user decides.
 
+Again after P9b (2026-12-14, same field and date, window cache warm, scene search and
+site bundle caches empty before the first request; wall time at the client):
+
+| | first request | second, same process | new process (uvicorn) |
+|---|---|---|---|
+| parcels | 0.2 s | 0.1 s | 0.4 s |
+| scene search (9 calendar years; then from `scene_search`) | 77.5 s | 0.0 s | 0.1 s |
+| window reads from cache + LAI | 1.4 s | 1.0 s | 1.5 s |
+| weather and soil (then from `site`) | 1.1 s | 0.0 s | 0.0 s |
+| field forecast + 1946 pixels x 15 steps (zone map) | 8.2 s (TiRex-2 load) | 0.3 s | 2.6 s |
+| total | 88.7 s | 1.6 s | 4.9 s |
+
+The first search of a field still takes over a minute (36-114 s in P9: Earth Search and
+the Planetary Computer, uncached); the stream now reports it year by year (`search`).
+
 ## P10 — Frontend
 
 Map layer: each pixel's forecast departure from the forecast field mean on a selected
@@ -161,3 +176,17 @@ forecast under 6 s). Plan, 2026-12-14: cache the scene search and weather/soil p
 so that a repeat request takes seconds; the frontend shows the field forecast first and
 loads the map with progress (P10); known fields' maps join the weekly precompute only if
 P8 ships the map. A field never read before stays about 20 minutes; the UI says so.
+
+Done 2026-12-14. A field read searches one calendar year at a time, and each search
+(Collection 1, the 2022 fill, the mirror) is kept in the cache namespace `scene_search`,
+keyed by catalogue, collection, footprint (the field's bounding box, 7 decimals), the
+year's start and end, the cloud limit and the item cap; items are kept slim (id,
+collection, properties, asset hrefs), 4.4 MB for this field. A later forecast date
+searches only its own year again. The site's weather, soil and rotation are kept as one
+bundle in `site` (point, start, end; `PointCollector.collect_site`), not kept when
+GeoSphere, eBOD or INVEKOS failed; the per-process `lru_cache` is gone. Refresh rule
+(`JsonCache.get_range`): a result whose range ended at least `cache_settle_days` (7)
+before it was fetched is settled and lives `cache_ttl_days` (30) like every cached
+response; a range still open then (ends today, last week or in the future, as every
+current season's site bundle does) is fetched again after `cache_open_range_hours` (6).
+A failed mirror search is not kept.

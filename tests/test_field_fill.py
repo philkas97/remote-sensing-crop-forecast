@@ -12,6 +12,7 @@ from datetime import date
 import numpy as np
 import pytest
 
+from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.field import FieldExtractor
 
@@ -62,7 +63,8 @@ class _Client:
 
 
 def _extractor(fill: str | None, by_collection) -> tuple[FieldExtractor, _Client]:
-    extractor = FieldExtractor(Settings(s2_fill_collection=fill), cache=object())
+    settings = Settings(s2_fill_collection=fill, cache_enabled=False)
+    extractor = FieldExtractor(settings, cache=JsonCache(settings))
     client = _Client(by_collection)
     extractor.sentinel2._client = client
     return extractor, client

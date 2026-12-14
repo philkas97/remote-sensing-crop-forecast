@@ -110,7 +110,7 @@ def test_a_field_read_takes_mirrored_scenes_from_the_mirror_under_the_same_cache
 
     extractor.sentinel2.read_window = read_window
     items = [_c1(SAME, "2024-08-24"), _c1(REPROCESSED, "2024-01-20")]
-    extractor._attach_mirror(items, BOUNDS, date(2024, 1, 1), date(2024, 12, 31))
+    extractor._attach_mirror(items, mirror.search(BOUNDS, date(2024, 1, 1), date(2024, 12, 31)))
     for item in items:
         extractor._compute_scene_metrics(item, BOUNDS, (2, 2), ["ndvi"])
     assert ("pc/2024-08-24/SCL.tif", "c1-2024-08-24/scl") in reads
@@ -132,7 +132,7 @@ def test_a_failed_mirror_read_falls_back_to_collection_1():
 
     extractor.sentinel2.read_window = read_window
     item = _c1(SAME, "2024-08-24")
-    extractor._attach_mirror([item], BOUNDS, date(2024, 1, 1), date(2024, 12, 31))
+    extractor._attach_mirror([item], mirror.search(BOUNDS, date(2024, 1, 1), date(2024, 12, 31)))
     out = extractor._compute_scene_metrics(item, BOUNDS, (2, 2), ["ndvi"])
     assert "aws/2024-08-24/B04.tif" in reads
     assert out is not None and np.isfinite(out["ndvi"]).all()

@@ -224,7 +224,7 @@ class MapProgress(BaseModel):
     """One line of the stream while the map is computed."""
 
     event: Literal["progress"] = "progress"
-    stage: Literal["parcels", "read", "site", "forecast"]
+    stage: Literal["parcels", "search", "read", "site", "forecast"]
     done: int
     total: int
     message: str

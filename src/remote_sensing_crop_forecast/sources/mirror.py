@@ -71,26 +71,18 @@ class PlanetaryMirror:
         Collection 1.
         """
         try:
-            found = self._search(bounds, start, end)
+            found = self.search(bounds, start, end)
         except Exception as exc:  # a mirror outage must cost speed, never data
             logger.warning("mirror search failed, reading Collection 1 only: %s", exc)
             return {}
-        by_product = {
-            str(m["properties"].get("s2:product_uri")): m
-            for m in found
-            if m.get("properties", {}).get("s2:product_uri")
-        }
-        out: dict[str, dict[str, str]] = {}
-        for item in items:
-            product = item.get("properties", {}).get("s2:product_uri")
-            twin = by_product.get(str(product)) if product else None
-            if twin is None:
-                continue
-            assets = twin.get("assets", {})
-            hrefs = {band: assets[key]["href"] for band, key in ASSET_KEYS.items() if key in assets}
-            if "scl" in hrefs:
-                out[item["id"]] = hrefs
-        return out
+        return pair(items, found)
+
+    def search(
+        self, bounds: tuple[float, float, float, float], start: date, end: date
+    ) -> list[dict[str, Any]]:
+        """The mirror's scenes over `bounds`, each cut to what `pair` reads: its
+        product and the hrefs of the bands. Raises when the mirror cannot be searched."""
+        return [_twin(m) for m in self._search(bounds, start, end)]
 
     def sign(self, href: str) -> str:
         """`href` with a SAS token that is valid for at least `TOKEN_MARGIN_S` more."""
@@ -98,6 +90,40 @@ class PlanetaryMirror:
             self._token = self._token_source()
         separator = "&" if "?" in href else "?"
         return f"{href}{separator}{self._token[0]}"
+
+
+def pair(
+    items: Sequence[dict[str, Any]], found: Sequence[dict[str, Any]]
+) -> dict[str, dict[str, str]]:
+    """Collection-1 item id -> {band: mirror href}, where `found` (`search`) holds the
+    identical product."""
+    by_product = {
+        str(m["properties"].get("s2:product_uri")): m
+        for m in found
+        if m.get("properties", {}).get("s2:product_uri")
+    }
+    out: dict[str, dict[str, str]] = {}
+    for item in items:
+        product = item.get("properties", {}).get("s2:product_uri")
+        twin = by_product.get(str(product)) if product else None
+        if twin is None:
+            continue
+        assets = twin.get("assets", {})
+        hrefs = {band: assets[key]["href"] for band, key in ASSET_KEYS.items() if key in assets}
+        if "scl" in hrefs:
+            out[item["id"]] = hrefs
+    return out
+
+
+def _twin(item: dict[str, Any]) -> dict[str, Any]:
+    """A mirror item cut to its product and band hrefs: a few hundred bytes to keep
+    instead of the whole STAC item."""
+    assets = item.get("assets", {})
+    keys = set(ASSET_KEYS.values())
+    return {
+        "properties": {"s2:product_uri": item.get("properties", {}).get("s2:product_uri")},
+        "assets": {k: {"href": a["href"]} for k, a in assets.items() if k in keys and "href" in a},
+    }
 
 
 def _stac_search(
