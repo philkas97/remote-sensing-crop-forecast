@@ -336,3 +336,22 @@ def test_what_cannot_be_mapped_is_refused_before_anything_is_read(
     assert response.status_code == status
     assert text in response.json()["detail"]
     assert reads == []
+
+
+def test_the_map_carries_the_crops_usual_peak_for_the_date_slider(
+    client: TestClient, reads: list[dict[str, Any]]
+) -> None:
+    # The fixture's wheat calendar peaks on day 130 (10 May 2025). The peak is the
+    # calendar's, the frontend's default map date, not the field forecast's maximum.
+    body = _result(
+        client.post(
+            "/api/forecast-map",
+            json={"geometry": FIELD, "forecast_date": "2025-04-15", "snar_code": "138"},
+        )
+    )
+
+    # Within the calendar's pooling of nearby days and 5-day scene steps.
+    assert "2025-04-30" <= body["usual_peak"] <= "2025-05-20"
+    assert len(body["calendar_median"]) == len(body["dates"])
+    # The usual curve falls from the peak to the season end.
+    assert body["calendar_median"][-1] < max(body["calendar_median"])

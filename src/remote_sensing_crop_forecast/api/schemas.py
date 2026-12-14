@@ -273,6 +273,13 @@ class ForecastMapResult(BaseModel):
         description="The field forecast: the season model on the mean curve of the "
         "interior pixels, its 10-90 % band."
     )
+    calendar_median: list[float] = Field(
+        description="What this crop usually does on `dates`: the calendar's median LAI."
+    )
+    usual_peak: date = Field(
+        description="The day the crop's calendar peaks in this season, which may lie "
+        "before the forecast date; the map opens on the forecast date nearest to it."
+    )
     deviation_model: Literal["trees", "zone_map"] = Field(
         description="`trees`: each pixel's deviation from the model's deviation part. "
         "`zone_map`: the model has none, so each pixel's standing in earlier seasons is "

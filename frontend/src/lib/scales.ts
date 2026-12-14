@@ -68,6 +68,12 @@ const DIVERGING = [
 /** Fill for a cell with no usable observation on the selected date. */
 export const NO_DATA_FILL = '#4a4a47'
 
+/**
+ * Fill for an edge pixel of the forecast map: the headland strip is not forecast. A
+ * mid grey, darker than the diverging midpoint so it never reads as "at the mean".
+ */
+export const EDGE_FILL = '#8c8b87'
+
 export interface MetricInfo {
   key: string
   label: string

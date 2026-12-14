@@ -65,6 +65,7 @@ from remote_sensing_crop_forecast.sources.crop import crop_group, has_single_gro
 
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.crops import CropCalendar
+    from remote_sensing_crop_forecast.forecast.season_model import CropSeasonModel
     from remote_sensing_crop_forecast.pixels import SeasonParcel
 from remote_sensing_crop_forecast.sources.weather import growing_degree_days
 
@@ -1356,6 +1357,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     lap("forecast")
 
     pixels = _map_pixels(request.geometry, grid, field, result)
+    calendar_median, usual_peak = _usual_curve(model, snar_code, season, result.dates)
     lap("response")
 
     n_interior = sum(1 for p in pixels if p.interior)
@@ -1392,6 +1394,8 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
             lower=rounded(result.field[0]),
             upper=rounded(result.field[-1]),
         ),
+        calendar_median=rounded(calendar_median),
+        usual_peak=usual_peak,
         deviation_model=result.method,
         rows=grid.rows,
         cols=grid.cols,
@@ -1407,6 +1411,29 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         note=note,
         attributions=ATTRIBUTIONS,
     )
+
+
+def _usual_curve(
+    model: CropSeasonModel, snar_code: str | None, season: int, dates: list[date]
+) -> tuple[Any, date]:
+    """The crop calendar's median LAI on `dates`, and the day it peaks in `season`."""
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
+
+    profile = model.profile_for(snar_code)
+    if profile is None:  # forecast_map has refused such a crop already
+        raise ValueError(f"crop {snar_code!r} has no crop calendar in the season model")
+    calendar = profile.calendar
+    first_year = season - 1 if calendar.season_start_previous_year else season
+    days = pd.date_range(
+        date(first_year, *calendar.season_start), date(season, *calendar.horizon_end), freq="D"
+    )
+    season_curve = climatology_curve(profile.climatology, "lai", days)
+    peak = days[int(np.nanargmax(season_curve))].date()
+    on_dates = climatology_curve(profile.climatology, "lai", pd.DatetimeIndex(dates))
+    return on_dates, peak
 
 
 def _map_pixels(geometry: dict[str, Any], grid: Any, field: Any, result: Any) -> list[MapPixel]:
