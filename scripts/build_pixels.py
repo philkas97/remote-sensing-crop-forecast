@@ -21,12 +21,14 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.field import DEFAULT_EDGE_BUFFER_M, FieldExtractor
-from remote_sensing_crop_forecast.models import PointQuery
-from remote_sensing_crop_forecast.pixels import SeasonParcel, pixel_field_from_grid
+from remote_sensing_crop_forecast.pixels import (
+    pixel_field_from_grid,
+    season_parcels,
+    union_geometry,
+)
 from remote_sensing_crop_forecast.sampling import SampleSite
 from remote_sensing_crop_forecast.sources import InvekosSource
 from remote_sensing_crop_forecast.sources.mirror import PlanetaryMirror
@@ -87,11 +89,11 @@ def main() -> None:
                 _wait_outside_work_hours()
             started = time.monotonic()
             try:
-                parcels = _season_parcels(invekos, site)
+                parcels = season_parcels(invekos, site.lat, site.lon, SEASONS)
                 if not any(parcels.values()):
                     raise ValueError("no parcel at the site point in any season")
                 grid = extractor.extract(
-                    _union(parcels),
+                    union_geometry(parcels),
                     READ_START,
                     READ_END,
                     cell_size_m=10.0,
@@ -121,39 +123,6 @@ def _collected_sites(site_dir: Path) -> list[SampleSite]:
     with (site_dir / "sites.jsonl").open() as handle:
         sites = [SampleSite(**json.loads(line)) for line in handle]
     return [site for site in sites if (series / f"{site.site_id}.csv.gz").exists()]
-
-
-def _season_parcels(invekos: InvekosSource, site: SampleSite) -> dict[int, SeasonParcel | None]:
-    """The parcel covering the site point in every season.
-
-    Asked with the same small bbox `sampling.expand_to_sites` used for the crop
-    rotation, so most of these requests are already in the cache.
-    """
-    from shapely.geometry import Point
-
-    point = Point(site.lon, site.lat)
-    parcels: dict[int, SeasonParcel | None] = {}
-    for year in SEASONS:
-        query = PointQuery(lat=site.lat, lon=site.lon, start=date(year, 6, 1), end=date(year, 6, 2))
-        parcels[year] = None
-        for record, geometry in invekos.list_parcels(query.bbox(), year, limit=20):
-            if geometry.covers(point):
-                parcels[year] = SeasonParcel(
-                    year=year,
-                    snar_code=record.snar_code,
-                    crop_name=record.crop_name,
-                    geometry=geometry.__geo_interface__,
-                )
-                break
-    return parcels
-
-
-def _union(parcels: dict[int, SeasonParcel | None]) -> dict[str, Any]:
-    from shapely.geometry import shape
-    from shapely.ops import unary_union
-
-    union = unary_union([shape(p.geometry) for p in parcels.values() if p is not None])
-    return dict(union.__geo_interface__)
 
 
 def _wait_outside_work_hours() -> None:

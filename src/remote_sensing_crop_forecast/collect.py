@@ -11,7 +11,8 @@ time series succeeded is still useful, so source failures are recorded in
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Set
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, TypeVar
@@ -19,6 +20,7 @@ from typing import Any, TypeVar
 import numpy as np
 import pandas as pd
 
+from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.config import settings as default_settings
 from remote_sensing_crop_forecast.models import PointBundle, PointQuery, WeatherSeries
@@ -36,12 +38,18 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
+#: Cache namespace of the assembled site bundles (`PointCollector.collect_site`).
+SITE_NAMESPACE = "site"
+
 
 class PointCollector:
     """Fetches every domain for a point and assembles the bundle."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self, settings: Settings | None = None, clock: Callable[[], float] = time.time
+    ) -> None:
         self.settings = settings or default_settings
+        self.cache = JsonCache(self.settings, clock=clock)
         self.sentinel2 = Sentinel2Source(self.settings)
         self.sentinel1 = Sentinel1Source(self.settings)
         self.geosphere = GeoSphereSource(self.settings)
@@ -125,6 +133,31 @@ class PointCollector:
         if "invekos" in results:
             bundle.crops = results["invekos"]
 
+        return bundle
+
+    def collect_site(self, query: PointQuery, needed: Set[str]) -> PointBundle:
+        """Weather, soil and crop rotation at the point (no satellite), kept on disk.
+
+        Each response is cached by its source already; this keeps the assembled bundle
+        too, per point and date range, so a repeat request in any process neither
+        decodes the eBOD tiles again nor repeats a request that was refused. A range
+        still open (`JsonCache.get_range`) is assembled again after a few hours. A
+        bundle short of one of the `needed` sources is returned but not kept: the
+        next request tries that source again.
+        """
+        params = {
+            "lat": query.lat,
+            "lon": query.lon,
+            "start": query.start.isoformat(),
+            "end": query.end.isoformat(),
+            "sources": ["weather", "soil", "crop"],
+        }
+        cached = self.cache.get_range(SITE_NAMESPACE, params, query.end)
+        if cached is not None:
+            return PointBundle.model_validate(cached)
+        bundle = self.collect(query, include_satellite=False, include_soil=True)
+        if not set(bundle.errors) & set(needed):
+            self.cache.set_range(SITE_NAMESPACE, params, query.end, bundle.model_dump(mode="json"))
         return bundle
 
     def close(self) -> None:

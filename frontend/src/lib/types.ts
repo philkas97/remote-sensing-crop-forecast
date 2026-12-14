@@ -152,3 +152,57 @@ export interface FieldHistory {
   errors: Record<string, string>;
   attributions: string[];
 }
+
+/** One line of `/api/forecast-map` while the map is computed. */
+export interface MapProgress {
+  event: "progress";
+  stage: "parcels" | "search" | "read" | "site" | "forecast";
+  done: number;
+  total: number;
+  message: string;
+}
+
+export interface MapPixel {
+  row: number;
+  col: number;
+  /** The 10 m pixel clipped to the field boundary. */
+  polygon: number[][][];
+  /** False in the edge strip: headland and tracks are not forecast, drawn grey. */
+  interior: boolean;
+  /** Relative departure from the field forecast per date (-0.1: a tenth below). */
+  deviation: number[] | null;
+  /** Standing in earlier seasons relative to the field (the zone map). */
+  standing: number | null;
+}
+
+/** The last line of `/api/forecast-map`: a season forecast for every interior pixel. */
+export interface ForecastMap {
+  event: "result";
+  forecast_date: string;
+  season: number;
+  snar_code: string | null;
+  crop_calendar: string;
+  crop_label: string;
+  dates: string[];
+  /** The field forecast on `dates`, 10-90 %. */
+  field: { median: number[]; lower: number[]; upper: number[] };
+  /** What the crop usually does on `dates`. */
+  calendar_median: number[];
+  /** The day the crop's calendar peaks this season; may lie before `dates`. */
+  usual_peak: string;
+  /** `zone_map`: the model has no deviation part; earlier seasons are carried forward. */
+  deviation_model: "trees" | "zone_map";
+  rows: number;
+  cols: number;
+  cell_size_m: number;
+  bounds: [number, number, number, number];
+  edge_buffer_m: number;
+  n_interior: number;
+  n_edge: number;
+  pixels: MapPixel[];
+  scene_count: number;
+  seasons_read: number[];
+  timings_s: Record<string, number>;
+  note: string;
+  attributions: string[];
+}

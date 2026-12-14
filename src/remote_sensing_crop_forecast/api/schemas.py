@@ -195,6 +195,117 @@ class ForecastResponse(BaseModel):
     note: str
 
 
+class ForecastMapRequest(BaseModel):
+    geometry: dict[str, Any] = Field(
+        description="GeoJSON Polygon in WGS84: the field (its INVEKOS parcel) in the "
+        "season being forecast"
+    )
+    forecast_date: date = Field(
+        description="The day the forecast is made: only scenes up to it are read, and "
+        "the map runs from the step after it to the crop's season end."
+    )
+    snar_code: str | None = Field(
+        default=None,
+        description="AMA crop code of the parcel in that season; looked up in INVEKOS "
+        "at `lat`/`lon` when absent.",
+    )
+    lat: float | None = Field(
+        default=None,
+        ge=-90,
+        le=90,
+        description="The point whose parcels in earlier seasons make the field's "
+        "history (the zone map, the field forecast's memory); default a point inside "
+        "`geometry`.",
+    )
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+
+class MapProgress(BaseModel):
+    """One line of the stream while the map is computed."""
+
+    event: Literal["progress"] = "progress"
+    stage: Literal["parcels", "search", "read", "site", "forecast"]
+    done: int
+    total: int
+    message: str
+
+
+class FieldFan(BaseModel):
+    median: list[float]
+    lower: list[float]
+    upper: list[float]
+
+
+class MapPixel(BaseModel):
+    row: int
+    col: int
+    polygon: list[list[list[float]]] = Field(
+        description="The 10 m pixel clipped to the field boundary, as GeoJSON Polygon "
+        "ring coordinates."
+    )
+    interior: bool = Field(
+        description="False for a pixel in the edge strip: headland, tracks and hedge "
+        "shadow are not forecast, and the map draws them grey."
+    )
+    deviation: list[float] | None = Field(
+        description="Relative departure from the field forecast per date of `dates` "
+        "(-0.1: a tenth below the field); the pixel's forecast is the field fan times "
+        "one plus it. None on an edge pixel."
+    )
+    standing: float | None = Field(
+        default=None,
+        description="The pixel's standing in earlier seasons relative to its field "
+        "(the zone map); None without an earlier season.",
+    )
+
+
+class ForecastMapResult(BaseModel):
+    """The last line of the stream: the map."""
+
+    event: Literal["result"] = "result"
+    forecast_date: date
+    season: int
+    snar_code: str | None
+    crop_calendar: str
+    crop_label: str
+    dates: list[date]
+    field: FieldFan = Field(
+        description="The field forecast: the season model on the mean curve of the "
+        "interior pixels, its 10-90 % band."
+    )
+    calendar_median: list[float] = Field(
+        description="What this crop usually does on `dates`: the calendar's median LAI."
+    )
+    usual_peak: date = Field(
+        description="The day the crop's calendar peaks in this season, which may lie "
+        "before the forecast date; the map opens on the forecast date nearest to it."
+    )
+    deviation_model: Literal["trees", "zone_map"] = Field(
+        description="`trees`: each pixel's deviation from the model's deviation part. "
+        "`zone_map`: the model has none, so each pixel's standing in earlier seasons is "
+        "carried forward."
+    )
+    rows: int
+    cols: int
+    cell_size_m: float
+    bounds: tuple[float, float, float, float]
+    edge_buffer_m: float
+    n_interior: int
+    n_edge: int
+    pixels: list[MapPixel]
+    scene_count: int
+    seasons_read: list[int]
+    timings_s: dict[str, float] = Field(description="Wall time per stage, in seconds")
+    note: str
+    attributions: list[str]
+
+
+class MapFailure(BaseModel):
+    event: Literal["error"] = "error"
+    status: int
+    detail: str
+
+
 class HistoryResponse(BaseModel):
     """The field centre's earlier seasons, as the season forecast would use them."""
 

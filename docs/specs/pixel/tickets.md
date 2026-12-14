@@ -16,8 +16,10 @@ first where there is code.
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
-| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | doing |
-| P10 | Forecast map in the frontend | P9 | todo |
+| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
+| P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
+| P10 | Forecast map in the frontend | P9 | done |
+| P9c | Forecast map: a timeout in the mirror's URL signing must fall back to Collection 1, not end the map with a 500 | P9 | done |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
 ## P1 — Pixel store and collector, pilot
@@ -123,13 +125,105 @@ pixel's history from the same window reads, the field forecast and every pixel's
 deviation in one batch; progress for the frontend. Edge pixels returned without a
 forecast. Timed on a 20 ha field; over a minute → ask the user.
 
+Done 2026-12-14: the response is newline-delimited JSON (`MapProgress` lines, then
+`ForecastMapResult` or `MapFailure`); the read spans 1 Aug 2018 to the forecast date
+over the union of the parcels at the point since 2019, as the pixel store reads it;
+without a deviation part in the model the zone map is carried forward and the note says
+so. Timed on wheat site `9317c59e60bf` (22.3 ha, 1946 interior / 284 edge pixels,
+2026-05-15), with the pixel store's window cache warm:
+
+| | first request | second, same process | new process (uvicorn) |
+|---|---|---|---|
+| scene search (STAC, 2022 fill, view angles, mirror match; uncached) | 37.8 s | 36.3 s | 114.1 s |
+| window reads from cache + LAI | (in the above, 1.0 s) | | |
+| weather and soil 2018-2026 | 38.5 s (cold) | 0.0 s | 7.4 s |
+| field forecast + 1946 pixels x 15 steps (zone map; second: 300 trees) | 6.2 s (TiRex-2 load) | 0.5 s | 1.8 s |
+| total | 82.7 s | 37.1 s | 123.8 s |
+
+A field whose window reads are not cached reads 8 seasons cold: 1174-1189 s per site in
+the wheat collection (`pixels_wheat.log`). Over a minute either way: nothing coarsened
+or cached further until the user decides.
+
+Again after P9b (2026-12-14, same field and date, window cache warm, scene search and
+site bundle caches empty before the first request; wall time at the client):
+
+| | first request | second, same process | new process (uvicorn) |
+|---|---|---|---|
+| parcels | 0.2 s | 0.1 s | 0.4 s |
+| scene search (9 calendar years; then from `scene_search`) | 77.5 s | 0.0 s | 0.1 s |
+| window reads from cache + LAI | 1.4 s | 1.0 s | 1.5 s |
+| weather and soil (then from `site`) | 1.1 s | 0.0 s | 0.0 s |
+| field forecast + 1946 pixels x 15 steps (zone map) | 8.2 s (TiRex-2 load) | 0.3 s | 2.6 s |
+| total | 88.7 s | 1.6 s | 4.9 s |
+
+The first search of a field still takes over a minute (36-114 s in P9: Earth Search and
+the Planetary Computer, uncached); the stream now reports it year by year (`search`).
+
 ## P10 — Frontend
 
 Map layer: each pixel's forecast departure from the forecast field mean on a selected
 date, slider, default the crop's usual peak; edge pixels grey; click a pixel for its fan
 in the chart. Field forecast first, map in the background with progress.
 
+Done 2026-12-14. After a field forecast of LAI in a crop's calendar (not of a cell),
+the frontend asks `/api/forecast-map` for the same forecast date (the hindcast date,
+else the last observation) and reads its stream (`lib/forecastMap.readMapStream`): the
+"Forecast map" panel shows the step of five, a progress bar, the time so far and that a
+field never read before takes about 20 minutes. When the map is in, the map shows it
+instead of the observed grid (an Observed / Forecast switch): each interior pixel's
+forecast LAI minus the forecast field mean on the slider's date, on the diverging
+scale with its 95th-percentile extent per date; edge pixels in `EDGE_FILL` grey. The
+slider opens on the date nearest the crop's usual peak, which the endpoint now returns
+(`usual_peak`, the calendar's maximum over the season; `calendar_median` on the map
+dates). Clicking an interior pixel draws its fan (field fan x (1 + deviation)) in the
+chart in the second series colour, with the usual curve. A map from a model without a
+deviation part carries a "Zone-map fallback" warning. Frontend tests: vitest
+(`npm test`), 17 on the pure module and 3 on the diverging scale, which drew a cell
+below the field mean blue although its comment, the legend and this doc say red (fixed
+for the observed grid too).
+
+Browser check 2026-12-14, headless Chrome: against the real API on wheat site
+`9317c59e60bf` it did not get through. The 2026 `/api/grid` read was not cached and
+stalled on half-closed sockets, and the map stream stopped at scene 277 of 397 with a
+500: a scene not in the window cache, and the Planetary Computer token request
+(`mirror.sign`) timed out. That error escapes the mirror's fallback to Collection 1.
+The drawing was checked against a stub API with this field's real 2026 parcel and
+synthetic values: progress, map, edge pixels, slider, pixel fan, zone-map warning.
+
 ## P11 — Docs
 
 README results at pixel level (v2 single-pixel numbers as a reference row), the figures,
 `docs/research/pixel-forecast.md`, CHANGELOG, AGENTS.md, `docs/frontend.md`.
+
+## P9b — Forecast map speed
+
+P9 took 37–124 s on 22 ha (scene search 36–114 s uncached, weather and soil 39 s cold,
+forecast under 6 s). Plan, 2026-12-14: cache the scene search and weather/soil per field
+so that a repeat request takes seconds; the frontend shows the field forecast first and
+loads the map with progress (P10); known fields' maps join the weekly precompute only if
+P8 ships the map. A field never read before stays about 20 minutes; the UI says so.
+
+Done 2026-12-14. A field read searches one calendar year at a time, and each search
+(Collection 1, the 2022 fill, the mirror) is kept in the cache namespace `scene_search`,
+keyed by catalogue, collection, footprint (the field's bounding box, 7 decimals), the
+year's start and end, the cloud limit and the item cap; items are kept slim (id,
+collection, properties, asset hrefs), 4.4 MB for this field. A later forecast date
+searches only its own year again. The site's weather, soil and rotation are kept as one
+bundle in `site` (point, start, end; `PointCollector.collect_site`), not kept when
+GeoSphere, eBOD or INVEKOS failed; the per-process `lru_cache` is gone. Refresh rule
+(`JsonCache.get_range`): a result whose range ended at least `cache_settle_days` (7)
+before it was fetched is settled and lives `cache_ttl_days` (30) like every cached
+response; a range still open then (ends today, last week or in the future, as every
+current season's site bundle does) is fetched again after `cache_open_range_hours` (6).
+A failed mirror search is not kept.
+
+## P9c — A timeout in the mirror's URL signing
+
+Found in P10: the SAS token fetch behind `PlanetaryMirror.sign` timed out at scene 277
+of 397 of an uncached field, outside the fallback, and the map stream ended with a 500.
+
+Done 2026-12-14. `FieldExtractor._read` counts a signing failure like any mirror
+failure: the band is read from Collection 1. The forecast map and `build_pixels.py`
+both read through it. After a failed token fetch, `sign` fails at once for
+`TOKEN_RETRY_S` (60 s) without asking again, so a token outage costs one timeout, not
+one per band of every scene left.

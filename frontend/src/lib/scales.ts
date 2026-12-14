@@ -68,6 +68,12 @@ const DIVERGING = [
 /** Fill for a cell with no usable observation on the selected date. */
 export const NO_DATA_FILL = '#4a4a47'
 
+/**
+ * Fill for an edge pixel of the forecast map: the headland strip is not forecast. A
+ * mid grey, darker than the diverging midpoint so it never reads as "at the mean".
+ */
+export const EDGE_FILL = '#8c8b87'
+
 export interface MetricInfo {
   key: string
   label: string
@@ -167,7 +173,8 @@ export function absoluteColour(value: number, [min, max]: [number, number]): str
 
 export function deviationColour(deviation: number, extent: number): string {
   // Map [-extent, +extent] onto the full ramp; 0 lands exactly on the grey midpoint.
-  return rampColour(DIVERGING, 0.5 * (1 + Math.min(1, Math.max(-1, deviation / extent))))
+  // The ramp runs blue to red, so below the mean (negative) takes the red end.
+  return rampColour(DIVERGING, 0.5 * (1 - Math.min(1, Math.max(-1, deviation / extent))))
 }
 
 /** Legend swatches, coarse enough that adjacent classes stay distinguishable. */

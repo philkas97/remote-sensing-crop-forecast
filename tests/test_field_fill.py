@@ -12,6 +12,7 @@ from datetime import date
 import numpy as np
 import pytest
 
+from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.field import FieldExtractor
 
@@ -62,7 +63,8 @@ class _Client:
 
 
 def _extractor(fill: str | None, by_collection) -> tuple[FieldExtractor, _Client]:
-    extractor = FieldExtractor(Settings(s2_fill_collection=fill), cache=object())
+    settings = Settings(s2_fill_collection=fill, cache_enabled=False)
+    extractor = FieldExtractor(settings, cache=JsonCache(settings))
     client = _Client(by_collection)
     extractor.sentinel2._client = client
     return extractor, client
@@ -118,3 +120,25 @@ def test_a_fill_scene_takes_its_own_offset():
     fill = _item(FILL, "2022-06-01", **{"earthsearch:boa_offset_applied": True})
     assert ndvi(c1) == pytest.approx((0.3 - 0.05) / (0.3 + 0.05))
     assert ndvi(fill) == pytest.approx((0.4 - 0.15) / (0.4 + 0.15))
+
+
+def test_a_field_read_reports_each_scene_as_it_is_read():
+    # A multi-year read takes minutes cold; the forecast map streams this to the client.
+    extractor, _ = _extractor(None, SCENES)
+    extractor._scene_metrics = lambda item, bounds, shape, wanted: None
+    seen: list[tuple[int, int]] = []
+    box = {
+        "type": "Polygon",
+        "coordinates": [[[16.70, 48.20], [16.701, 48.20], [16.701, 48.201], [16.70, 48.201]]],
+    }
+
+    extractor.extract(
+        box,
+        date(2021, 1, 1),
+        date(2023, 12, 31),
+        cell_size_m=10.0,
+        metrics=["lai"],
+        progress=lambda done, total: seen.append((done, total)),
+    )
+
+    assert sorted(seen) == [(1, 2), (2, 2)]

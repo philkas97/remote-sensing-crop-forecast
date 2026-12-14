@@ -27,6 +27,17 @@ class Settings(BaseSettings):
         description="Entries older than this are refetched. Historical archives are "
         "immutable, but recent dates get revised, so we do not cache forever.",
     )
+    cache_settle_days: int = Field(
+        default=7,
+        description="A result over a date range is settled once the range ended this "
+        "many days before it was fetched: scenes are ingested and weather revised "
+        "for a few days after the fact (`JsonCache.get_range`).",
+    )
+    cache_open_range_hours: float = Field(
+        default=6.0,
+        description="How long a result over a range that was still open when fetched "
+        "is reused: a repeat request stays fast, the next day's data still arrives.",
+    )
 
     # --- HTTP --------------------------------------------------------------------
     http_timeout: float = 60.0

@@ -1,26 +1,20 @@
 /** Client for the FastAPI backend. */
 
+import { ApiError } from "./apiError";
+import { readMapStream } from "./forecastMap";
 import type {
   Context,
   FieldHistory,
   Forecast,
+  ForecastMap,
   Grid,
+  MapProgress,
   ParcelCollection,
 } from "./types";
 
 const BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
 
-class ApiError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-  }
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
@@ -39,6 +33,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(detail, response.status);
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
   return response.json() as Promise<T>;
 }
 
@@ -145,6 +144,31 @@ export function fetchForecast(
     }),
     signal,
   });
+}
+
+/**
+ * A season forecast for every interior pixel of the field. Minutes on a cold cache,
+ * so the server streams its progress line by line; `onProgress` sees each line and
+ * the promise resolves with the map, or rejects with the server's reason.
+ */
+export async function fetchForecastMap(
+  geometry: GeoJSON.Geometry,
+  forecastDate: string,
+  snarCode: string | null,
+  onProgress: (progress: MapProgress) => void,
+  signal?: AbortSignal,
+): Promise<ForecastMap> {
+  const response = await send("/api/forecast-map", {
+    method: "POST",
+    body: JSON.stringify({
+      geometry,
+      forecast_date: forecastDate,
+      snar_code: snarCode,
+    }),
+    signal,
+  });
+  if (!response.body) throw new ApiError("the map response had no body", 500);
+  return readMapStream(response.body, onProgress);
 }
 
 export { ApiError };

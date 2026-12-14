@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from datetime import UTC, date, datetime
 
 from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
@@ -163,3 +164,71 @@ def test_stored_payload_is_readable_json(tmp_path):
     cache.set("ns", {"a": 1}, {"nested": {"value": [1, 2, 3]}})
     path = cache._path("ns", cache.key("ns", {"a": 1}))
     assert json.loads(path.read_text()) == {"nested": {"value": [1, 2, 3]}}
+
+
+# -- results over a date range that may still grow (ticket P9b) ---------------------
+
+#: The moment of the fetch: 14 December 2026, 10:00 UTC.
+NOW = datetime(2026, 12, 14, 10, tzinfo=UTC).timestamp()
+HOUR = 3600.0
+
+
+class _Clock:
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _range_cache(tmp_path, clock, **overrides) -> JsonCache:
+    settings = Settings(
+        cache_dir=tmp_path / "cache",
+        **{"cache_settle_days": 7, "cache_open_range_hours": 6.0, **overrides},
+    )
+    return JsonCache(settings, clock=clock)
+
+
+def test_a_range_that_ended_long_before_the_fetch_is_served_like_any_entry(tmp_path):
+    clock = _Clock(NOW)
+    cache = _range_cache(tmp_path, clock)
+    cache.set_range("search", {"q": 1}, date(2026, 5, 15), ["scene"])
+
+    clock.now = NOW + 20 * 24 * HOUR
+    assert cache.get_range("search", {"q": 1}, date(2026, 5, 15)) == ["scene"]
+
+
+def test_a_range_still_open_when_fetched_is_refetched_after_some_hours(tmp_path):
+    """A search that ends today misses tomorrow's scene, and one that ended a few days
+    ago misses the scenes still being ingested: such a result is reused for a few
+    hours, then refetched, never served for the cache's whole lifetime."""
+    clock = _Clock(NOW)
+    cache = _range_cache(tmp_path, clock)
+    ends = (date(2026, 12, 14), date(2026, 12, 7), date(2027, 12, 31))
+    for end in ends:
+        cache.set_range("search", {"end": str(end)}, end, ["scene"])
+
+    clock.now = NOW + 5 * HOUR
+    for end in ends:
+        assert cache.get_range("search", {"end": str(end)}, end) == ["scene"]
+    clock.now = NOW + 7 * HOUR
+    for end in ends:
+        assert cache.get_range("search", {"end": str(end)}, end) is None
+
+
+def test_a_range_is_settled_once_its_end_lies_a_week_before_the_fetch(tmp_path):
+    clock = _Clock(NOW)
+    cache = _range_cache(tmp_path, clock)
+    cache.set_range("search", {"q": 1}, date(2026, 12, 6), ["scene"])
+
+    clock.now = NOW + 7 * HOUR
+    assert cache.get_range("search", {"q": 1}, date(2026, 12, 6)) == ["scene"]
+
+
+def test_a_settled_range_still_expires_with_the_cache_ttl(tmp_path):
+    cache = _range_cache(tmp_path, time.time, cache_ttl_days=1)
+    cache.set_range("search", {"q": 1}, date(2020, 12, 31), ["scene"])
+    (path,) = (tmp_path / "cache" / "search").rglob("*.json")
+    old = time.time() - 2 * 86400
+    os.utime(path, (old, old))
+    assert cache.get_range("search", {"q": 1}, date(2020, 12, 31)) is None
