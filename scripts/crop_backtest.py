@@ -149,6 +149,17 @@ def main() -> None:
     parser.add_argument(
         "--adapter-max-epochs", type=int, default=12, help="adapter.DEFAULT_MAX_EPOCHS"
     )
+    parser.add_argument(
+        "--adapter-control",
+        action="store_true",
+        help="with --adapter, also fit and score the same model without it, as "
+        "crop_season_control, and pair the two",
+    )
+    parser.add_argument(
+        "--score-all-origins",
+        action="store_true",
+        help="score on every grid step even when fitting on the named origins",
+    )
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--out-dir", default="data/experiments/crop_season")
@@ -204,7 +215,9 @@ def main() -> None:
             continue
         climatology = SeasonalClimatology.fit({args.target: found})
         fit_windows[key] = _windows(datasets, calendar, args.fit_years, spec, args.all_origins)
-        test_windows[key] = _windows(datasets, calendar, args.test_years, spec, args.all_origins)
+        test_windows[key] = _windows(
+            datasets, calendar, args.test_years, spec, args.all_origins or args.score_all_origins
+        )
         anchored = AnchoredClimatology.fit_timescale(climatology, fit_windows[key])
         profiles[key] = CropProfile(
             crop=key,
@@ -253,6 +266,18 @@ def main() -> None:
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
         band_scales = {}
+    control = None
+    if tirex is not None and adapters is not None and args.adapter_control:
+        control = CropSeasonModel(
+            profiles,
+            *_fit_correction(
+                *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args),
+                args.features,
+                args.per_crop,
+                args.band_by_lead,
+            ),
+            **_fitting(args),
+        )
     model = CropSeasonModel(
         profiles,
         correction,
@@ -278,6 +303,8 @@ def main() -> None:
             ]
             if reference is not None:
                 models.append(CropSeasonForecaster(reference, tirex, name=REFERENCE_NAME))
+            if control is not None:
+                models.append(CropSeasonForecaster(control, tirex, name=CONTROL_NAME))
         windows = test_windows[key]
         for horizon_key in sorted({(w.label, w.horizon) for w in windows}):
             subset = [w for w in windows if (w.label, w.horizon) == horizon_key]
@@ -305,6 +332,8 @@ def main() -> None:
     print("\n" + paired.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     if reference is not None:
         _compare_with_reference(results, out_dir)
+    if control is not None:
+        _compare_with_reference(results, out_dir, CONTROL_NAME, "compare_control")
     # The model as scored, fitted on the fit seasons only: make_figures.py draws its
     # held-out examples with it, so the figure shows the same skill as the table.
     model.save(out_dir / SCORED_MODEL_FILE)
@@ -325,6 +354,8 @@ def main() -> None:
 
 #: The name `--reference-model` is scored under.
 REFERENCE_NAME = "crop_season_ref"
+#: The name `--adapter-control` scores the model without the adapter under.
+CONTROL_NAME = "crop_season_control"
 #: Written to `--out-dir` with `--adapter`: the candidates' held-out losses and the choice.
 ADAPTER_SELECTION_FILE = "adapter_selection.json"
 
@@ -403,6 +434,10 @@ def _fit_adapters(
         fitted = fit_adapters(model, items, seasons, crops, max_epochs=args.adapter_max_epochs)
     else:
         fitted = adapters_for(model, items, seasons, crops, selection)
+    for year in years:
+        # A season without adapter windows is not in the final adapter either, so that
+        # one is already trained without it.
+        fitted.by_held_season.setdefault(year, fitted.final)
     chosen = fitted.selection
     trained = time.time() - started
     print(
@@ -431,18 +466,23 @@ def _fitting(args: argparse.Namespace) -> dict[str, str]:
     }
 
 
-def _compare_with_reference(results: pd.DataFrame, out_dir: Path) -> None:
+def _compare_with_reference(
+    results: pd.DataFrame,
+    out_dir: Path,
+    reference: str = REFERENCE_NAME,
+    prefix: str = "compare",
+) -> None:
     """`crop_season` against the reference model on every origin and on the named ones,
     paired per window with a bootstrap over field-seasons (ADR-0014)."""
     dev = results[(results["model"] == "crop_season") & (results["target"] == "lai")]
-    main = results[(results["model"] == REFERENCE_NAME) & (results["target"] == "lai")]
+    main = results[(results["model"] == reference) & (results["target"] == "lai")]
     for name, a, b in (
         ("all", main, dev),
         ("named", named_origins(main), named_origins(dev)),
     ):
         table = paired_comparison(a, b)
-        table.to_csv(out_dir / f"compare_{name}.csv", index=False)
-        print(f"\ncrop_season vs {REFERENCE_NAME}, {name} origins")
+        table.to_csv(out_dir / f"{prefix}_{name}.csv", index=False)
+        print(f"\ncrop_season vs {reference}, {name} origins")
         print(table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 
