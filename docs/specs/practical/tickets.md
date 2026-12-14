@@ -8,7 +8,7 @@ Integration branch: `v3/practical`.
 |---|---|---|---|
 | T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
 | T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | done (refit fails ADR-0014; v2 fit kept, scored on all origins) |
-| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | doing |
+| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | done (method fails ADR-0014: silage maize worse; v2 band kept) |
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
 | T6 | User spot-check of 30 labels | T5 | done (labels accepted as a whole; no per-case verdicts; some fields unreadable) |
@@ -20,7 +20,7 @@ Integration branch: `v3/practical`.
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
-| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
+| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | doing |
 | T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 pulse fields collecting after T11; keep worktree agent-a5b5115753fa5b35c until then) |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
