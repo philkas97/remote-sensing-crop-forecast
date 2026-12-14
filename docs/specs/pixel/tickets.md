@@ -9,14 +9,14 @@ first where there is code.
 | P1 | Pixel store and collector, pilot on five sites | — | done |
 | P1b | The 2022 fill in whole-field reads | P1 | done |
 | P1c | European mirror for identical products | P1 | done |
-| P2 | Collection: the 120 wheat sites first, then the rest | P1, P1b, P1c | doing |
+| P2 | Collection: the 120 wheat sites first, then the rest | P1, P1b, P1c | doing (wheat 120/120 done 2026-12-14; the rest after the v3 field collection) |
 | P3 | Field-mean curves and pixel series through the loader | P1 | done |
 | P4 | Deviation windows and within-field features | P3 | done |
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
-| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | todo |
-| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | todo |
+| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
+| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | doing |
 | P10 | Forecast map in the frontend | P9 | todo |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
