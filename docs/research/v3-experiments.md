@@ -532,21 +532,25 @@ Saisonen (`<crop>_seasons.pkl`), die T3 und T9 wiederverwenden können.
 ist an, wenn die letzten zwei klaren Beobachtungen der Kultursaison unter dem
 10-%-Rand der Prognose liegen, die vor ihnen gemacht wurde (Stand: der Rasterschritt
 vor der ersten). Rand und Anzahl sind die der Spec; auf den Fit-Saisonen gewählt und
-ausgeliefert sind 30 % und drei (Ergebnis unten). Sie bleibt an, solange jede weitere klare Beobachtung unter dem Rand
-der Prognose von vor dem Beginn der Strecke bleibt; „seit wann“ ist die erste
+ausgeliefert sind 30 % und drei (Ergebnis unten). Sie bleibt an, solange jede weitere
+klare Beobachtung unter dem Rand der Prognose von vor dem Beginn der Strecke bleibt;
+„seit wann“ ist die erste
 Beobachtung dieser Strecke, „wie weit darunter“ der Abstand der letzten Beobachtung
 zum Rand in LAI. Ohne dieses Halten würde die nächste Prognose am ersten niedrigen
 Wert verankern und ein Feld, das niedrig bleibt, nach zwei Schritten wieder freigeben.
 Wann die Warnung in einer Saison zum ersten Mal kommt, ändert das Halten nicht.
 Dunstspitzen zählen nicht als klare Beobachtung (ADR-0005, wie bei den Ereignissen).
 
-**Bewirtschaftung ist keine schlechte Saison.** Ein Schnitt, eine Neuansaat oder ein
-gescheiterter Bestand (T4, Reaktion „Neustart“) liegt unter jeder Prognose von davor.
-Deshalb zählt eine Prognose als Maßstab nur, wenn sie am oder nach dem Tag gemacht
-wurde, an dem das letzte solche Ereignis erkannt war; die Beobachtungen bis dahin
-werden nicht gelesen. Nach einer Ernte (Reaktion „Ende“) ist die Warnung aus. Ein
-unerklärter Einbruch hält sie nicht auf: Für einen Einbruch, den niemand benennen
-kann, ist sie da.
+**Bewirtschaftung ist keine schlechte Saison.** Ein Schnitt (T4, Reaktion „Neustart“)
+liegt unter jeder Prognose von davor. Deshalb zählt eine Prognose als Maßstab nur,
+wenn sie am oder nach dem Tag gemacht wurde, an dem der letzte Schnitt erkannt war;
+die Beobachtungen bis dahin werden nicht gelesen. Nach einer Ernte (Reaktion „Ende“)
+ist die Warnung aus. Ein unerklärter Einbruch hält sie nicht auf: Für einen Einbruch,
+den niemand benennen kann, ist sie da. Eine Neuansaat oder ein kahles Feld wird seit
+T17 nur gemeldet wie ein unerklärter Einbruch (die Regel fand keine der gelabelten
+Neuansaaten, T7) und hält die Warnung deshalb ebenfalls nicht auf. Bewertet wurde
+die Warnung noch mit dem Neustart nach einer Neuansaat; die Nachrechnung mit dem
+Stand nach T17 steht unten.
 
 **Wahrheit.** Eine Feld-Saison ist schlecht, wenn ihre LAI-Summe vom ersten benannten
 Termin der Kultur bis zum Saisonende (5-Tage-Raster, zwischen klaren Beobachtungen
@@ -641,6 +645,12 @@ frühen Zusammenbruch des Bestands, der Länge der Saison, einer späten Ansaat,
 der Kalender schon verschiebt. Eine Abweichung vom Band wiederum ist oft nur ein
 Feld, das niedriger startet und sich fängt. Das in-sample-Band der Fit-Saisonen
 (etwas zu eng) erklärt vermutlich auch, warum der breitere 30-%-Rand dort gewann.
+
+**Nach T17 (Neuansaat nur gemeldet), nachgerechnet 2026-12-14 auf denselben Fächern**
+(`after_t17/`): dieselbe Wahl (30 %, 3; F1 0,208), auf den Testsaisonen eine Warnung
+mehr (399): **Präzision 0,185** [0,148; 0,225], **Trefferquote 0,451** [0,374; 0,528],
+**Vorlauf 79 Tage** [74; 83]. Das ist der Stand der ausgelieferten Regel; die Tabellen
+oben weichen davon um höchstens 0,6 Prozentpunkte ab.
 
 **Nachrechnen** (Prognosen ~65 min auf MPS, Bewertung ~13 min auf der CPU):
 

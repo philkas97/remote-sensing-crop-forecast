@@ -20,12 +20,13 @@ The alert is raised first, in a season, exactly when the rule above says: the la
 `count` clear observations below the forecast before them. What "holds" adds only
 changes how long it stays on, not when it comes on.
 
-**Management is not a bad season.** A cut, a re-sowing or a failed stand
-(`events.read_events`, reaction "restart") puts the field below any forecast made
-before it, so a reference forecast must have been made on or after the date the
-latest such event was detected; the observations before that date are not read. After
-a harvest (reaction "end") the alert is off: the crop is off the field. An unexplained
-drop does not hold the alert back: a drop nobody can name is what it is for.
+**Management is not a bad season.** A cut (`events.read_events`, reaction "restart")
+puts the field below any forecast made before it, so a reference forecast must have
+been made on or after the date the latest such event was detected; the observations
+before that date are not read. After a harvest (reaction "end") the alert is off: the
+crop is off the field. An unexplained drop does not hold the alert back: a drop nobody
+can name is what it is for. Nor does a re-sowing or a bare field, which since v3 T17
+is only flagged like one (the rules found none of the labelled re-sowings).
 
 The rule does not forecast. It asks `edge_as_of(k)` for the band edge of the forecast
 made as of grid step `k` (`None` where there is none), so the field outlook can hand
