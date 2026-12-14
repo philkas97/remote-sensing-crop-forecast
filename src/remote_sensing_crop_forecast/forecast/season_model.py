@@ -110,6 +110,7 @@ class CropSeasonModel:
         crop_corrections: Mapping[str, TreeEnsemble] | None = None,
         origins: str = "named",
         band_method: str | None = None,
+        adapter: Mapping[str, Any] | None = None,
     ) -> None:
         if origins not in ORIGIN_SETS:
             raise ValueError(f"unknown origin set {origins!r}")
@@ -131,6 +132,11 @@ class CropSeasonModel:
         if band_method not in BAND_METHODS:
             raise ValueError(f"unknown band method {band_method!r}")
         self.band_method = band_method
+        #: The crop adapter on TiRex-2's head that forecasts the departure from the
+        #: calendar (`forecast.adapter.CropAdapter.to_dict`, v3 T15), or `None`: the
+        #: published TiRex-2, as in v1 and v2. Kept as plain data, so loading a model
+        #: needs no torch.
+        self.adapter = None if adapter is None else dict(adapter)
 
     def correction_for(self, crop: str) -> TreeEnsemble | None:
         """The crop's own correction if it has one, else the shared one."""
@@ -175,6 +181,8 @@ class CropSeasonModel:
                 for key, profile in self.profiles.items()
             },
         }
+        if self.adapter is not None:
+            payload["adapter"] = self.adapter
         if self.crop_corrections:
             payload["crop_corrections"] = {
                 key: ensemble.to_dict() for key, ensemble in self.crop_corrections.items()
@@ -214,6 +222,7 @@ class CropSeasonModel:
             },
             origins=str(payload.get("origins", "named")),
             band_method=payload.get("band_method"),
+            adapter=payload.get("adapter"),
         )
 
     def save(self, path: Path | str) -> None:
@@ -257,6 +266,7 @@ class CropSeasonForecaster:
         self.model = model
         self.residual_model = residual_model
         self.fallback = fallback if fallback is not None else residual_model
+        self._adapted: dict[str, Any] = {}
         if name is not None:
             self.name = name
 
@@ -295,6 +305,15 @@ class CropSeasonForecaster:
                 out[i] = _clip(windows[i], result)
         return out
 
+    def _departure_model(self, crop: str) -> Any:
+        """What forecasts the departure from the calendar: TiRex-2 with the model's crop
+        adapter (`residual_model.adapted`), or TiRex-2 itself when there is none."""
+        if self.model.adapter is None or self.residual_model is None:
+            return self.residual_model
+        if crop not in self._adapted:
+            self._adapted[crop] = self.residual_model.adapted(self.model.adapter, crop)
+        return self._adapted[crop]
+
     def _predict_crop(
         self, profile: CropProfile, windows: list[ForecastWindow]
     ) -> list[np.ndarray]:
@@ -310,6 +329,7 @@ class CropSeasonForecaster:
                 self.model.climatologies(),
                 anchored=[fans[i] for i in corrected],
                 groups=ensemble.groups,
+                departure_model=self._departure_model(profile.crop),
             )
             scale = self.model.band_scales.get(profile.crop, 1.0)
             for i, rows in zip(corrected, features, strict=True):
@@ -330,6 +350,7 @@ def correction_features(
     climatologies: Mapping[str, SeasonalClimatology],
     anchored: list[np.ndarray] | None = None,
     groups: Sequence[str] = (),
+    departure_model: Any | None = None,
 ) -> list[np.ndarray]:
     """`(horizon, n_features)` per window: what the correction sees.
 
@@ -339,11 +360,14 @@ def correction_features(
     and which interpolated — and the raw curve without any; the weather and soil a
     window carries (`correction.SITE_COVARIATES`) go to the trees only. `groups` are
     the optional feature groups (`correction.FeatureGroup`), appended in order.
+    `departure_model` forecasts the departure in place of `residual_model`: TiRex-2
+    with the crop adapter (`forecast.adapter.AdaptedTiRex`).
     """
     if anchored is None:
         model = AnchoredClimatology(profile.climatology, profile.timescale_days)
         anchored = [model.predict(window) for window in windows]
-    residual = ClimatologyResidual(residual_model, profile.climatology).predict_batch(
+    departure = residual_model if departure_model is None else departure_model
+    residual = ClimatologyResidual(departure, profile.climatology).predict_batch(
         [_with_mask(window) for window in windows]
     )
     raw = _batch(residual_model, [_without_past(window) for window in windows])

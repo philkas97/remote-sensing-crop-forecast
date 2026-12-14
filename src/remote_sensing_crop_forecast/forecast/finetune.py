@@ -467,10 +467,36 @@ def _forward_cached(model: Any, items: Sequence[TrunkFeatures]) -> list[torch.Te
     features = torch.cat([item.features for item in items])
     x = model.stack_out_norm(features)
     x = torch.nn.functional.dropout(x, model.dropout, training=model.training)
-    x = model.output_patch_embedding(x)
+    return head_output_to_forecasts(model, model.output_patch_embedding(x), items)
+
+
+class _ScaledRows(Protocol):
+    """What `head_output_to_forecasts` needs of each window besides the head output."""
+
+    @property
+    def loc(self) -> torch.Tensor: ...
+    @property
+    def scale(self) -> torch.Tensor: ...
+    @property
+    def is_binary(self) -> torch.Tensor | None: ...
+    @property
+    def horizon(self) -> int: ...
+
+
+def head_output_to_forecasts(
+    model: Any, x: torch.Tensor, items: Sequence[_ScaledRows]
+) -> list[torch.Tensor]:
+    """The head's raw output `(rows, tokens, quantiles x patch)` as one forecast
+    `(n_targets, quantiles, horizon)` per window: `TiRex2.forward`'s last steps
+    (unpatch, undo the instance scaling), the horizon cut and the band calibration.
+
+    Split out of `_forward_cached` so an adapter on the head's output
+    (`forecast.adapter`) runs exactly the same postprocessing.
+    """
+    horizon = items[0].horizon
     x = torch.unflatten(x, -1, (model.num_quantiles, model.output_patch_size))
     x = torch.transpose(x, 1, 2)
-    x = model.tokenizer.output_transform(x, {"len": features.shape[-2]})
+    x = model.tokenizer.output_transform(x, {"len": x.shape[-2]})
     binary = [item.is_binary for item in items]
     scaler_state = (
         torch.cat([item.loc for item in items]),
@@ -479,7 +505,7 @@ def _forward_cached(model: Any, items: Sequence[TrunkFeatures]) -> list[torch.Te
     )
     x = model.scaler.re_scale(x, scaler_state)
     x = _calibrate_band(model.postprocessor, x[..., :horizon])
-    return list(torch.split(x, [item.features.shape[0] for item in items]))
+    return list(torch.split(x, [item.loc.shape[0] for item in items]))
 
 
 def _cached_batch_loss(

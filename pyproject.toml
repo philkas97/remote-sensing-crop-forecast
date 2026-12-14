@@ -124,5 +124,9 @@ markers = ["network: hits live external APIs (deselect with '-m \"not network\"'
 [[tool.mypy.overrides]]
 # torch is an optional extra. Without it these `type: ignore`s have nothing to
 # silence, and CI type-checks without it.
-module = ["remote_sensing_crop_forecast.forecast.finetune", "remote_sensing_crop_forecast.forecast.tirex"]
+module = [
+    "remote_sensing_crop_forecast.forecast.adapter",
+    "remote_sensing_crop_forecast.forecast.finetune",
+    "remote_sensing_crop_forecast.forecast.tirex",
+]
 warn_unused_ignores = false

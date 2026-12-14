@@ -28,6 +28,14 @@ named origins keep their labels, so they can still be reported and paired with v
 `--reference-model` scores a saved model (v2's `scored_model.json`) on the same test
 windows as `crop_season_ref` and pairs the two (`compare_all.csv`,
 `compare_named.csv` in `--out-dir`).
+
+With `--adapter` (v3, T15) TiRex-2's forecast of the departure from the calendar goes
+through a crop adapter on its frozen head (`forecast.adapter`), trained on every grid
+step of the fit seasons whatever origins the trees are fitted on. Its setting and
+epochs are chosen by leave-one-season-out on the fit seasons before anything is
+scored (`adapter_selection.json`); the trees' out-of-fold rows of a season read the
+adapter trained without that season, and the model file records the adapter trained
+on all of them.
 """
 
 from __future__ import annotations
@@ -38,9 +46,9 @@ import json
 import logging
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -71,9 +79,18 @@ from remote_sensing_crop_forecast.forecast.season_model import (
     CropProfile,
     CropSeasonForecaster,
     CropSeasonModel,
+    _with_mask,
     correction_features,
 )
 from remote_sensing_crop_forecast.sampling import SampleSite
+
+if TYPE_CHECKING:
+    # `forecast.adapter` needs torch, which a `--no-tirex` run does without.
+    from remote_sensing_crop_forecast.forecast.adapter import (
+        AdapterSelection,
+        CropAdapter,
+        FittedAdapters,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +140,14 @@ def main() -> None:
         "--reference-model",
         default="",
         help="a saved model scored on the same test windows as crop_season_ref and paired",
+    )
+    parser.add_argument(
+        "--adapter",
+        action="store_true",
+        help="forecast the departure with a crop adapter on TiRex-2's head (T15)",
+    )
+    parser.add_argument(
+        "--adapter-max-epochs", type=int, default=12, help="adapter.DEFAULT_MAX_EPOCHS"
     )
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=16)
@@ -204,10 +229,23 @@ def main() -> None:
 
     correction = None
     crop_corrections: dict[str, TreeEnsemble] = {}
+    adapters = None
+    if tirex is not None and args.adapter:
+        adapters = _fit_adapters(
+            curves, _adapter_windows(datasets, profiles, fit_windows, args, spec), tirex, args
+        )
+        (out_dir / ADAPTER_SELECTION_FILE).write_text(json.dumps(adapters.report, indent=1))
     if tirex is not None:
         started = time.time()
         correction, band_scales, crop_corrections = _fit_correction(
-            *_out_of_fold(curves, fit_windows, args.fit_years, tirex, args),
+            *_out_of_fold(
+                curves,
+                fit_windows,
+                args.fit_years,
+                tirex,
+                args,
+                None if adapters is None else adapters.fitted.by_held_season,
+            ),
             args.features,
             args.per_crop,
             args.band_by_lead,
@@ -215,7 +253,14 @@ def main() -> None:
         print(f"correction fitted in {time.time() - started:.0f} s, band scales {band_scales}")
     else:
         band_scales = {}
-    model = CropSeasonModel(profiles, correction, band_scales, crop_corrections, **_fitting(args))
+    model = CropSeasonModel(
+        profiles,
+        correction,
+        band_scales,
+        crop_corrections,
+        **_fitting(args),
+        adapter=None if adapters is None else adapters.fitted.final.to_dict(),
+    )
     reference = CropSeasonModel.load(args.reference_model) if args.reference_model else None
 
     frames: list[pd.DataFrame] = []
@@ -265,13 +310,117 @@ def main() -> None:
     model.save(out_dir / SCORED_MODEL_FILE)
 
     if args.model_out:
-        deployed = _refit_for_deployment(datasets, curves, profiles, args, spec, tirex)
+        deployed = _refit_for_deployment(
+            datasets,
+            curves,
+            profiles,
+            args,
+            spec,
+            tirex,
+            None if adapters is None else adapters.fitted.selection,
+        )
         deployed.save(args.model_out)
         print(f"\nwrote {args.model_out} ({len(deployed.profiles)} crops)")
 
 
 #: The name `--reference-model` is scored under.
 REFERENCE_NAME = "crop_season_ref"
+#: Written to `--out-dir` with `--adapter`: the candidates' held-out losses and the choice.
+ADAPTER_SELECTION_FILE = "adapter_selection.json"
+
+
+@dataclasses.dataclass
+class _Adapters:
+    fitted: FittedAdapters
+    report: dict[str, Any]
+
+
+def _adapter_windows(
+    datasets: list[tuple[Path, list[SampleSite]]],
+    profiles: dict[str, CropProfile],
+    windows_by_crop: dict[str, list[ForecastWindow]],
+    args: argparse.Namespace,
+    spec: FeatureSpec,
+    years: list[int] | None = None,
+) -> dict[str, list[ForecastWindow]]:
+    """Every grid step of `years` (the fit seasons) per crop: what the adapter trains on."""
+    if args.all_origins:
+        return windows_by_crop
+    years = years or args.fit_years
+    return {key: _windows(datasets, CROP_CALENDARS[key], years, spec, True) for key in profiles}
+
+
+def _fit_adapters(
+    curves: _CurveCache,
+    windows_by_crop: dict[str, list[ForecastWindow]],
+    tirex: Any,
+    args: argparse.Namespace,
+    years: list[int] | None = None,
+    selection: AdapterSelection | None = None,
+) -> _Adapters:
+    """The crop adapter on TiRex-2's departure forecast, out of fold by season.
+
+    Each season's windows are turned into departures from a calendar fitted without
+    that season, as `_out_of_fold` does for the trees, and run through the frozen trunk
+    once. With no `selection` the setting is chosen by leave-one-season-out on these
+    seasons; the shipped refit passes the choice made on the fit seasons.
+    """
+    from remote_sensing_crop_forecast.forecast.adapter import (
+        HeadItem,
+        adapters_for,
+        fit_adapters,
+        head_items,
+        is_trending,
+    )
+    from remote_sensing_crop_forecast.forecast.finetune import cache_trunk
+
+    years = years or args.fit_years
+    model = tirex.model.model
+    crops = tuple(sorted(windows_by_crop))
+    items: list[HeadItem] = []
+    seasons: list[int] = []
+    trending = 0
+    started = time.time()
+    for held in years:
+        climatologies = curves.climatologies([year for year in years if year != held])
+        for key, windows in windows_by_crop.items():
+            if key not in climatologies:
+                continue
+            departure = ClimatologyResidual(None, climatologies[key])
+            prepared = [departure.to_residual(_with_mask(w)) for w in windows if _season(w) == held]
+            kept = [w for w in prepared if not is_trending(model, w)]
+            trending += len(prepared) - len(kept)
+            if not kept:
+                continue
+            trunk = cache_trunk(model, kept, args.batch_size)
+            crop = crops.index(key)
+            items.extend(item.to("cpu") for item in head_items(model, trunk, [crop] * len(trunk)))
+            seasons.extend([held] * len(trunk))
+        print(f"  adapter windows: {held} done, {len(items)} in all", flush=True)
+    cached = time.time() - started
+    started = time.time()
+    if selection is None:
+        fitted = fit_adapters(model, items, seasons, crops, max_epochs=args.adapter_max_epochs)
+    else:
+        fitted = adapters_for(model, items, seasons, crops, selection)
+    chosen = fitted.selection
+    trained = time.time() - started
+    print(
+        f"adapter: {chosen.config}, {chosen.epochs} epochs, "
+        f"{fitted.final.n_parameters()} parameters; trunk {cached:.0f} s, "
+        f"training {trained:.0f} s; {trending} trending windows left out"
+    )
+    report = {
+        **chosen.to_dict(),
+        "crops": list(crops),
+        "seasons": list(years),
+        "n_windows": len(items),
+        "n_trending_left_out": trending,
+        "n_parameters": fitted.final.n_parameters(),
+        "trunk_seconds": round(cached),
+        "training_seconds": round(trained),
+    }
+    return _Adapters(fitted, report)
 
 
 def _fitting(args: argparse.Namespace) -> dict[str, str]:
@@ -394,13 +543,19 @@ def _out_of_fold(
     years: list[int],
     tirex: object,
     args: argparse.Namespace,
+    adapters: Mapping[int, CropAdapter] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Correction rows for every window of `years`, each season forecast without itself.
+
+    With `adapters` (by held season) TiRex-2's departure forecast of a season comes
+    from the adapter trained without that season.
 
     Returns, one entry per horizon step: the features, the target (what the anchored
     calendar's median got wrong, NaN where the step was cloudy), the season, the crop
     and the anchored fan — the last three for calibrating the band.
     """
+    if adapters is not None:
+        from remote_sensing_crop_forecast.forecast.adapter import AdaptedTiRex
     rows: list[np.ndarray] = []
     target: list[np.ndarray] = []
     seasons: list[np.ndarray] = []
@@ -419,13 +574,20 @@ def _out_of_fold(
                 climatologies[key], [w for w in windows if _season(w) != held]
             )
             profile = CropProfile(key, climatologies[key], anchored.timescale_days)
+            departure_model = None if adapters is None else AdaptedTiRex(tirex, adapters[held], key)
             for horizon in sorted({w.horizon for w in held_windows}):
                 group = [w for w in held_windows if w.horizon == horizon]
                 for start in range(0, len(group), args.batch_size):
                     chunk = group[start : start + args.batch_size]
                     fans = [anchored.predict(w) for w in chunk]
                     features = correction_features(
-                        profile, chunk, tirex, climatologies, anchored=fans, groups=args.features
+                        profile,
+                        chunk,
+                        tirex,
+                        climatologies,
+                        anchored=fans,
+                        groups=args.features,
+                        departure_model=departure_model,
                     )
                     for window, fan, block in zip(chunk, fans, features, strict=True):
                         rows.append(block)
@@ -565,8 +727,10 @@ def _refit_for_deployment(
     args: argparse.Namespace,
     spec: FeatureSpec,
     tirex: object | None,
+    selection: AdapterSelection | None = None,
 ) -> CropSeasonModel:
-    """Climatology, timescale and correction on every season."""
+    """Climatology, timescale and correction on every season; with `selection`, the
+    crop adapter too, in the setting chosen on the fit seasons."""
     years = sorted({*args.fit_years, *args.test_years})
     deployed: dict[str, CropProfile] = {}
     windows_by_crop: dict[str, list[ForecastWindow]] = {}
@@ -586,15 +750,37 @@ def _refit_for_deployment(
         )
     correction = None
     if tirex is not None:
+        adapters = None
+        if selection is not None:
+            adapters = _fit_adapters(
+                curves,
+                _adapter_windows(datasets, profiles, windows_by_crop, args, spec, years),
+                tirex,
+                args,
+                years,
+                selection,
+            ).fitted
         correction, band_scales, crop_corrections = _fit_correction(
-            *_out_of_fold(curves, windows_by_crop, years, tirex, args),
+            *_out_of_fold(
+                curves,
+                windows_by_crop,
+                years,
+                tirex,
+                args,
+                None if adapters is None else adapters.by_held_season,
+            ),
             args.features,
             args.per_crop,
             args.band_by_lead,
         )
         print(f"deployed band scales {band_scales}")
         return CropSeasonModel(
-            deployed, correction, band_scales, crop_corrections, **_fitting(args)
+            deployed,
+            correction,
+            band_scales,
+            crop_corrections,
+            **_fitting(args),
+            adapter=None if adapters is None else adapters.final.to_dict(),
         )
     return CropSeasonModel(deployed, correction, **_fitting(args))
 

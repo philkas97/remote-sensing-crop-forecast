@@ -703,3 +703,52 @@ def test_band_scales_per_lead_are_recorded_as_that_band_method():
     payload = model.to_dict()
     payload.pop("band_method")
     assert CropSeasonModel.from_dict(payload).band_method == "per_crop_lead"
+
+
+# -- the crop adapter on TiRex-2 (v3, T15) -----------------------------------------------
+
+
+class _AdaptableModel(_ConstantModel):
+    """A residual model that hands out an adapted copy of itself per crop."""
+
+    def __init__(self, value: float, adapted_value: float) -> None:
+        super().__init__(value)
+        self.adapted_value = adapted_value
+        self.asked: list[tuple[object, str]] = []
+
+    def adapted(self, payload: object, crop: str) -> _ConstantModel:
+        self.asked.append((payload, crop))
+        return _ConstantModel(self.adapted_value)
+
+
+def _departure_model(adapter: dict | None) -> CropSeasonModel:
+    """A correction that adds 0.7 where TiRex-2's departure forecast is above 0.5."""
+    profile = CropProfile("winter_wheat", _climatology(), 20.0)
+    tree = _stump("resid_dep", 0.5, 0.0, 0.7, missing_left=True)
+    return CropSeasonModel({"winter_wheat": profile}, TreeEnsemble(0.0, [tree]), adapter=adapter)
+
+
+def test_with_an_adapter_the_departure_forecast_comes_from_the_adapted_model():
+    window = _window()
+    anchored = AnchoredClimatology(_climatology(), 20.0).predict(window)
+    payload = {"kind": "crop_residual_head", "crops": ["winter_wheat"]}
+
+    plain = _AdaptableModel(0.0, adapted_value=1.0)
+    without = CropSeasonForecaster(_departure_model(None), plain).predict(window)
+    adaptable = _AdaptableModel(0.0, adapted_value=1.0)
+    adapted = CropSeasonForecaster(_departure_model(payload), adaptable).predict(window)
+
+    assert np.allclose(without, anchored)
+    assert plain.asked == []
+    assert np.allclose(adapted, anchored + 0.7)
+    assert adaptable.asked == [(payload, "winter_wheat")]
+
+
+def test_the_adapter_round_trips_and_a_v2_file_has_none(tmp_path):
+    payload = {"kind": "crop_residual_head", "crops": ["winter_wheat"], "weights": {"w": [1.5]}}
+    _departure_model(payload).save(tmp_path / "m.json")
+
+    assert CropSeasonModel.load(tmp_path / "m.json").adapter == payload
+    plain = _departure_model(None).to_dict()
+    assert "adapter" not in plain
+    assert CropSeasonModel.from_dict(plain).adapter is None
