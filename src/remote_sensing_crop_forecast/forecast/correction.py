@@ -510,18 +510,30 @@ class TreeEnsemble:
         return cls(float(payload["baseline"]), trees, features, groups)
 
 
+#: A band scale for the horizon steps of one window: one number, one per step, or a
+#: split band's `(lower, upper)` pair of those (v3).
+StepScale = float | np.ndarray | tuple[float | np.ndarray, float | np.ndarray]
+
+
 def apply_correction(
-    anchored: np.ndarray, correction: np.ndarray, band_scale: float | np.ndarray = 1.0
+    anchored: np.ndarray, correction: np.ndarray, band_scale: StepScale = 1.0
 ) -> np.ndarray:
     """The anchored fan `(n_levels, horizon)` shifted by `correction` per step, its
     spread around the median scaled by `band_scale`.
 
-    A step the trees could not score (NaN) keeps the anchored median.
+    For a split band (`band_scale` a `(lower, upper)` pair) the levels below the
+    median are scaled by the first, those above it by the second. A step the trees
+    could not score (NaN) keeps the anchored median.
     """
     fan = np.asarray(anchored, dtype=float)
     shift = np.where(np.isfinite(correction), correction, 0.0)
     median = fan[MEDIAN_INDEX] + shift
-    return np.asarray(median[None, :] + band_scale * (fan - fan[MEDIAN_INDEX][None, :]))
+    spread = fan - fan[MEDIAN_INDEX][None, :]
+    if isinstance(band_scale, tuple):
+        lower, upper = (np.asarray(side, dtype=float) for side in band_scale)
+        below = np.arange(fan.shape[0])[:, None] < MEDIAN_INDEX
+        return np.asarray(median[None, :] + np.where(below, lower, upper) * spread)
+    return np.asarray(median[None, :] + band_scale * spread)
 
 
 def lead_buckets(leads: np.ndarray) -> np.ndarray:
@@ -529,8 +541,20 @@ def lead_buckets(leads: np.ndarray) -> np.ndarray:
     return np.asarray(np.digitize(np.asarray(leads, dtype=float), LEAD_EDGES, right=True))
 
 
-def step_band_scale(scale: float | Sequence[float], leads: np.ndarray) -> np.ndarray | float:
-    """A crop's band scale per horizon step: one number, or one per lead bucket."""
+#: A crop's band scale as a model file holds it: one number (per crop), one per lead
+#: bucket (per crop and lead), or a split band's two sides, each of either kind (v3).
+BandScale = float | list[float] | dict[str, float | list[float]]
+
+
+def step_band_scale(scale: BandScale, leads: np.ndarray) -> StepScale:
+    """A crop's band scale per horizon step: one number, one per lead bucket, or for a
+    split band the `(lower, upper)` pair of those (`apply_correction`)."""
+    if isinstance(scale, dict):
+        return (_side_scale(scale["lower"], leads), _side_scale(scale["upper"], leads))
+    return _side_scale(scale, leads)
+
+
+def _side_scale(scale: float | Sequence[float], leads: np.ndarray) -> float | np.ndarray:
     if isinstance(scale, (int, float)):
         return float(scale)
     return np.asarray(np.asarray(scale, dtype=float)[lead_buckets(leads)])
@@ -544,6 +568,7 @@ def fit_band_scales(
     target: float = TARGET_COVERAGE,
     scales: Sequence[float] = BAND_SCALES,
     leads: np.ndarray | None = None,
+    split: bool = False,
 ) -> dict[str, Any]:
     """Per crop, the smallest scale whose 10-90 % band holds `target` of the truths.
 
@@ -551,34 +576,51 @@ def fit_band_scales(
     step — out of fold, or the band is calibrated on the trees' own training error
     and comes out too narrow. Measured on the fit seasons (leave one out), this took
     per-crop coverage from 60-83 % to 77-82 % for 0.7 % CRPS.
+
+    With `leads`, one scale per lead bucket (`LEAD_EDGES`; a bucket with fewer than
+    `MIN_BUCKET_STEPS` steps keeps the crop's scale). With `split` (v3), the two sides
+    of the band are scaled apart, each the smallest scale that leaves at most half of
+    `1 - target` of the truths beyond its edge: `{"lower": ..., "upper": ...}`.
     """
     labels = np.asarray(crops)
     keep = np.isfinite(truth) & np.isfinite(anchored).all(axis=1)
+    tail = (1.0 - target) / 2.0
 
-    def smallest(rows: np.ndarray) -> float:
+    def holds(y: np.ndarray, band: np.ndarray, side: str) -> bool:
+        if side == "lower":
+            return bool(np.mean(y < band[0]) <= tail)
+        if side == "upper":
+            return bool(np.mean(y > band[-1]) <= tail)
+        return bool(np.mean((y >= band[0]) & (y <= band[-1])) >= target)
+
+    def smallest(rows: np.ndarray, side: str) -> float:
         y = truth[rows]
         fan = anchored[rows].T
         shift = np.where(np.isfinite(correction[rows]), correction[rows], 0.0)
         for scale in scales:
-            band = apply_correction(fan, shift, scale)
-            if np.mean((y >= band[0]) & (y <= band[-1])) >= target:
+            if holds(y, apply_correction(fan, shift, scale), side):
                 return float(scale)
         return float(scales[-1])
 
-    out: dict[str, Any] = {}
-    for crop in sorted(set(labels[keep].tolist())):
-        rows = keep & (labels == crop)
-        overall = smallest(rows)
+    def fitted(rows: np.ndarray, side: str) -> float | list[float]:
+        overall = smallest(rows, side)
         if leads is None:
-            out[str(crop)] = overall
-            continue
+            return overall
         buckets = lead_buckets(leads)
-        out[str(crop)] = [
-            smallest(rows & (buckets == b))
+        return [
+            smallest(rows & (buckets == b), side)
             if (rows & (buckets == b)).sum() >= MIN_BUCKET_STEPS
             else overall
             for b in range(len(LEAD_EDGES) + 1)
         ]
+
+    out: dict[str, Any] = {}
+    for crop in sorted(set(labels[keep].tolist())):
+        rows = keep & (labels == crop)
+        if split:
+            out[str(crop)] = {"lower": fitted(rows, "lower"), "upper": fitted(rows, "upper")}
+        else:
+            out[str(crop)] = fitted(rows, "both")
     return out
 
 
@@ -590,7 +632,9 @@ __all__ = [
     "SITE_COVARIATES",
     "SITE_FEATURES",
     "TREE_PARAMS",
+    "BandScale",
     "FeatureGroup",
+    "StepScale",
     "TreeEnsemble",
     "apply_correction",
     "feature_names",

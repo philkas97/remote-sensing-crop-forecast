@@ -22,6 +22,7 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | # | Experiment | Frage | Ergebnis (MAE-Gewinn [95 %]) | Urteil |
 |---|---|---|---|---|
 | 1 | Prognose von jedem Tag (`--all-origins`, [T2](#t2--prognose-von-jedem-tag)) | Korrektur und Band auf allen Rasterterminen gefittet: nicht schlechter als v2? | alle Termine −0,1 % [−0,8; 0,5]; alte Termine **−0,7 %** [−1,3; −0,2]; Körnermais −2,1 %, Zuckerrübe −6,4 %, Kartoffel −7,7 % gesichert schlechter | **verfehlt** (Fähigkeitsregel); ausgeliefert bleibt v2s Fit. Neue Kopfzahl: v2 auf allen Terminen +14,4 % [12,7; 16,0] gegen den verankerten Kalender |
+| 2 | Band je Kultur und Vorlauf, auf allen Rasterterminen gefittet ([T3](#t3--ein-band-das-hält)) | Hält das 80-%-Band je Kultur 75–85 % der Wahrheiten? | CRPS alle Termine +0,76 % [0,66; 0,86], alte Termine +0,60 % [0,51; 0,70]; **Silomais gesichert schlechter** (−0,34 %); 4 von 13 Kulturen im Bereich (v2: 4) | **verfehlt** (Methodenregel und Bandkriterium); ausgeliefert bleibt v2s Band |
 
 ## T2 — Prognose von jedem Tag
 
@@ -106,6 +107,122 @@ Ergebnisse: `data/experiments/v3_anyday/compare_all.csv` (alle Termine gegen
 `crop_season_ref`), `compare_named.csv` (alte Termine, im selben Lauf),
 `compare_v2run_named.csv` (alte Termine gegen v2s Lauf; dieselben Zahlen auf ±0,02
 Prozentpunkte).
+
+## T3 — Ein Band, das hält
+
+**Frage und Kriterium (Spec Q5, vor der Rechnung).** Hält das 80-%-Band auf den
+Testsaisonen für jede Kultur mit mindestens 50 Testprognosen 75–85 % der Wahrheiten,
+ohne dass der CRPS gepoolt gesichert schlechter wird als bei v2? Abdeckung zählt
+Wahrheiten, nicht Fenster (`evaluate.band_coverage`, getestet mit der 50er-Schwelle):
+ein Fenster mit 20 bewerteten Schritten wiegt doppelt so viel wie eines mit 10. Eine
+neue Bandmethode ist eine Methode (ADR-0014): Sie braucht einen gesicherten
+CRPS-Gewinn ohne gesichert schlechtere Kultur, oder bei gleichem CRPS das
+Abdeckungskriterium, das v2 verfehlt.
+
+**Basis.** v2s ausgelieferter Fit (`crop_season_extra/scored_model.json`) auf allen
+Rasterterminen (T2). Nur das Band ändert sich; der Median und damit der MAE bleiben
+v2s. Das Band skaliert den verankerten Fächer um den korrigierten Median.
+
+**Kandidaten, gewählt nur auf den Fit-Saisonen 2019–2023.** Je Schritt der
+Fit-Saisonen (alle Raster­termine, 49 429 Fenster, 625 425 Schritte) die Korrektur, die
+v2 gegeben hätte: Bäume mit v2s Einstellungen auf den benannten Terminen der anderen
+Fit-Saisonen, Klimatologien ohne die Saison selbst. Jeder Kandidat wird auf vier
+Saisonen gefittet und auf der fünften bewertet, reihum:
+
+- `v2_per_crop_named`: v2s Methode, eine Skala je Kultur, nur auf den benannten Terminen;
+- `per_crop`: eine Skala je Kultur, auf allen Terminen;
+- `per_crop_lead`: je Kultur und Vorlaufbereich (bis 30, 30–60, 60–90, ab 90 Tage);
+- `per_crop_split`, `per_crop_lead_split`: wie oben, aber die beiden Seiten des Bands
+  getrennt skaliert, so dass unter und über dem Band je höchstens 10 % liegen (neu in
+  `correction.fit_band_scales(split=True)`; die Modelldatei kann sie halten).
+
+Regel, vor der Rechnung festgelegt: die meisten beurteilten Kulturen im Bereich, bei
+Gleichstand der kleinere CRPS.
+
+| Kandidat | Kulturen im Bereich | Abdeckung gepoolt | größte Abweichung | CRPS |
+|---|---:|---:|---:|---:|
+| **`per_crop_lead`** | 13 / 13 | 0,808 | 1,5 Pp | **0,5259** |
+| `per_crop` | 13 / 13 | 0,807 | 1,2 Pp | 0,5268 |
+| `v2_per_crop_named` | 13 / 13 | 0,811 | 2,6 Pp | 0,5269 |
+| `per_crop_lead_split` | 13 / 13 | 0,802 | 2,4 Pp | 0,5300 |
+| `per_crop_split` | 13 / 13 | 0,805 | 2,5 Pp | 0,5301 |
+
+Auf den Fit-Saisonen hält jede Methode, auch v2s eigene, alle 13 Kulturen im Bereich;
+das geteilte Band verliert CRPS. Gewählt ist `per_crop_lead`. Die Abdeckung schwankt
+aber von Saison zu Saison stark: mit `per_crop_lead` 0,775 (2019), 0,830 (2020),
+0,799 (2021), 0,758 (2022), 0,859 (2023).
+
+**Ergebnis auf den Testsaisonen 2024–2026 (einmal bewertet).** `per_crop_lead`, auf
+allen Schritten der Fit-Saisonen gefittet, gegen v2s Band, gepaart je Fenster,
+Bootstrap über 1139 Feld-Saisonen:
+
+| | alle Termine (25 065) | alte Termine (3416) |
+|---|---|---|
+| CRPS-Gewinn gepoolt | **+0,76 %** [0,66; 0,86] | **+0,60 %** [0,51; 0,70] |
+| 2024 / 2025 / 2026 | +0,41 / +0,93 / +1,25 %, alle gesichert | +0,23 / +0,80 / +1,00 %, alle gesichert |
+| gesichert schlechter | **Silomais −0,34 %** [−0,43; −0,26] | **Silomais −0,27 %** [−0,36; −0,19] |
+| Abdeckung gepoolt (Wahrheiten) | 0,872 → 0,859 | 0,870 → 0,862 |
+| Kulturen im Bereich | 4 von 13 → 4 von 13 | 4 von 12 → 4 von 12 |
+
+Abdeckung je Kultur, alle Termine (alle 13 Kulturen haben mindestens 50 Testprognosen):
+
+| Kultur | Prognosen | v2 | `per_crop_lead` | CRPS-Gewinn [95 %] |
+|---|---:|---:|---:|---|
+| Körnermais | 5043 | **0,825** | **0,790** | +0,1 % [−0,1; 0,3] |
+| Winterweizen | 7511 | 0,896 | 0,890 | +2,1 % [1,9; 2,4] |
+| Soja | 2253 | 0,923 | 0,902 | +1,9 % [1,4; 2,4] |
+| Grünland | 1895 | 0,863 | 0,857 | 0,0 % [−0,1; 0,1] |
+| Silomais | 1775 | **0,849** | 0,851 | **−0,3 %** [−0,4; −0,3] |
+| Wintergerste | 1291 | **0,837** | **0,843** | +0,6 % [0,4; 0,8] |
+| Zuckerrübe | 1142 | 0,891 | 0,890 | +0,3 % [0,2; 0,4] |
+| Sonnenblume-Kürbis | 1059 | 0,916 | 0,903 | +0,6 % [0,3; 1,0] |
+| Roggen-Triticale | 1024 | 0,864 | 0,867 | +0,8 % [0,5; 1,1] |
+| Sommergetreide | 850 | 0,864 | 0,867 | +0,2 % [0,1; 0,4] |
+| Raps | 701 | 0,868 | **0,847** | +0,6 % [0,1; 1,2] |
+| Kartoffel | 370 | 0,870 | **0,840** | +1,9 % [0,5; 3,7] |
+| Hülsenfrüchte | 151 | **0,762** | 0,747 | +0,2 % [−0,5; 1,7] |
+
+Fett: im Bereich 75–85 %.
+
+**Urteil.** Das Bandkriterium ist verfehlt, mit v2s Band wie mit dem gewählten: Je
+4 von 13 Kulturen halten. Für die Methode griff der erste Zweig der Regel, denn der
+CRPS ist nicht gleich, sondern gepoolt gesichert besser, auf allen und auf den alten
+Terminen und in jeder Testsaison. Silomais ist aber gesichert schlechter, auf allen
+und auf den alten Terminen. Damit ist auch die Methodenregel (ADR-0014) verfehlt.
+**Ausgeliefert bleibt v2s Band** (eine Skala je Kultur, auf den benannten Terminen
+gefittet).
+
+Woran es liegt: Das Band ist auf den Testsaisonen für fast jede Kultur zu weit
+(Soja 0,90, Sonnenblume 0,90, Zuckerrübe 0,89, Winterweizen 0,89), Hülsenfrüchte
+sind zu eng. Keine auf den Fit-Saisonen gewählte Methode behebt das, denn auf den
+Fit-Saisonen halten alle. Die Abdeckung einer Saison streut dort zwischen 0,76 und
+0,86, und 2024–2026 liegen gepoolt bei 0,86, am oberen Rand, wie 2023. Die
+Testjahre waren für die Korrektur leichter vorherzusagen als der Durchschnitt der
+Fit-Jahre. Ein Band, das in jedem Jahr 75–85 % hält, ließe sich so nur mit einer
+Breite erreichen, die mit dem Jahr geht (etwa nach der Streuung der jüngsten
+Beobachtungen um den Kalender). Das wäre ein neues Merkmal. Ein Band, das nur auf
+2024–2026 enger gefittet wird, verletzt die Trennung von Fit und Test.
+
+Für die Praxis heißt das: Das Band von v2 ist auf allen Rasterterminen eher
+vorsichtig (gepoolt 87 % statt 80 %). „Unter dem Band“ ist damit eher seltener als
+jede zehnte Beobachtung, was der Abweichungsalarm (T9) bei seiner Schwelle
+berücksichtigen kann.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; `rows` ~2 h auf MPS, der Rest Minuten
+auf der CPU):
+
+```bash
+nice -n 10 uv run --extra train --extra forecast python scripts/experiments/v3_band.py rows --device mps
+uv run --extra train python scripts/experiments/v3_band.py choose   # nur Fit-Saisonen
+uv run --extra train python scripts/experiments/v3_band.py score    # Testsaisonen, einmal
+```
+
+Ergebnisse in `data/experiments/v3_band/`: `choose_summary.csv`, `choose_per_crop.csv`
+(Fit-Saisonen), `chosen.txt`, `scales.json`, `compare_all.csv` und
+`compare_named.csv` (gepaart gegen v2), `coverage_all.csv` und `coverage_named.csv`
+(je Kultur). Die Schritte der Testsaisonen mit v2s Skalen reproduzieren v2s Lauf
+`crop_season_ref` (`v3_anyday`) in allen 25 065 Fenstern exakt (CRPS, MAE und
+Abdeckung auf 1e-15).
 
 ## T10 — Produktivitätsindex gegen die amtlichen Erträge
 

@@ -621,3 +621,68 @@ def test_grid_origins_are_labelled_by_days_after_the_last_named_origin(tmp_path)
     assert labels[:3] == ["apr15", "apr15+5", "apr15+10"]
     assert labels[11:14] == ["apr15+55", "jun15", "jun15+5"]
     assert labels[-1] == "jun15+40"
+
+
+# -- band coverage per crop (v3, T3) ----------------------------------------------------
+
+
+def _band_rows(crop: str, forecasts: int, inside: int, steps: int = 10) -> pd.DataFrame:
+    """`forecasts` score rows of `steps` truths each; `inside` of every row's truths
+    lie inside the 80 % band."""
+    return pd.DataFrame(
+        {
+            "crop_key": crop,
+            "lat": 48.0 + np.arange(forecasts) / 100,
+            "lon": 16.0,
+            "label": "apr15",
+            "origin": "2024-04-15",
+            "coverage_80": inside / steps,
+            "n_scored": steps,
+        }
+    )
+
+
+def test_band_coverage_judges_only_crops_with_at_least_50_forecasts():
+    """Spec Q5: every crop with at least 50 test forecasts must hold 75-85 % of the
+    truths; a crop with fewer is reported, not judged."""
+    from remote_sensing_crop_forecast.forecast.evaluate import band_coverage
+
+    rows = pd.concat(
+        [
+            _band_rows("winter_wheat", 60, 8),  # 0.80: holds
+            _band_rows("soybean", 50, 9),  # 0.90: too wide, judged at exactly 50
+            _band_rows("pulses", 49, 5),  # 0.50: too few forecasts to judge
+        ]
+    )
+    table = band_coverage(rows).set_index("crop_key")
+
+    assert table.loc["winter_wheat", "forecasts"] == 60
+    assert table.loc["winter_wheat", "coverage"] == pytest.approx(0.8)
+    assert bool(table.loc["winter_wheat", "judged"]) and bool(table.loc["winter_wheat", "holds"])
+    assert bool(table.loc["soybean", "judged"]) and not bool(table.loc["soybean", "holds"])
+    assert not bool(table.loc["pulses", "judged"])
+    assert table.loc["pulses", "coverage"] == pytest.approx(0.5)
+
+
+def test_band_coverage_counts_truths_not_windows():
+    """The band 'holds 80 % of the truths': a window with 20 scored steps weighs
+    twice one with 10."""
+    from remote_sensing_crop_forecast.forecast.evaluate import band_coverage
+
+    rows = pd.concat(
+        [
+            _band_rows("winter_wheat", 30, 10, steps=10),
+            _band_rows("winter_wheat", 30, 10, steps=20),
+        ]
+    )
+    table = band_coverage(rows).set_index("crop_key")
+    assert table.loc["winter_wheat", "coverage"] == pytest.approx((300 + 300) / (300 + 600))
+
+
+def test_the_band_holds_only_if_every_judged_crop_holds():
+    from remote_sensing_crop_forecast.forecast.evaluate import band_coverage, band_holds
+
+    holding = pd.concat([_band_rows("winter_wheat", 60, 8), _band_rows("pulses", 10, 3)])
+    assert band_holds(band_coverage(holding))
+    failing = pd.concat([holding, _band_rows("soybean", 60, 9)])
+    assert not band_holds(band_coverage(failing))

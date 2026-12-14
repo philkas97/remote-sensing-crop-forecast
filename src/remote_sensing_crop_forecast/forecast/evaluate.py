@@ -458,6 +458,42 @@ def _ratio_gain(
     return 100 * float(1 - b.sum() / a.sum()), 100 * float(low), 100 * float(high)
 
 
+#: A crop's band is judged only with at least this many test forecasts (spec Q5).
+MIN_BAND_FORECASTS = 50
+#: The share of truths the 80 % band must hold for a judged crop (spec Q5).
+BAND_RANGE = (0.75, 0.85)
+
+
+def band_coverage(
+    results: pd.DataFrame,
+    min_forecasts: int = MIN_BAND_FORECASTS,
+    band_range: tuple[float, float] = BAND_RANGE,
+) -> pd.DataFrame:
+    """Per crop, the share of truths inside the 80 % band and whether it holds.
+
+    `results` are one forecaster's score rows (`score_forecaster`, plus `crop_key`).
+    Coverage counts truths, not windows: each row's `coverage_80` is weighted by its
+    `n_scored`, so a long horizon counts for its every step. A crop with fewer than
+    `min_forecasts` rows is reported but not `judged`; `holds` is the coverage lying
+    in `band_range`, for every crop.
+    """
+    frame = results.assign(inside=results["coverage_80"] * results["n_scored"])
+    table = frame.groupby("crop_key").agg(
+        forecasts=("coverage_80", "size"), inside=("inside", "sum"), truths=("n_scored", "sum")
+    )
+    table["coverage"] = table["inside"] / table["truths"]
+    table["judged"] = table["forecasts"] >= min_forecasts
+    low, high = band_range
+    table["holds"] = table["coverage"].between(low, high)
+    return table[["forecasts", "truths", "coverage", "judged", "holds"]].reset_index()
+
+
+def band_holds(coverage: pd.DataFrame) -> bool:
+    """Whether every judged crop of a `band_coverage` table holds (spec Q5)."""
+    judged = coverage[coverage["judged"]]
+    return bool(judged["holds"].all())
+
+
 def named_origins(results: pd.DataFrame) -> pd.DataFrame:
     """The score rows at the crops' named origins: the only ones v1 and v2 scored."""
     return results[results["label"].map(is_named_origin)]
@@ -654,8 +690,12 @@ def _predict_each(forecaster: object, windows: Sequence[ForecastWindow]) -> list
 
 
 __all__ = [
+    "BAND_RANGE",
+    "MIN_BAND_FORECASTS",
     "Baseline",
     "backtest",
+    "band_coverage",
+    "band_holds",
     "collect_point_year_windows",
     "collect_windows",
     "load_crop_curves",

@@ -582,6 +582,79 @@ def test_band_scales_per_lead_round_trip_and_apply_by_step(tmp_path):
     assert np.allclose(width[leads > LEAD_EDGES[0]], 2 * usual[leads > LEAD_EDGES[0]])
 
 
+# -- a band split at the median (v3, T3) -------------------------------------------------
+
+
+def _skewed(n: int, below: float, above: float, seed: int = 0) -> np.ndarray:
+    """Errors around the median that spread `below` and `above` it, in standard units."""
+    z = np.random.default_rng(seed).normal(0, 1, n)
+    return np.where(z < 0, below * z, above * z)
+
+
+def test_a_split_band_widens_each_side_until_it_holds_its_tail():
+    """A split band keeps 10 % of the truths below its lower edge and 10 % above its
+    upper one: a skewed error widens only the side it spills over."""
+    from remote_sensing_crop_forecast.forecast.correction import fit_band_scales
+
+    n = 8000
+    fan = np.tile(np.linspace(-1, 1, N_LEVELS), (n, 1))  # 10-90 % band of +-1
+    truth = _skewed(n, below=1.0, above=2.0)  # needs ~1.28 below, ~2.56 above
+    scales = fit_band_scales(np.array(["a"] * n), truth, fan, np.zeros(n), split=True)
+
+    lower, upper = scales["a"]["lower"], scales["a"]["upper"]
+    assert 1.2 <= lower <= 1.4
+    assert 2.45 <= upper <= 2.7
+    assert np.mean(truth < -lower) <= 0.1 and np.mean(truth > upper) <= 0.1
+
+
+def test_a_split_band_per_lead_has_both_sides_per_bucket():
+    from remote_sensing_crop_forecast.forecast.correction import LEAD_EDGES, fit_band_scales
+
+    n = 4000
+    fan = np.tile(np.linspace(-1, 1, N_LEVELS), (2 * n, 1))
+    truth = np.concatenate([_skewed(n, 0.5, 0.5), _skewed(n, 1.0, 2.0, seed=1)])
+    leads = np.concatenate([np.full(n, 10.0), np.full(n, 100.0)])
+    scales = fit_band_scales(
+        np.array(["a"] * 2 * n), truth, fan, np.zeros(2 * n), leads=leads, split=True
+    )
+    assert len(scales["a"]["lower"]) == len(scales["a"]["upper"]) == len(LEAD_EDGES) + 1
+    assert scales["a"]["upper"][0] == pytest.approx(0.8)
+    assert scales["a"]["upper"][-1] > 2 * scales["a"]["lower"][0]
+
+
+def test_a_split_band_round_trips_and_widens_each_side_by_its_own_scale(tmp_path):
+    plain = _model(shift=0.0)
+    split = {"winter_wheat": {"lower": 1.0, "upper": 2.0}}
+    model = CropSeasonModel(plain.profiles, plain.correction, split)
+    model.save(tmp_path / "model.json")
+    loaded = CropSeasonModel.load(tmp_path / "model.json")
+    assert loaded.band_scales == {"winter_wheat": {"lower": 1.0, "upper": 2.0}}
+    assert loaded.band_method == "per_crop_split"
+
+    window = _window()
+    anchored = AnchoredClimatology(loaded.profiles["winter_wheat"].climatology, 20.0).predict(
+        window
+    )[0]
+    result = CropSeasonForecaster(loaded, _ConstantModel(0.0)).predict(window)[0]
+    median = anchored[MEDIAN_INDEX]
+    assert np.allclose(result[MEDIAN_INDEX], median)
+    assert np.allclose(median - result[0], median - anchored[0])
+    assert np.allclose(result[-1] - median, 2 * (anchored[-1] - median))
+
+
+def test_a_split_band_per_lead_is_recorded_as_that_band_method():
+    from remote_sensing_crop_forecast.forecast.correction import LEAD_EDGES
+
+    sides = [1.0] * (len(LEAD_EDGES) + 1)
+    model = CropSeasonModel(
+        _model().profiles, TreeEnsemble(0.0, []), {"winter_wheat": {"lower": sides, "upper": sides}}
+    )
+    payload = model.to_dict()
+    assert payload["band_method"] == "per_crop_lead_split"
+    payload.pop("band_method")
+    assert CropSeasonModel.from_dict(payload).band_method == "per_crop_lead_split"
+
+
 # -- the model file records how it was fitted (v3) ---------------------------------------
 
 
