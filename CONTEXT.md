@@ -36,7 +36,10 @@ are always reported stratified by phase.
 series, caused by a human decision rather than by physics, and therefore not
 predictable from reflectance history. Distinguishing these from atmospheric spikes is
 a core requirement of the data-quality layer. The field outlook detects cut, harvest
-and re-sowing (or a field that stays bare) and restarts the forecast on them.
+and re-sowing (or a field that stays bare). It restarts the forecast after a cut and
+ends it at harvest; a re-sowing is only flagged, like an unexplained drop (v3: the
+rules found none of the labelled re-sowings, and acting on them made the forecast
+worse).
 
 **Unexplained drop** — a sustained drop in the middle of the season, outside the
 crop's harvest window, with no signature of a management event. It may be hail,
@@ -44,8 +47,7 @@ flooding, lodging or a decision the data cannot name, so it is flagged and the
 forecast is not restarted. Never labelled with a cause.
 
 **Restart** — after a detected management event the forecast starts again from what
-the field now is: from the new level after a cut, with the calendar shifted to the
-observed emergence after a re-sowing; after harvest it ends.
+the field now is: from the new level after a cut; after harvest it ends.
 
 **Field outlook** — everything the project says about one field on one as-of date:
 the forecast fan to the season end, detected events, crop dates and the departure

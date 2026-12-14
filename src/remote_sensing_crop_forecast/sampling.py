@@ -40,6 +40,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
+import numpy as np
+import shapely
 from pydantic import BaseModel, Field
 from shapely.geometry import Point
 from shapely.geometry.base import BaseGeometry
@@ -192,6 +194,7 @@ class ParcelSampler:
         min_edge_m: float = 30.0,
         bbox_deg: float = 0.03,
         page_size: int = 50,
+        exclude: Sequence[tuple[float, float]] = (),
     ) -> None:
         self.settings = settings or default_settings
         # Seeded by default: the draw is then reproducible, and — because every
@@ -209,6 +212,11 @@ class ParcelSampler:
         self.nuts = NutsSource(self.settings)
         self._pools: dict[tuple[str, int], dict[str, list[tuple[CropParcel, BaseGeometry]]]] = {}
         self._exhausted: set[tuple[str, int]] = set()
+        # (lat, lon) of sites already taken — by earlier datasets, and by this
+        # sampler's own draws. A parcel that holds one is that site's field in this
+        # year, so drawing it would observe one field twice under two site ids.
+        self._taken_lat: list[float] = [lat for lat, _ in exclude]
+        self._taken_lon: list[float] = [lon for _, lon in exclude]
 
     def close(self) -> None:
         self.invekos.close()
@@ -263,6 +271,8 @@ class ParcelSampler:
         if placed is None:
             return None
         lat, lon, edge_m = placed
+        self._taken_lat.append(lat)
+        self._taken_lon.append(lon)
 
         return SamplePoint(
             point_id=point_id(lat, lon, year),
@@ -301,10 +311,21 @@ class ParcelSampler:
         """
         while True:
             parcel = self._take_from_pool(region, year, group)
-            if parcel is None or wanted is None:
-                return parcel
-            if parcel[0].snar_code in wanted:
-                return parcel
+            if parcel is None:
+                return None
+            if wanted is not None and parcel[0].snar_code not in wanted:
+                continue
+            if self._holds_taken_site(parcel[1]):
+                continue
+            return parcel
+
+    def _holds_taken_site(self, geometry: BaseGeometry) -> bool:
+        if not self._taken_lat:
+            return False
+        inside = shapely.contains_xy(
+            geometry, np.asarray(self._taken_lon), np.asarray(self._taken_lat)
+        )
+        return bool(np.any(inside))
 
     def _take_from_pool(
         self, region: NutsRegion, year: int, group: str

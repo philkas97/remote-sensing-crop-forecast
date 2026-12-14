@@ -686,3 +686,60 @@ def test_the_band_holds_only_if_every_judged_crop_holds():
     assert band_holds(band_coverage(holding))
     failing = pd.concat([holding, _band_rows("soybean", 60, 9)])
     assert not band_holds(band_coverage(failing))
+
+
+def _date_rows() -> pd.DataFrame:
+    """Two winter-wheat field-seasons, their peak forecast from three origins."""
+    rows = [
+        # site, origin, truth, model, calendar, earliest, latest
+        (48.0, "2025-04-15", "2025-06-10", "2025-06-05", "2025-06-20", "2025-05-25", "2025-06-15"),
+        (48.0, "2025-06-20", "2025-06-10", "2025-06-10", "2025-06-10", "2025-06-10", "2025-06-10"),
+        (48.1, "2025-04-15", "2025-06-20", "2025-06-10", "2025-06-20", "2025-06-01", "2025-06-15"),
+        (48.1, "2025-05-25", "2025-06-20", "2025-06-15", "2025-06-30", "2025-06-10", "2025-06-25"),
+    ]
+    frame = pd.DataFrame(
+        rows, columns=["lat", "origin", "truth", "model", "calendar", "earliest", "latest"]
+    )
+    frame = frame.assign(crop_key="winter_wheat", date="peak", lon=15.0)
+    for column in ("origin", "truth", "model", "calendar", "earliest", "latest"):
+        frame[column] = pd.to_datetime(frame[column])
+    return frame
+
+
+def test_date_errors_are_days_per_crop_and_lead_against_the_calendar():
+    from remote_sensing_crop_forecast.forecast.evaluate import crop_date_errors
+
+    table = crop_date_errors(_date_rows()).set_index(["crop_key", "date", "lead"])
+
+    ahead = table.loc[("winter_wheat", "peak", "ahead")]
+    assert ahead["n"] == 3 and ahead["field_seasons"] == 2
+    assert ahead["mae_model"] == pytest.approx(20 / 3)
+    assert ahead["mae_calendar"] == pytest.approx(20 / 3)
+    assert ahead["bias_model"] == pytest.approx(-20 / 3)
+    # The truth lies in the 10-90 % range from the origins 15 April (A) and 25 May.
+    assert ahead["coverage"] == pytest.approx(2 / 3)
+    # Lead is days from the origin to the true date; a date already behind the origin
+    # is "seen" and stays out of "ahead".
+    assert table.loc[("winter_wheat", "peak", "31-60"), "mae_model"] == 5
+    assert table.loc[("winter_wheat", "peak", "31-60"), "mae_calendar"] == 10
+    assert table.loc[("winter_wheat", "peak", "61-90"), "mae_model"] == 10
+    assert table.loc[("winter_wheat", "peak", "0-30"), "n"] == 1
+    assert table.loc[("winter_wheat", "peak", "seen"), "n"] == 1
+    assert table.loc[("all", "peak", "ahead"), "n"] == 3
+
+
+def test_date_errors_count_a_forecast_without_the_date_and_bootstrap_field_seasons():
+    from remote_sensing_crop_forecast.forecast.evaluate import crop_date_errors
+
+    rows = _date_rows()
+    # Every forecast 5 days closer to the truth than the calendar's: the interval of
+    # the gain is that, whichever field-seasons are drawn.
+    rows["calendar"] = rows["truth"] + pd.Timedelta(days=10)
+    rows["model"] = rows["truth"] + pd.Timedelta(days=5)
+    rows.loc[0, "model"] = pd.NaT
+
+    ahead = crop_date_errors(rows).set_index(["crop_key", "date", "lead"])
+    ahead = ahead.loc[("winter_wheat", "peak", "ahead")]
+    assert ahead["no_date"] == 1 and ahead["n"] == 2
+    assert ahead["gain_days"] == pytest.approx(5)
+    assert ahead["lo"] == pytest.approx(5) and ahead["hi"] == pytest.approx(5)
