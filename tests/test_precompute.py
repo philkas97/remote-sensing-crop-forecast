@@ -80,10 +80,11 @@ def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed):
     assert field["parcel_id"] == "AT-1"
     assert field["snar_code"] == "138"
     outlook = field["outlook"]
-    # Events, crop dates and the alert are in the format from the start, empty until
-    # T4, T8 and T9 fill them, so filling them changes no reader. The alert is filled.
+    # Events, crop dates and the alert are in the format from the start, so filling
+    # them (T4, T8, T9) changes no reader. Wheat gets its three crop dates (T8) and
+    # an alert (T9).
     assert outlook["events"] == []
-    assert outlook["crop_dates"] == []
+    assert [d["name"] for d in outlook["crop_dates"]] == ["peak", "maturity", "harvest"]
     assert set(outlook["alert"]) == {"active", "since", "below_edge"}
     assert outlook["productivity"] is None
     assert outlook["quantiles"] == [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
@@ -95,6 +96,7 @@ def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed):
     (written,) = entries
     assert read.outlook.dates == written.outlook.dates
     assert read.outlook.as_of == written.outlook.as_of
+    assert read.outlook.crop_dates == written.outlook.crop_dates
     assert read.outlook.alert == written.outlook.alert
     np.testing.assert_allclose(read.outlook.fan, written.outlook.fan, atol=1e-4)
     np.testing.assert_allclose(

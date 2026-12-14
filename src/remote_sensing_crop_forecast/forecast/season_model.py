@@ -39,6 +39,7 @@ import numpy as np
 from remote_sensing_crop_forecast.forecast.baselines import AnchoredClimatology, SeasonalClimatology
 from remote_sensing_crop_forecast.forecast.climatology import ClimatologyResidual
 from remote_sensing_crop_forecast.forecast.correction import (
+    BandScale,
     TreeEnsemble,
     apply_correction,
     field_memory,
@@ -69,8 +70,18 @@ NON_NEGATIVE_TARGETS = frozenset({"lai", "cire", "fapar", "fcover"})
 #: from any day; `dataset.windows_at_origins(every_step=True)`).
 ORIGIN_SETS = ("named", "all")
 #: How the band scales are fitted (`correction.fit_band_scales`): one per crop, or
-#: one per crop and lead bucket.
-BAND_METHODS = ("per_crop", "per_crop_lead")
+#: one per crop and lead bucket; the `_split` methods (v3) scale the band's two sides
+#: apart.
+BAND_METHODS = ("per_crop", "per_crop_lead", "per_crop_split", "per_crop_lead_split")
+
+
+def band_method_of(band_scales: Mapping[str, BandScale]) -> str:
+    """The band method the scales were fitted with, read off their shape."""
+    values = list(band_scales.values())
+    split = any(isinstance(v, dict) for v in values)
+    sides = [s for v in values for s in (v.values() if isinstance(v, dict) else (v,))]
+    per_lead = any(isinstance(s, list) for s in sides)
+    return "per_crop" + ("_lead" if per_lead else "") + ("_split" if split else "")
 
 
 @dataclass
@@ -95,7 +106,7 @@ class CropSeasonModel:
         self,
         profiles: Mapping[str, CropProfile],
         correction: TreeEnsemble | None = None,
-        band_scales: Mapping[str, float | list[float]] | None = None,
+        band_scales: Mapping[str, BandScale] | None = None,
         crop_corrections: Mapping[str, TreeEnsemble] | None = None,
         origins: str = "named",
         band_method: str | None = None,
@@ -116,8 +127,7 @@ class CropSeasonModel:
         #: How the band scales were fitted (`BAND_METHODS`). Read off the scales when
         #: not given, which is what a v2 file needs.
         if band_method is None:
-            per_lead = any(isinstance(v, list) for v in self.band_scales.values())
-            band_method = "per_crop_lead" if per_lead else "per_crop"
+            band_method = band_method_of(self.band_scales)
         if band_method not in BAND_METHODS:
             raise ValueError(f"unknown band method {band_method!r}")
         self.band_method = band_method
@@ -196,10 +206,7 @@ class CropSeasonModel:
         return cls(
             profiles,
             None if correction is None else TreeEnsemble.from_dict(correction),
-            {
-                k: [float(x) for x in v] if isinstance(v, list) else float(v)
-                for k, v in payload.get("band_scales", {}).items()
-            },
+            {k: _band_scale(v) for k, v in payload.get("band_scales", {}).items()},
             {
                 key: TreeEnsemble.from_dict(raw)
                 for key, raw in payload.get("crop_corrections", {}).items()
@@ -375,6 +382,17 @@ def fill_gaps(quantiles: np.ndarray) -> np.ndarray:
         if finite.any() and not finite.all():
             out[index] = np.interp(steps, steps[finite], row[finite])
     return out
+
+
+def _band_scale(value: Any) -> BandScale:
+    """A band scale as read from a model file (`correction.BandScale`)."""
+    if isinstance(value, dict):
+        return {side: _band_side(value[side]) for side in ("lower", "upper")}
+    return _band_side(value)
+
+
+def _band_side(value: Any) -> float | list[float]:
+    return [float(x) for x in value] if isinstance(value, list) else float(value)
 
 
 def _with_mask(window: ForecastWindow) -> ForecastWindow:

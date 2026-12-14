@@ -22,6 +22,8 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | # | Experiment | Frage | Ergebnis (MAE-Gewinn [95 %]) | Urteil |
 |---|---|---|---|---|
 | 1 | Prognose von jedem Tag (`--all-origins`, [T2](#t2--prognose-von-jedem-tag)) | Korrektur und Band auf allen Rasterterminen gefittet: nicht schlechter als v2? | alle Termine −0,1 % [−0,8; 0,5]; alte Termine **−0,7 %** [−1,3; −0,2]; Körnermais −2,1 %, Zuckerrübe −6,4 %, Kartoffel −7,7 % gesichert schlechter | **verfehlt** (Fähigkeitsregel); ausgeliefert bleibt v2s Fit. Neue Kopfzahl: v2 auf allen Terminen +14,4 % [12,7; 16,0] gegen den verankerten Kalender |
+| 2 | Neustart nach Ereignissen ([T7](#t7--ereignisse-gegen-die-handlabels)) | Prognose nach Schnitt oder Neuansaat neu gestartet: besser als v2 auf den Fenstern danach? | nach Schnitt **+1,6 %** [0,4; 2,9] (1063 Fenster); nach Neuansaat **−85 %** [−197; −5] (86 Fenster, Soja, Wintergerste, Silomais gesichert schlechter) | Schnitt erfüllt die Fähigkeitsregel; Neuansaat verfehlt sie (Entscheidung in T16) |
+| 3 | Band je Kultur und Vorlauf, auf allen Rasterterminen gefittet ([T3](#t3--ein-band-das-hält)) | Hält das 80-%-Band je Kultur 75–85 % der Wahrheiten? | CRPS alle Termine +0,76 % [0,66; 0,86], alte Termine +0,60 % [0,51; 0,70]; **Silomais gesichert schlechter** (−0,34 %); 4 von 13 Kulturen im Bereich (v2: 4) | **verfehlt** (Methodenregel und Bandkriterium); ausgeliefert bleibt v2s Band |
 
 ## T2 — Prognose von jedem Tag
 
@@ -106,6 +108,423 @@ Ergebnisse: `data/experiments/v3_anyday/compare_all.csv` (alle Termine gegen
 `crop_season_ref`), `compare_named.csv` (alte Termine, im selben Lauf),
 `compare_v2run_named.csv` (alte Termine gegen v2s Lauf; dieselben Zahlen auf ±0,02
 Prozentpunkte).
+
+## T3 — Ein Band, das hält
+
+**Frage und Kriterium (Spec Q5, vor der Rechnung).** Hält das 80-%-Band auf den
+Testsaisonen für jede Kultur mit mindestens 50 Testprognosen 75–85 % der Wahrheiten,
+ohne dass der CRPS gepoolt gesichert schlechter wird als bei v2? Abdeckung zählt
+Wahrheiten, nicht Fenster (`evaluate.band_coverage`, getestet mit der 50er-Schwelle):
+ein Fenster mit 20 bewerteten Schritten wiegt doppelt so viel wie eines mit 10. Eine
+neue Bandmethode ist eine Methode (ADR-0014): Sie braucht einen gesicherten
+CRPS-Gewinn ohne gesichert schlechtere Kultur, oder bei gleichem CRPS das
+Abdeckungskriterium, das v2 verfehlt.
+
+**Basis.** v2s ausgelieferter Fit (`crop_season_extra/scored_model.json`) auf allen
+Rasterterminen (T2). Nur das Band ändert sich; der Median und damit der MAE bleiben
+v2s. Das Band skaliert den verankerten Fächer um den korrigierten Median.
+
+**Kandidaten, gewählt nur auf den Fit-Saisonen 2019–2023.** Je Schritt der
+Fit-Saisonen (alle Raster­termine, 49 429 Fenster, 625 425 Schritte) die Korrektur, die
+v2 gegeben hätte: Bäume mit v2s Einstellungen auf den benannten Terminen der anderen
+Fit-Saisonen, Klimatologien ohne die Saison selbst. Jeder Kandidat wird auf vier
+Saisonen gefittet und auf der fünften bewertet, reihum:
+
+- `v2_per_crop_named`: v2s Methode, eine Skala je Kultur, nur auf den benannten Terminen;
+- `per_crop`: eine Skala je Kultur, auf allen Terminen;
+- `per_crop_lead`: je Kultur und Vorlaufbereich (bis 30, 30–60, 60–90, ab 90 Tage);
+- `per_crop_split`, `per_crop_lead_split`: wie oben, aber die beiden Seiten des Bands
+  getrennt skaliert, so dass unter und über dem Band je höchstens 10 % liegen (neu in
+  `correction.fit_band_scales(split=True)`; die Modelldatei kann sie halten).
+
+Regel, vor der Rechnung festgelegt: die meisten beurteilten Kulturen im Bereich, bei
+Gleichstand der kleinere CRPS.
+
+| Kandidat | Kulturen im Bereich | Abdeckung gepoolt | größte Abweichung | CRPS |
+|---|---:|---:|---:|---:|
+| **`per_crop_lead`** | 13 / 13 | 0,808 | 1,5 Pp | **0,5259** |
+| `per_crop` | 13 / 13 | 0,807 | 1,2 Pp | 0,5268 |
+| `v2_per_crop_named` | 13 / 13 | 0,811 | 2,6 Pp | 0,5269 |
+| `per_crop_lead_split` | 13 / 13 | 0,802 | 2,4 Pp | 0,5300 |
+| `per_crop_split` | 13 / 13 | 0,805 | 2,5 Pp | 0,5301 |
+
+Auf den Fit-Saisonen hält jede Methode, auch v2s eigene, alle 13 Kulturen im Bereich;
+das geteilte Band verliert CRPS. Gewählt ist `per_crop_lead`. Die Abdeckung schwankt
+aber von Saison zu Saison stark: mit `per_crop_lead` 0,775 (2019), 0,830 (2020),
+0,799 (2021), 0,758 (2022), 0,859 (2023).
+
+**Ergebnis auf den Testsaisonen 2024–2026 (einmal bewertet).** `per_crop_lead`, auf
+allen Schritten der Fit-Saisonen gefittet, gegen v2s Band, gepaart je Fenster,
+Bootstrap über 1139 Feld-Saisonen:
+
+| | alle Termine (25 065) | alte Termine (3416) |
+|---|---|---|
+| CRPS-Gewinn gepoolt | **+0,76 %** [0,66; 0,86] | **+0,60 %** [0,51; 0,70] |
+| 2024 / 2025 / 2026 | +0,41 / +0,93 / +1,25 %, alle gesichert | +0,23 / +0,80 / +1,00 %, alle gesichert |
+| gesichert schlechter | **Silomais −0,34 %** [−0,43; −0,26] | **Silomais −0,27 %** [−0,36; −0,19] |
+| Abdeckung gepoolt (Wahrheiten) | 0,872 → 0,859 | 0,870 → 0,862 |
+| Kulturen im Bereich | 4 von 13 → 4 von 13 | 4 von 12 → 4 von 12 |
+
+Abdeckung je Kultur, alle Termine (alle 13 Kulturen haben mindestens 50 Testprognosen):
+
+| Kultur | Prognosen | v2 | `per_crop_lead` | CRPS-Gewinn [95 %] |
+|---|---:|---:|---:|---|
+| Körnermais | 5043 | **0,825** | **0,790** | +0,1 % [−0,1; 0,3] |
+| Winterweizen | 7511 | 0,896 | 0,890 | +2,1 % [1,9; 2,4] |
+| Soja | 2253 | 0,923 | 0,902 | +1,9 % [1,4; 2,4] |
+| Grünland | 1895 | 0,863 | 0,857 | 0,0 % [−0,1; 0,1] |
+| Silomais | 1775 | **0,849** | 0,851 | **−0,3 %** [−0,4; −0,3] |
+| Wintergerste | 1291 | **0,837** | **0,843** | +0,6 % [0,4; 0,8] |
+| Zuckerrübe | 1142 | 0,891 | 0,890 | +0,3 % [0,2; 0,4] |
+| Sonnenblume-Kürbis | 1059 | 0,916 | 0,903 | +0,6 % [0,3; 1,0] |
+| Roggen-Triticale | 1024 | 0,864 | 0,867 | +0,8 % [0,5; 1,1] |
+| Sommergetreide | 850 | 0,864 | 0,867 | +0,2 % [0,1; 0,4] |
+| Raps | 701 | 0,868 | **0,847** | +0,6 % [0,1; 1,2] |
+| Kartoffel | 370 | 0,870 | **0,840** | +1,9 % [0,5; 3,7] |
+| Hülsenfrüchte | 151 | **0,762** | 0,747 | +0,2 % [−0,5; 1,7] |
+
+Fett: im Bereich 75–85 %.
+
+**Urteil.** Das Bandkriterium ist verfehlt, mit v2s Band wie mit dem gewählten: Je
+4 von 13 Kulturen halten. Für die Methode griff der erste Zweig der Regel, denn der
+CRPS ist nicht gleich, sondern gepoolt gesichert besser, auf allen und auf den alten
+Terminen und in jeder Testsaison. Silomais ist aber gesichert schlechter, auf allen
+und auf den alten Terminen. Damit ist auch die Methodenregel (ADR-0014) verfehlt.
+**Ausgeliefert bleibt v2s Band** (eine Skala je Kultur, auf den benannten Terminen
+gefittet).
+
+Woran es liegt: Das Band ist auf den Testsaisonen für fast jede Kultur zu weit
+(Soja 0,90, Sonnenblume 0,90, Zuckerrübe 0,89, Winterweizen 0,89), Hülsenfrüchte
+sind zu eng. Keine auf den Fit-Saisonen gewählte Methode behebt das, denn auf den
+Fit-Saisonen halten alle. Die Abdeckung einer Saison streut dort zwischen 0,76 und
+0,86, und 2024–2026 liegen gepoolt bei 0,86, am oberen Rand, wie 2023. Die
+Testjahre waren für die Korrektur leichter vorherzusagen als der Durchschnitt der
+Fit-Jahre. Ein Band, das in jedem Jahr 75–85 % hält, ließe sich so nur mit einer
+Breite erreichen, die mit dem Jahr geht (etwa nach der Streuung der jüngsten
+Beobachtungen um den Kalender). Das wäre ein neues Merkmal. Ein Band, das nur auf
+2024–2026 enger gefittet wird, verletzt die Trennung von Fit und Test.
+
+Für die Praxis heißt das: Das Band von v2 ist auf allen Rasterterminen eher
+vorsichtig (gepoolt 87 % statt 80 %). „Unter dem Band“ ist damit eher seltener als
+jede zehnte Beobachtung, was der Abweichungsalarm (T9) bei seiner Schwelle
+berücksichtigen kann.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; `rows` ~2 h auf MPS, der Rest Minuten
+auf der CPU):
+
+```bash
+nice -n 10 uv run --extra train --extra forecast python scripts/experiments/v3_band.py rows --device mps
+uv run --extra train python scripts/experiments/v3_band.py choose   # nur Fit-Saisonen
+uv run --extra train python scripts/experiments/v3_band.py score    # Testsaisonen, einmal
+```
+
+Ergebnisse in `data/experiments/v3_band/`: `choose_summary.csv`, `choose_per_crop.csv`
+(Fit-Saisonen), `chosen.txt`, `scales.json`, `compare_all.csv` und
+`compare_named.csv` (gepaart gegen v2), `coverage_all.csv` und `coverage_named.csv`
+(je Kultur). Die Schritte der Testsaisonen mit v2s Skalen reproduzieren v2s Lauf
+`crop_season_ref` (`v3_anyday`) in allen 25 065 Fenstern exakt (CRPS, MAE und
+Abdeckung auf 1e-15).
+
+## T7 — Ereignisse gegen die Handlabels
+
+**Frage.** Wie gut finden die Regeln aus T4 (`forecast/events.py`) die von Hand
+gelabelten Ereignisse aus T5, wie früh, wie viel davon kosten Wolkenlücken, und was
+bringt der Neustart der Prognose nach einem Ereignis?
+
+**Grundlage.** 332 Labels auf 300 Feld-Saisonen (`docs/results/event_labels.csv`):
+36 Schnitte, 248 Ernten, 17 Neuansaaten/kahle Felder, 15 ungeklärte Einbrüche,
+16 Feld-Saisonen ohne Ereignis. Viele Labels sind unsicher (Konfidenz hoch 52,
+mittel 124, niedrig 156), alle stammen von einem Labeller. Der Nutzer hat die
+Stichprobe (T6) durchgesehen und die Labels im Ganzen bestätigt, aber kein Urteil je
+Fall abgegeben; bei manchen Feldern ist aus der Kurve nicht zu erkennen, was passiert
+ist. Eine Übereinstimmungsquote gibt es deshalb nicht; die Trefferquoten oben sind
+gegen Labels eines einzelnen Labellers gemessen. Die Regeln lesen
+jede Feld-Saison bis zum Saisonende ihrer Kultur, mit den Kalendern von v2s
+bewertetem Modell (Fit 2019–2023, `crop_season_extra/scored_model.json`).
+
+**Festgelegt vor der ersten Bewertung** (`forecast/event_scoring.py`):
+
+- Ein Label ist **gefunden**, wenn die Regeln ein Ereignis desselben Typs melden, dessen
+  Datum innerhalb der **Datumstoleranz** des Labels liegt. Die Toleranz folgt der
+  Konfidenz des Labels: hoch ±10 Tage (sauberer Sprung, zwei Rasterschritte), mittel
+  ±20, niedrig ±30 (Ereignis in einer Wolkenlücke, in deren Mitte datiert). Eine
+  Meldung findet höchstens ein Label, das nächste. Eine Meldung ohne Label ist eine
+  **Fehlmeldung**, gezählt je Feld-Saison, auf der der Typ vorkommen kann (Schnitt nur
+  auf Grünland, die übrigen nur auf Ackerkulturen).
+- **Intervall** des Anteils: das weitere aus Wilson-Intervall über Labels und Bootstrap
+  über Feld-Saisonen (2000 Ziehungen); die Schnitte einer Wiese sind nicht unabhängig,
+  und bei wenigen Feld-Saisonen ist der Bootstrap allein zu eng. 80 % gilt als
+  erreicht, wenn das Intervall ganz darüber liegt, als verfehlt, wenn ganz darunter,
+  sonst als nicht entscheidbar.
+- **Gehaltene Labels**: Die Regeln wurden in T4 ohne Labels gesetzt; für sie sind
+  *beide* Hälften gehalten. Die Labels sind trotzdem je Kultur in zwei geseedete
+  Hälften geteilt (Seed 20261213): `tuning` für alles, was künftig an Labels
+  eingestellt wird, `held_out` für die 80-%-Prüfung. Berichtet wird über alle Labels
+  und je Hälfte.
+- **Verzug**: Die Feldprognose läuft je gefundenem Label Schritt für Schritt über die
+  Saison, wie ein wöchentlicher Lauf; der erste Schritt, an dem sie das Ereignis meldet,
+  ist die Erkennung. Verzug = Erkennung − Labeldatum, sein **Wolkenanteil** die
+  Rasterschritte dazwischen ohne klare Szene. Der Anteil ist gepoolt (Wolkentage durch
+  Verzugstage); eine Erkennung vor dem Labeldatum zählt als kein Verzug.
+
+### Erkennung je Typ
+
+| Typ | Labels | gefunden | Anteil [95 %] | gehaltene Hälfte | in der Saison | Fehlmeldungen je Feld-Saison [95 %] | Datumsfehler Median / MAE | 80 % |
+|---|---:|---:|---|---|---:|---|---|---|
+| Schnitt | 36 | 28 | 78 % [62; 90] | 13/17, 76 % [50; 100] | 92 % | 0,17 [0,04; 0,35] (4 auf 23 Wiesen) | +5 / 5,7 Tage | nicht entscheidbar |
+| Ernte | 248 | 208 | 84 % [79; 88] | 108/127, 85 % [78; 91] | 95 % | 0,16 [0,12; 0,20] (44 auf 277) | +2 / 8,9 Tage | nicht entscheidbar |
+| Neuansaat / kahl | 17 | 0 | 0 % [0; 18] | 0/12, 0 % [0; 24] | 0 % | 0,004 (1) | – | **verfehlt** |
+| ungeklärter Einbruch | 15 | 2 | 13 % [0; 38] | 0/8, 0 % [0; 32] | 13 % | 0,004 (1) | +1 / 2 Tage | **verfehlt** |
+
+Die Tuning-Hälfte liegt bei allen Typen im selben Bereich (Schnitt 79 %, Ernte 83 %,
+Neuansaat 0/5, Einbruch 2/7). „In der Saison“: Anteil der Labels, deren Typ irgendwo in
+der Feld-Saison gemeldet wurde, egal wann.
+
+- **Schnitt.** Alle 20 Schnitte hoher Konfidenz gefunden, von den 16 unsicheren 8. Die
+  Meldung kommt im Median 5 Tage nach dem Labeldatum: Die Regel datiert auf die erste
+  klare Szene nach dem Schnitt. Mit 23 Wiesen ist 80 % weder bestätigt noch verfehlt.
+- **Ernte.** Je Kultur gefunden: Winterweizen, Soja, Sommergetreide 100 %, Wintergerste,
+  Raps, Roggen-Triticale, Hülsenfrüchte 95–96 %, Kartoffel 82 %, Körnermais 72 %,
+  Sonnenblume-Kürbis 63 %, Zuckerrübe 56 %, Silomais 55 % (je 16–23 Labels); die drei
+  Ernten auf Grünland (Futtermischungen) kann die Regel nicht melden. 95 % der Ernten
+  werden in der Saison gemeldet, die Lücke zu 84 % ist meist das Datum: Die Regel
+  datiert auf die erste Szene unter 35 % der Amplitude, das Label auf das Ende des
+  Abfalls. Die Fehlmeldungen sitzen bei Silomais (10), Sonnenblume-Kürbis (9),
+  Zuckerrübe (7) und Soja (5): Kulturen, deren Bestand vor der eigentlichen Ernte
+  zusammenfällt oder zweimal abfällt.
+- **Neuansaat / kahles Feld.** Keines der 17 Labels gefunden. Zwei Ursachen, beide in
+  den Regeln: (1) Sieben Labels sind Winterkulturen, die über den Winter kahl blieben;
+  die Regel prüft späte Emergenz nur bei Sommerkulturen (zwei weitere sind
+  Grünland-Neuansaaten, für die es keine Regel gibt). (2) Bei Sommerkulturen liegt
+  die Emergenzschwelle des Kalenders (12 % der Amplitude über dem Boden) bei LAI
+  0,3–0,6, also im Rauschen des nackten Bodens; ein Feld ohne Bestand (Hülsenfrucht mit
+  höchstens 0,8, Soja mit 1,1) kreuzt sie mit Unkraut oder Rauschen und gilt als
+  aufgelaufen, und die Spät-Emergenz-Regel feuert nie. Späte Saaten, die noch vor der
+  Schwelle `LATE_EMERGENCE_DAYS` (95-%-Schwanz der Fit-Saisonen) aufgehen, sind nach
+  der Regel gar nicht spät.
+- **Ungeklärter Einbruch.** 2 von 15 gefunden; 8 der 13 übrigen meldet die Regel als
+  Ernte, weil der Einbruch schon im Erntefenster liegt (es öffnet 35–135 Tage vor dem
+  Zusammenbruch des Kalenders). Das ist die vorsichtige Seite (T4: eine frühe Ernte als
+  Einbruch zu melden kostet mehr), aber für die Erkennung von Einbrüchen heißt es: Sie
+  wird im Erntefenster blind.
+
+**Folge (Q4).** Neuansaat und ungeklärter Einbruch liegen auf den gehaltenen Labels
+gesichert unter 80 %. Nach der Spec wird dafür ein **gelernter Detektor als Folgearbeit
+vorgeschlagen**, hier nicht gebaut. Vorher lohnt die billigere Korrektur der Regeln,
+nach dieser Analyse: eine Emergenzschwelle über dem Bodenrauschen und eine Kahl-Regel
+für Winterkulturen. Beides darf nur an der Tuning-Hälfte eingestellt und muss an der
+gehaltenen Hälfte bewertet werden; mit 12 bzw. 8 gehaltenen Labels bleibt das Ergebnis
+grob. Schnitt und Ernte liegen nahe 80 % und sind mit diesen Zahlen nicht entscheidbar.
+
+### Verzug und Wolkenlücken (Q16, entscheidet T14)
+
+| Typ | Ereignisse | Verzug Median [95 %] | Mittel | Wolkenanteil [95 %] |
+|---|---:|---|---:|---|
+| Schnitt | 28 | 12 Tage [8; 16] | 14,2 | 49 % [36; 60] |
+| Ernte | 208 | 10,5 Tage [8; 12] | 9,1 | 43 % [38; 48] |
+| ungeklärter Einbruch | 2 | 8,5 Tage | 8,5 | 29 % |
+| **alle** | 238 | **11 Tage** [8; 12] | 9,7 | **44 %** [39; 49] |
+
+Die Erkennung braucht auch bei klarem Himmel zwei Szenen nach dem Ereignis (die erste,
+die es zeigt, und eine bestätigende); von der ersten zur bestätigenden Szene vergehen im
+Median 5 Tage. Ein Fünftel der Erkennungen kommt am oder vor dem Labeldatum (Ernten,
+deren Abfall die Regel früher datiert als das Label).
+
+**Entscheidung T14: Radar wird nicht gebraucht.** Q16 verlangt einen Median-Verzug über
+10 Tagen **und** mehr als die Hälfte davon in Wolkenlücken. Der Median liegt mit 11
+Tagen knapp darüber (Intervall [8; 12] schließt 10 ein), der Wolkenanteil mit 44 % aber
+gesichert unter der Hälfte (Intervall [39; 49]). Das Kriterium ist nicht erfüllt; T14
+wird als nicht nötig geschlossen. Allein für Schnitte (49 % [36; 60], 28 Ereignisse) ist
+die Frage mit diesen Zahlen nicht entscheidbar; wenn Radar wieder aufkommt, dann für
+Grünland.
+
+### Gewinn nach einem Neustart
+
+Jedes Rasterfenster der Testsaisonen 2024–2026 (alle sechs Datensätze, alle Kulturen,
+25 065 Fenster wie T2), auf dem die Feldprognose bis zum Prognosetermin einen Schnitt
+oder eine Neuansaat gelesen hat, zweimal durch die Feldprognose: mit Neustart und so
+wie v2 (`OutlookSettings(act_on_events=False)`, dieselben Ereignisse, keine Reaktion),
+beide mit v2s bewertetem Modell und TiRex-2. Der v2-Zweig reproduziert v2s Bewertung
+aus T2 (MAE 0,9330 gegen 0,9328 auf denselben 1149 Fenstern). Nach einer Ernte endet
+die Prognose und hat nichts zu bewerten. Gepaart, Bootstrap über Feld-Saisonen:
+
+| Fenster | n | Feld-Saisonen | MAE-Gewinn [95 %] | CRPS-Gewinn [95 %] |
+|---|---:|---:|---|---|
+| alle Neustarts | 1149 | 60 | −2,9 % [−9,1; 1,7] | −2,6 % [−7,3; 1,4] |
+| **nach Schnitt** (Grünland) | 1063 | 52 | **+1,6 %** [0,4; 2,9] | +1,1 % [0,2; 1,9] |
+| **nach Neuansaat** | 86 | 8 | **−85 %** [−197; −5] | −66 % [−148; 4] |
+| davon Soja / Wintergerste / Silomais | 27 / 21 / 5 | 2 / 2 / 1 | −203 / −103 / −67 %, gesichert | |
+| von einem Label gedeckt (alles Schnitte) | 168 | 8 | +0,1 % [−4,2; 4,3] | −0,3 % |
+
+Nach Schnitten: 2024 +0,9 % [−1,9; 4,0], 2025 +1,9 % [0,7; 3,3], 2026 +1,9 % [−7,4; 8,4].
+
+**Urteil.** Der **Neustart nach einem Schnitt** ist gesichert besser als v2 (+1,6 %) und
+erfüllt die Fähigkeitsregel (ADR-0014) auf seinen Fenstern. Der **Neustart nach einer
+Neuansaat** ist gesichert schlechter, in drei Kulturen. Er trifft auf den Testsaisonen
+86 Fenster aus 8 Feld-Saisonen, und auf den 300 gelabelten Feld-Saisonen meldete die
+Regel eine einzige Neuansaat, und die war falsch: Was sie meldet, ist meist keine, und
+die Kalenderverschiebung kostet dann. Die
+Entscheidung über die Auslieferung fällt in T16; die Zahlen sprechen dafür, den
+Neustart nach Schnitten zu behalten und eine Neuansaat nur zu melden, bis die Regel
+(oben) repariert ist.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; leicht ~2 s, mit `--restart` ~15 min
+auf MPS):
+
+```bash
+uv run python scripts/experiments/v3_event_scores.py
+nice -n 10 uv run --extra forecast python scripts/experiments/v3_event_scores.py \
+    --restart --device mps
+```
+
+Ergebnisse in `data/experiments/v3_event_scores/`: `labels_scored.csv` (je Label:
+gefunden, Datum, Hälfte), `detections.csv`, `detection_scores.csv`, `delays.csv`,
+`delay_scores.csv`, `restart_windows.csv` (je Fenster und Zweig), `restart_paired.csv`.
+
+## T8 — Kulturdaten
+
+**Frage.** Wie genau sagt die Feldprognose Höhepunkt, Reife und Ernte eines Feldes
+voraus, in Tagen, und um wie viel genauer als der verankerte Kulturkalender allein?
+
+**Definitionen** (Spec Q6, `forecast/crop_dates.py`), gleich für Prognose und Wahrheit:
+
+- **Höhepunkt**: der Tag mit dem höchsten LAI der Saison.
+- **Reife**: der erste Tag nach dem Höhepunkt mit LAI unter 50 % des Höhepunkts; für
+  Getreide (Körnermais eingeschlossen), Raps, Hülsenfrüchte, Sonnenblume und Ölkürbis,
+  Soja.
+- **Ernte**: das Ernte-Ereignis aus T4, sobald es gesehen ist; davor dieselbe Regel auf
+  der Prognose (zwei Schritte in Folge im Erntefenster unter Brache plus 35 % der
+  Amplitude).
+- Grünland bekommt keine Daten (nur seine Schnitte als Ereignisse), Zuckerrübe und
+  Kartoffel nur den Höhepunkt, Silomais Höhepunkt und Ernte (grün geschnitten, vor
+  der Reife).
+
+Gelesen wird auf den klaren Szenen des Felds bis zum Stichtag (Dunstspitzen entfernt,
+ADR-0005; ein gescheiterter Bestand verborgen wie in der Feldprognose), gefolgt vom
+Median des Fächers. Die Spanne kommt aus einem Kantenpaar des Fächers auf dem Niveau
+des Medians: Die untere Kante fällt zuerst unter das Reife- oder Ernteniveau
+(frühestes Datum), die obere zuletzt (spätestes); beim Höhepunkt sind es die Tage, an
+denen die obere Kante den erwarteten Höhepunkt erreicht. Die Wahrheit liest dieselbe
+Funktion auf der ganzen beobachteten Saison bis zum Saisonende. Die Feldprognose
+liefert die Daten jetzt in `crop_dates` (ADR-0015: ein Leser für API, Vorberechnung
+und Backtest).
+
+**Auf den Fit-Saisonen festgelegt** (2019–2023, 49 429 Fenster auf allen Terminen,
+Test nicht gelesen; Commit 6d87133 vor der Testrechnung):
+
+- **Lesefenster ab 1. Januar des Erntejahrs.** In 29 von 901 Fit-Saisonen der
+  Winterkulturen war der Herbstbestand höher als der Bestand im Frühjahr (Raps 9 von
+  68); als Höhepunkt gelesen verschob er auch die Reife in den Winter.
+- **Kantenpaar je Datum**, das 80 % der wahren Daten der Fit-Saisonen hält (Abdeckung
+  bei vorausliegendem Datum):
+
+  | Kanten | 40/60 % | 30/70 % | 20/80 % | 10/90 % |
+  |---|---:|---:|---:|---:|
+  | Höhepunkt | 0,68 | **0,84** | 0,92 | 0,95 |
+  | Reife | 0,51 | 0,71 | **0,85** | 0,94 |
+  | Ernte | 0,56 | **0,75** | 0,88 | 0,96 |
+
+  Die 10/90-%-Kanten selbst halten 94–96 %: Sie sind Quantile des LAI an jedem Tag,
+  nicht des Datums, und ein Feld mit niedrigem Bestand reift auch auf niedrigerem
+  Niveau (halber eigener Höhepunkt), so dass die 10-%-Kante auf dem Niveau des Medians
+  zu früh unterschreitet. Die Fit-Fächer sind für die Bäume in der Stichprobe (die
+  Bandskalen out of fold); die Wahl kann daher auf den Testsaisonen zu eng ausfallen.
+
+**Rechnung.** Die Fächer des ausgelieferten v2-Fits (`crop_season_extra/
+scored_model.json`) und des verankerten Kalenders auf allen 25 065 Testfenstern von T2,
+gebündelt nach Horizont wie im Backtest (durch `field_outlook` Fenster für Fenster
+wären es zehn Stunden); also ohne Neustart nach Ereignissen, wie T2 sie bewertet hat
+(den Neustart bewertet T7). Ein Datum zählt, wo Wahrheit, Prognose und Kalender es
+haben; Vorlauf ist der Abstand vom Termin zum wahren Datum. „Voraus“ heißt: das wahre
+Datum liegt nicht vor dem Termin. Gewinn = MAE des Kalenders − MAE der Prognose in
+Tagen, Bootstrap-95-%-Intervall über Feld-Saisonen (`evaluate.crop_date_errors`).
+
+**Ergebnis auf den Testsaisonen 2024–2026** (Datum voraus):
+
+| | Prognosen (Feld-Saisonen) | MAE Prognose | MAE Kalender | Gewinn [95 %] | Bias | Abdeckung |
+|---|---:|---:|---:|---|---:|---:|
+| **Ernte**, alle | 12 069 (774) | 8,0 | 9,0 | **+1,0** [0,8; 1,2] | +4,2 | 0,68 |
+| **Reife**, alle | 13 780 (885) | 8,5 | 9,1 | **+0,6** [0,3; 0,8] | +2,4 | 0,86 |
+| **Höhepunkt**, alle | 9854 (1040) | 14,3 | 14,7 | **+0,4** [0,0; 0,8] | −5,2 | 0,85 |
+
+Je Kultur (MAE Prognose / Kalender in Tagen, Gewinn [95 %], Abdeckung; fett: Intervall
+ganz über 0, kursiv: ganz unter 0):
+
+| Kultur | Höhepunkt | Reife | Ernte |
+|---|---|---|---|
+| Winterweizen | 10,3 / 12,0, **+1,7** [1,1; 2,2], 0,93 | 6,7 / 7,3, **+0,6** [0,4; 0,8], 0,86 | 6,3 / 7,0, **+0,7** [0,4; 1,0], 0,73 |
+| Wintergerste | 9,5 / 11,9, **+2,4** [1,4; 3,5], 0,93 | 6,4 / 7,0, +0,5 [0,0; 1,1], 0,84 | 7,3 / 7,5, +0,2 [−0,3; 0,8], 0,62 |
+| Roggen-Triticale | 9,5 / 11,6, **+2,1** [0,8; 3,7], 0,96 | 8,6 / 9,1, +0,5 [−0,5; 1,5], 0,75 | 7,2 / 8,2, +1,1 [0,0; 2,3], 0,67 |
+| Winterraps | 14,2 / 14,3, +0,1 [−0,6; 0,8], 0,76 | 4,7 / 5,1, +0,4 [−0,4; 1,2], 0,99 | 4,6 / 4,3, −0,2 [−0,9; 0,5], 0,79 |
+| Sommergetreide | 16,3 / 18,4, **+2,1** [0,9; 3,5], 0,83 | 9,6 / 11,0, **+1,4** [0,7; 2,1], 0,87 | 8,4 / 9,9, **+1,5** [0,5; 2,6], 0,73 |
+| Körnermais | 11,2 / 10,8, −0,4 [−0,9; 0,0], 0,87 | 10,9 / 11,8, **+0,9** [0,4; 1,4], 0,82 | 12,0 / 14,2, **+2,2** [1,6; 2,9], 0,50 |
+| Silomais | 33,8 / 34,1, +0,3 [−0,2; 0,8], 0,65 | – | 5 Prognosen |
+| Soja | 12,8 / 11,8, −1,0 [−2,3; 0,2], 0,88 | 7,8 / 7,5, −0,3 [−1,1; 0,4], 0,93 | 6,5 / 6,2, −0,3 [−1,0; 0,3], 0,84 |
+| Sonnenblume-Kürbis | 19,0 / 18,3, −0,7 [−4,7; 1,8], 0,74 | 15,3 / 16,2, +0,9 [−2,6; 3,4], 0,86 | 12,5 / 15,7, **+3,2** [1,4; 5,3], 0,63 |
+| Zuckerrübe | 17,9 / 16,8, −1,1 [−3,9; 1,9], 0,78 | – | – |
+| Kartoffel | 20,7 / 14,0, −6,7 [−20,1; 0,8], 0,90 (16 Feld-Saisonen) | – | – |
+| Hülsenfrüchte | 19,7 / 19,5, −0,2 [−2,7; 1,9], 0,46 (7) | 11,4 / 12,4, +1,0 [−0,7; 2,7], 0,98 (6) | 11,8 / 12,2, +0,5 [−2,2; 2,4], 0,86 (5) |
+
+Nach Vorlauf (alle Kulturen; Gewinn in Tagen):
+
+| Vorlauf | Höhepunkt | Reife | Ernte |
+|---|---|---|---|
+| 0–30 Tage | 12,8 / 13,5, **+0,7** | 7,7 / 8,6, **+0,9** | 6,9 / 8,1, **+1,2** |
+| 31–60 Tage | 15,8 / 15,6, −0,2 | 9,4 / 9,8, **+0,5** | 8,6 / 9,7, **+1,1** |
+| 61–90 Tage | 30,5 / 29,8, −0,7 (322) | 9,3 / 9,3, −0,1 | 9,3 / 9,8, **+0,5** |
+| ab 91 Tagen | 13 Prognosen | 6,7 / 7,7, **+1,0** | 7,8 / 8,0, +0,3 |
+
+Liegt das Datum schon hinter dem Termin, ist es gesehen: Ernte und Reife dann im
+Mittel auf 0,0 und 0,1 Tage, der Höhepunkt auf 2,1 Tage (der Fächer kann einen
+gesehenen Höhepunkt noch übertreffen).
+
+**Befunde.**
+
+- **Die Prognose ist bei allen drei Daten gepoolt gesichert genauer als der Kalender**,
+  aber um wenig: einen Tag bei der Ernte, einen halben bei der Reife und beim
+  Höhepunkt. Am meisten gewinnt sie bei den Wintergetreiden am Höhepunkt (+1,7 bis
+  +2,4 Tage), bei Sommergetreide überall und bei der Ernte von Körnermais und
+  Sonnenblume-Kürbis. Gesichert schlechter ist keine Kultur bei keinem Datum.
+- **Die Ernte kommt in den Testsaisonen früher, als die Prognose sagt** (Bias +4,2
+  Tage, Körnermais +10,7), und ihre Spanne hält nur 68 % (Körnermais 50 %,
+  Wintergerste 62 %). Das ist dasselbe frühe Reifen der Jahre 2024–2026, das schon v2
+  und T2 zeigten; der Kalender aus 2019–2023 liegt dort noch weiter daneben. Reife
+  (0,86) und Höhepunkt (0,85) halten ihre Spanne gepoolt.
+- **Der Höhepunkt ist das unschärfste Datum** (14 Tage): Ein Bestand steht wochenlang
+  auf seinem Plateau, und der höchste klare Wert darin fällt auf einen fast zufälligen
+  Tag. Die Prognose setzt ihn im Mittel 5 Tage früher. Bei Silomais liegt sie 34 Tage
+  daneben (Bias −26, der Kalender ebenso); in den Fit-Saisonen lag sein beobachteter
+  Höhepunkt meist im August, der Grund für den frühen Prognose-Höhepunkt ist nicht
+  untersucht. Die Ernte von Silomais liegt fast nie vor dem Saisonende
+  am 15. September im Erntefenster (5 Prognosen) und ist damit nicht bewertet.
+- **Kleine Kulturen**: Kartoffel (16 Feld-Saisonen) und Hülsenfrüchte (5–7) sind zu
+  wenige für ein Urteil; ihre Intervalle sind weit.
+- 283 Ernteprognosen haben kein Datum, wo die Wahrheit eines hat: Der Median fällt bis
+  zum Saisonende nicht unter das Ernteniveau.
+
+**Urteil.** Die Kulturdaten sind ein Produkt, keine Modelländerung: Sie gehen mit
+diesen Definitionen und Kanten in die Feldprognose. Gemessen an ihrem eigenen Maß
+(Fehler in Tagen gegen den Kalender) sind sie besser als der Kalender, aber nur um 0,4
+bis 1,0 Tage; der Wert liegt in Feldern, die vom Kalender abweichen, nicht im Mittel.
+Die Erntespanne ist für die frühen Testjahre zu eng (0,68); ob sie für T16 breiter
+gewählt wird, darf nur auf den Fit-Saisonen entschieden werden, etwa mit Fit-Fächern
+out of fold, und ist ein offener Punkt für T3/T16.
+
+**Nachrechnen** (Daten aus `rscf-release/data`; Fächer ~40 min je Saisonsatz auf MPS):
+
+```bash
+for seasons in fit test; do
+  nice -n 10 uv run --extra train --extra forecast python \
+      scripts/experiments/v3_crop_dates.py fans --seasons $seasons --device mps
+done
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons fit --levels 0.6 0.7 0.8 0.9
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons test
+```
+
+Ergebnisse: `data/experiments/v3_crop_dates/{fit,test}/errors.csv` (je Kultur, Datum
+und Vorlauf), `dates.csv` (je Prognose und Datum), dazu die Fächer je Kultur
+(`<crop>.npz`, Modell und Kalender auf allen Terminen) und die beobachteten
+Saisonen (`<crop>_seasons.pkl`), die T3 und T9 wiederverwenden können.
 
 ## T9 — Abweichungswarnung
 

@@ -89,8 +89,10 @@ def test_the_calendar_forecast_is_the_fan_the_v2_api_returned():
 
     _assert_same_fan(outlook, case["response"])
     assert not outlook.corrected
-    assert outlook.events == () and outlook.crop_dates == ()
+    assert outlook.events == ()
     assert outlook.alert is not None  # filled since T9; the fan is what is held here
+    # Winter wheat gets its three dates (T8), read off the same fan.
+    assert [d.name for d in outlook.crop_dates] == ["peak", "maturity", "harvest"]
 
 
 def test_the_corrected_forecast_is_the_fan_the_v2_api_returned():

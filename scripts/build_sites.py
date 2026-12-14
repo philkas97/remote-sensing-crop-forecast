@@ -98,7 +98,11 @@ def stage_sample(args: argparse.Namespace) -> None:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    with ParcelSampler(seed=args.seed) as sampler:
+    taken = _taken_sites(args.exclude)
+    if args.exclude:
+        print(f"excluding the fields of {len(taken)} sites in {' '.join(args.exclude)}")
+
+    with ParcelSampler(seed=args.seed, exclude=taken) as sampler:
         # Drawn in the reference years, then expanded. Drawing in *every* year of the
         # span separately would produce a different field each time and defeat the
         # whole design; drawing in two of them is how a study asks for fields that
@@ -137,6 +141,9 @@ def stage_sample(args: argparse.Namespace) -> None:
                 "stratum": args.stratum,
                 "groups": list(args.groups),
                 "years": list(args.years),
+                "seed": args.seed,
+                "exclude": list(args.exclude),
+                "n_excluded_sites": len(taken),
                 "n_points_drawn": len(points),
                 "n_sites": len(sites),
                 "requested": {"|".join(k): v for k, v in report.requested.items()},
@@ -146,6 +153,16 @@ def stage_sample(args: argparse.Namespace) -> None:
         )
     )
     print(f"wrote {report_path}")
+
+
+def _taken_sites(datasets: list[str]) -> list[tuple[float, float]]:
+    """(lat, lon) of every site in these datasets, whose fields a new draw must avoid."""
+    taken = []
+    for dataset in datasets:
+        for line in (Path(dataset) / "sites.jsonl").open():
+            site = json.loads(line)
+            taken.append((float(site["lat"]), float(site["lon"])))
+    return taken
 
 
 def _report_rotation(sites: list[SampleSite]) -> None:
@@ -376,6 +393,15 @@ def main() -> None:
     )
     sample.add_argument("--years", type=int, nargs="+", default=list(DEFAULT_YEARS))
     sample.add_argument("--seed", type=int, default=42)
+    sample.add_argument(
+        "--exclude",
+        nargs="+",
+        default=[],
+        metavar="DIR",
+        help="Datasets whose sites the draw must not repeat: a parcel holding one of "
+        "their coordinates is skipped, so the new sites are other fields, not the same "
+        "fields under new ids. Fields drawn earlier in the same run are skipped likewise",
+    )
     sample.set_defaults(func=stage_sample)
 
     collect = sub.add_parser("collect", help="fetch each site's whole span")

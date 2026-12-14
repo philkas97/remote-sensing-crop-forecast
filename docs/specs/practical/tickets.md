@@ -8,19 +8,20 @@ Integration branch: `v3/practical`.
 |---|---|---|---|
 | T1 | Field outlook: the one entry point, forecast fan + calendar median; API forecast goes through it | — | done |
 | T2 | Forecast from any day: origins on every grid step, trees and band fitted on all origins, paired scoring on all and old origins | — | done (refit fails ADR-0014; v2 fit kept, scored on all origins) |
-| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | doing |
+| T3 | Band that holds: per-crop coverage criterion, band method chosen on fit seasons | T2 | done (method fails ADR-0014: silage maize worse; v2 band kept) |
 | T4 | Management events: rule detection, typed, restart in the field outlook | T1 | done |
 | T5 | Event labels: sample, labelling page, ~300 labels | — | done |
-| T6 | User spot-check of 30 labels | T5 | waiting |
-| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | doing |
-| T8 | Crop dates in the field outlook + date error metric | T1, T2 | doing |
+| T6 | User spot-check of 30 labels | T5 | done (labels accepted as a whole; no per-case verdicts; some fields unreadable) |
+| T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
+| T8 | Crop dates in the field outlook + date error metric | T1, T2 | done |
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
-| T11 | More fields for weak crops: sample and collect | — | doing |
+| T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
-| T14 | Radar in event detection, only if Q16's criterion holds | T7 | waiting |
-| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | todo |
+| T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
+| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | doing |
+| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 pulse fields collecting after T11; keep worktree agent-a5b5115753fa5b35c until then) |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
 
 Rules for every ticket:
@@ -177,6 +178,63 @@ enter the fit in T16 under the data rule. Report a shortfall if INVEKOS has too 
 Done when: the sampling command and its counts are documented, the collection runs,
 and its log path is recorded here.
 
+**Sampling (2026-12-13, branch `v3/practical-t11`).** `build_sites.py sample` gained
+`--exclude DIR...`: a parcel that holds a site of those datasets, or a site drawn
+earlier in the same run, is never drawn, so the new sites are other fields, not the
+old ones under new ids. Reference years 2021, 2023, 2024, 2025 instead of the
+planner's 2021 and 2023: a site drawn for a small crop carries it in about one season
+(planner: 1.1–1.4 seasons per site), so drawing only in fit years would add almost no
+test seasons. Seed 11; INVEKOS responses are cached, so a rerun draws the same sites.
+Commands: `data/extra_v3_sample.sh` (`--all` redraws pulses too), in order, each
+excluding `data/sites data/wheat data/extra_legume data/extra_oilseed
+data/extra_root_crop data/extra_spring_cereal` and the new datasets before it:
+
+```
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_pulses sample \
+    --groups legume --snar-codes 201 202 208 212 622 625 --per-group 25 \
+    --reference-years 2021 2023 2024 2025 --stratum extra_v3_pulses \
+    --years 2019 2020 2021 2022 2023 2024 2025 2026 --seed 11 --exclude <old>
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_potato sample \
+    --groups root_crop --snar-codes 513 519 524 525 --per-group 15 ... \
+    --exclude <old> data/extra_v3_pulses
+uv run python scripts/build_sites.py -v --out-dir data/extra_v3_rapeseed sample \
+    --groups oilseed --snar-codes 301 302 --per-group 10 ... \
+    --exclude <old> data/extra_v3_pulses data/extra_v3_potato
+```
+
+| Dataset | Sites (asked) | Drawn per reference year 2021/23/24/25 | Crop seasons 2019–23 / 2024–26 |
+|---|---|---|---|
+| `data/extra_v3_pulses` | 39 (100) | 25 / 11 / 0 / 3 | 40 / 5 |
+| `data/extra_v3_potato` | 60 (60) | 15 / 15 / 15 / 15 | 53 / 41 |
+| `data/extra_v3_rapeseed` | 40 (40) | 10 / 10 / 10 / 10 | 34 / 23 |
+
+No site id is shared with the 488 existing sites; the nearest new site lies 454 m from
+an old one and 262 m from another new one.
+
+**Pulses shortfall: our code list, not INVEKOS.** Since 2023 INVEKOS codes peas as
+213 (WINTERKÖRNERERBSEN) and 214 (SOMMERKÖRNERERBSEN) and field beans as 211
+(WINTERACKERBOHNEN) and 212; 201 (KÖRNERERBSEN) and 202 (ACKERBOHNEN) end in 2022
+(counted over the cached INVEKOS responses: 2023 has ~1400 parcels coded 213/214, none
+coded 201). INVEKOS has the fields.
+`CROP_GROUPS` (`sources/crop.py`) and the pulses calendar know only 201 202 208 212
+622 625, so peas from 2023 on and winter field beans belong to no group: the sampler
+cannot draw them (2024: 0 of 25), and the backtest has no pulse windows for them, which
+is why pulses have so few test forecasts. Seed potato 527 (SAATKARTOFFELN) is
+unmapped likewise. Adding 211 213 214 to `legume`/pulses (and 527 to potato) changes
+the crop covariate and the windows of existing sites, so it is a decision for T16, not
+part of this ticket; after it, a top-up draw with `--exclude ... data/extra_v3_pulses`
+reaches the 100. The collected series do not depend on the code list.
+
+**Collection.** Started 2026-12-13 13:22 as one detached process, PID 45046
+(`nohup nice -n 10 sh data/extra_v3_collect.sh > data/extra_v3_collect.log 2>&1 &`),
+which runs `build_sites.py --out-dir <dir> collect --fill-2022 --workers 5 --years
+2019 … 2026 --end 2026-11-30` for pulses, potato, rapeseed one after the other. Logs:
+`data/extra_v3_collect.log` (start and end of each dataset) and
+`data/extra_v3_<crop>/collect.log`, all under
+`../rscf-release/data/`. About 10 h for
+139 sites at the measured Sentinel-2 ceiling; longer while the pixel collection
+shares it. Resumable: rerun the script after an interruption.
+
 ## T12 — API fields and field explorer
 
 From T4: after a detected harvest the field outlook's fan is empty; the API must say the season has ended instead of returning an empty forecast. From T13: the explorer must send `parcel_id`.
@@ -220,9 +278,50 @@ its verdict.
 
 ## T16 — Final runs and docs
 
+From T6: the user accepted the labels as a whole but gave no per-case verdicts; some fields cannot be read from the curve at all. Report detection also on high- and medium-confidence labels only, and say that one labeller made them.
+
+From T8: the harvest range covers 0.68 (grain maize 0.50) of an intended 0.80; any widening is chosen on the fit seasons. Silage maize peak is 34 days off. The T8 backtest read dates outside the field outlook and without restarts; the final run must go through the field outlook.
+
+From T11: since 2023 peas are SNAR 213/214 and field beans 211, and no crop group maps them; that is why only 39 of 100 pulse fields could be drawn. Mapping them changes existing windows: decide with the user, then draw the rest.
+
+From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
+
 The shipped model: fitted on all origins with the extra fields (data rule), the band
 method from T3, the fine-tune only if T15 passed, the productivity index only if T10
 passed. README results at all origins and old origins, the products and their metrics,
 "Where it fails" updated; CHANGELOG; `v3-experiments.md` complete; ADR statuses.
 
 Done when: all of the above is committed and the user has the summary. No push.
+
+## T17 — User decisions of 2026-12-13
+
+The user decided on 2026-12-13, after T7 and T11:
+
+1. **Re-sowing and unexplained drop are flags only in v3.** A detected re-sowing no
+   longer restarts the forecast (T7: detection 0/17, restart −85 %); it is shown like an
+   unexplained drop. The learned detector for both types (Q14) is postponed past v3.
+2. **SNAR 211, 213, 214 join the pulses group** (peas and field beans under their codes
+   since 2023). This changes existing windows and therefore the v2 figures; T16 reports
+   the base again on the new mapping. Then draw the missing pulse fields (target 100,
+   excluding every field already held) and collect them after T11's collection.
+
+Acceptance: the event tests show re-sowing as `flag`; the crop-group tests cover the
+three codes in both mappings; the top-up sample and its collection are running.
+
+**Done (2026-12-13, branch `v3/practical-t17`).** Re-sowing is reacted to with
+`flag`: no restart, no calendar shift; the detector rules are unchanged (a harvest
+after a second emergence is still read on the new stand). `EventReading` lost its
+calendar shift. The three codes were checked over the cached INVEKOS responses before
+mapping: 211 WINTERACKERBOHNEN, 213 WINTERKÖRNERERBSEN, 214 SOMMERKÖRNERERBSEN in
+2023-2026 only, never under another name. Note that 211 and 213 are autumn-sown and
+read on the pulses calendar, which starts on 1 January.
+
+Top-up: `data/extra_v3_pulses_topup/sample.sh` (seed 17, reference years 2021 2023
+2024 2025, `--per-group 16`, the legume codes with 211 213 214, `--exclude` the six
+v2 datasets and the three `extra_v3_*`: 627 sites). 64 sites, 16 per reference year,
+so 103 pulse fields with the 39 of `data/extra_v3_pulses`; pulse seasons 2019-23 / 2024-26:
+38 / 38. Collection: `data/extra_v3_pulses_topup/collect.sh`, started 19:50 detached
+(`nohup caffeinate -i sh collect.sh >> collect.log`, PID 80804); it polls every 5 min
+until no other `build_sites.py` collect (nor T11's `extra_v3_collect.sh`) runs, then
+collects with T11's settings under `nice -n 20`. Log:
+`../rscf-release/data/extra_v3_pulses_topup/collect.log`.

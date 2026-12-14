@@ -7,13 +7,13 @@ returns one `FieldOutlook`: the forecast fan from the as-of date to the crop's s
 end and the calendar median on the same steps.
 
 The management events of the current crop season (`events.read_events`, LAI only)
-are read first and acted on: after a cut or a failed stand the season's earlier scenes
-are hidden from the forecast, after a late or second emergence the calendar is read
-shifted by the delay, after a harvest there is no forecast (no dates, an empty fan).
-An unexplained drop is only listed. The departure alert (`departure.read_departure`,
-LAI only) holds the season's clear scenes against the outlooks this function gave as
-of earlier grid steps. Crop dates are part of the value object but stay empty here
-until v3 practical ticket T8 fills them.
+are read first and acted on: after a cut the season's earlier scenes are hidden from
+the forecast, after a harvest there is no forecast (no dates, an empty fan). A
+re-sowing and an unexplained drop are only listed. The crop dates (peak, maturity,
+harvest with their 10-90 % range, `crop_dates.py`) are read off the season's clear
+scenes and the fan, LAI only. The departure alert (`departure.read_departure`, LAI
+only) holds the season's clear scenes against the outlooks this function gave as of
+earlier grid steps.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -33,6 +33,7 @@ import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
 from remote_sensing_crop_forecast.forecast.correction import field_memory
+from remote_sensing_crop_forecast.forecast.crop_dates import CropDate, read_crop_dates
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.departure import (
     AlertRule,
@@ -90,23 +91,16 @@ class OutlookSettings:
 
     `horizon` is a number of steps, or `None` for "to the crop's season end", capped
     at `max_horizon` so a 1-day step cannot turn into a year of TiRex-2 steps.
+    `act_on_events` off reads and lists the events but forecasts as v2 did, as if
+    nothing had happened: the base the restart is scored against (v3 T7).
     """
 
     metric: str = "lai"
     step_days: int = 5
     horizon: int | None = None
     max_horizon: int = 48
+    act_on_events: bool = True
     alert: AlertRule = field(default_factory=AlertRule)
-
-
-@dataclass(frozen=True)
-class CropDate:
-    """An expected crop date with its 10-90 % range (filled from T8)."""
-
-    name: str
-    expected: date
-    earliest: date
-    latest: date
 
 
 @dataclass(frozen=True)
@@ -217,16 +211,13 @@ def _outlook(
 
     step = timedelta(days=settings.step_days)
     dates, observed_values, covariates = _as_of(series, as_of, step)
-    reading = (
+    listed = (
         read_events(dates, observed_values, profile)
         if settings.metric == EVENT_TARGET
         else EventReading()
     )
-    values = observed_values
-    if reading.hide_before is not None:
-        start = season_start(dates[-1], profile.calendar.autumn_sown)
-        hidden = np.array([start <= day < reading.hide_before for day in dates])
-        values = np.where(hidden, np.nan, values)
+    reading = listed if settings.act_on_events else EventReading()
+    values = reading.visible(dates, observed_values, profile.calendar.autumn_sown)
     if reading.ended:
         ended = FieldOutlook(
             as_of=as_of,
@@ -236,19 +227,16 @@ def _outlook(
             calendar_median=np.empty(0),
             corrected=False,
             memory_seasons=0,
-            events=reading.events,
+            events=listed.events,
+            crop_dates=read_crop_dates(dates, values, profile, listed.events),
         )
-        return ended, dates, observed_values, reading
-    # A late or second emergence: the forecaster reads the crop's calendar as many
-    # days back as the field came up late, so the season it forecasts starts at the
-    # field's emergence and its season end moves with it.
-    shift = timedelta(days=reading.calendar_shift_days)
+        return ended, dates, observed_values, listed
     horizon = settings.horizon or _steps_to_season_end(
-        dates[-1] - shift, profile.calendar.horizon_end, step, settings.max_horizon
+        dates[-1], profile.calendar.horizon_end, step, settings.max_horizon
     )
     observed = np.isfinite(values).astype(float)
     real = [dates[-1] + step * (i + 1) for i in range(horizon)]
-    timestamps = pd.DatetimeIndex([pd.Timestamp(d - shift) for d in [*dates, *real]])
+    timestamps = pd.DatetimeIndex([pd.Timestamp(d) for d in [*dates, *real]])
     window = ForecastWindow(
         target_context=interpolate_interior(values)[None, :],
         target_horizon=np.full((1, horizon), np.nan),
@@ -285,9 +273,14 @@ def _outlook(
         ),
         corrected=forecaster.corrects(window),
         memory_seasons=memory_seasons,
-        events=reading.events,
+        events=listed.events,
+        crop_dates=(
+            read_crop_dates(dates, values, profile, listed.events, real, fan)
+            if settings.metric == EVENT_TARGET
+            else ()
+        ),
     )
-    return outlook, dates, observed_values, reading
+    return outlook, dates, observed_values, listed
 
 
 def _as_of(

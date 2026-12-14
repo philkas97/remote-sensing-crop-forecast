@@ -35,6 +35,9 @@ _SINGLE_RELEASE_YEARS = range(2015, 2022)
 #: ~7000 cached bbox responses: the mapping was missing the field peas and field beans
 #: that carry the legume group (201, 202), five spring-cereal codes including spring
 #: wheat, and the two alpine-pasture codes that are the largest land use in the file.
+#: Since 2023 INVEKOS splits peas and field beans by sowing season: 211
+#: WINTERACKERBOHNEN, 212 SOMMERACKERBOHNEN, 213 WINTERKÖRNERERBSEN, 214
+#: SOMMERKÖRNERERBSEN (201 and 202 end in 2022); all four are `legume` (v3, T17).
 #: `crop_group()` returns None for anything unmapped, which callers must handle. The
 #: authoritative label is always `snar_code` itself.
 CROP_GROUPS: dict[str, tuple[str, ...]] = {
@@ -47,7 +50,7 @@ CROP_GROUPS: dict[str, tuple[str, ...]] = {
     "maize": ("105", "106", "109", "173"),
     "millet_sorghum": ("117", "118"),
     "oilseed": ("301", "302", "307", "308", "506", "751"),
-    "legume": ("201", "202", "208", "212", "622", "625"),
+    "legume": ("201", "202", "208", "211", "212", "213", "214", "622", "625"),
     "root_crop": ("513", "519", "524", "525", "651"),
     # Multi-cut forage: repeated saw-tooth NDVI within one season, not a single curve.
     "forage_legume_grass": ("115", "633", "634", "635", "636", "637", "638", "642", "679"),
