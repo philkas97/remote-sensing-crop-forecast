@@ -21,8 +21,17 @@
    each pixel's own curve, for at most `--v2-pixels-per-field` pixels per field and
    season; the pixel forecast is scored on the same pixels beside it.
 
-Writes `pixels.csv` (one row per field, season, date and method) and `summary.csv`
-(gains with bootstrap intervals over fields).
+4. The overfitting checks (ticket P8), scored on the same test cases beside it:
+   * `pixel_1`: the deviation model fitted on one pixel per field and season
+     (`--compare-pixels-per-field`) instead of 50, on the same fields;
+   * `pixel_lfo`: leave-field-out, `--leave-field-out` folds of fields; each field's
+     test seasons are forecast by a model that never saw that field in any season;
+   * the gap between fit and test: the deviation error (`dev_mae`, relative to the
+     field mean) on the rows each model was fitted on against the test seasons.
+
+Writes `pixels.csv` (one row per field, season, date and method), `summary.csv`
+(gains with bootstrap intervals over fields), `levels.csv` (each method's mean error,
+every field weighing the same) and `gap.csv` (fit against test).
 """
 
 from __future__ import annotations
@@ -31,6 +40,7 @@ import argparse
 import dataclasses
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -43,6 +53,7 @@ from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCale
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow, windows_at_origins
 from remote_sensing_crop_forecast.forecast.deviation import (
     DEVIATION_FEATURES,
+    DeviationRows,
     deviation_rows,
     pixel_matrix,
     zone_map_forecast,
@@ -50,6 +61,7 @@ from remote_sensing_crop_forecast.forecast.deviation import (
 from remote_sensing_crop_forecast.forecast.deviation_model import (
     DEFAULT_PIXELS_PER_FIELD,
     DeviationModel,
+    field_folds,
     field_weights,
     sample_pixels,
 )
@@ -58,6 +70,7 @@ from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
 from remote_sensing_crop_forecast.forecast.pixel_eval import (
     combine,
     field_bootstrap_gain,
+    field_bootstrap_mean,
     prior_contrast,
     score_pixels,
     zone_scores,
@@ -79,6 +92,24 @@ class Site:
     field: PixelField
     point: pd.DataFrame
     field_frame: pd.DataFrame
+
+
+@dataclasses.dataclass
+class Training:
+    """The deviation model's rows on the fit seasons, with the field-season of each."""
+
+    X: np.ndarray
+    y: np.ndarray
+    #: `site_id/season`: the unit every row is weighted by.
+    group: np.ndarray
+    field: np.ndarray
+
+    def subset(self, keep: np.ndarray) -> Training:
+        return Training(self.X[keep], self.y[keep], self.group[keep], self.field[keep])
+
+
+#: A deviation model per field: the same for all, or one that never saw the field.
+ModelFor = Callable[[str], DeviationModel]
 
 
 @dataclasses.dataclass
@@ -104,6 +135,18 @@ def main() -> None:
     parser.add_argument("--test-years", type=int, nargs="+", default=[2024, 2025, 2026])
     parser.add_argument("--pixels-per-field", type=int, default=DEFAULT_PIXELS_PER_FIELD)
     parser.add_argument("--v2-pixels-per-field", type=int, default=DEFAULT_PIXELS_PER_FIELD)
+    parser.add_argument(
+        "--compare-pixels-per-field",
+        type=int,
+        default=1,
+        help="also fit on this many pixels per field (method pixel_<n>); 0 to skip",
+    )
+    parser.add_argument(
+        "--leave-field-out",
+        type=int,
+        default=5,
+        help="folds of fields for the leave-field-out check (pixel_lfo); 0 to skip",
+    )
     parser.add_argument("--context", type=int, default=460)
     parser.add_argument("--min-observed", type=float, default=0.15)
     parser.add_argument("--device", default="cpu")
@@ -130,8 +173,25 @@ def main() -> None:
     print(f"{len(sites)} fields in the pixel store", flush=True)
 
     started = time.time()
-    model = _fit_deviation(sites, args)
-    print(f"deviation model fitted in {time.time() - started:.0f} s", flush=True)
+    training = _training_rows(sites, args.fit_years, args.pixels_per_field)
+    model = _fit(training, args.pixels_per_field)
+    models: dict[str, ModelFor] = {"pixel": lambda _: model}
+    fitted_on = {"pixel": training}
+    if args.compare_pixels_per_field > 0:
+        cap = args.compare_pixels_per_field
+        few = _training_rows(sites, args.fit_years, cap)
+        few_model = _fit(few, cap)
+        models[f"pixel_{cap}"] = lambda _: few_model
+        fitted_on[f"pixel_{cap}"] = few
+    if args.leave_field_out > 1:
+        folds = field_folds([site.field.site_id for site in sites], k=args.leave_field_out)
+        row_fold = np.array([folds[f] for f in training.field])
+        by_fold = {
+            k: _fit(training.subset(row_fold != k), args.pixels_per_field)
+            for k in range(args.leave_field_out)
+        }
+        models["pixel_lfo"] = lambda field: by_fold[folds[field]]
+    print(f"deviation models {sorted(models)} fitted in {time.time() - started:.0f} s", flush=True)
 
     from remote_sensing_crop_forecast.forecast.tirex import TiRexForecaster
 
@@ -149,12 +209,17 @@ def main() -> None:
     for case, median in zip(cases, medians, strict=True):
         if median is None:
             continue
-        rows.extend(_score_case(case, median, model, spec, v2, args))
+        rows.extend(_score_case(case, median, models, spec, v2, args))
     results = pd.DataFrame(rows)
     results.to_csv(args.out_dir / "pixels.csv", index=False)
     summary = _summary(results)
     summary.to_csv(args.out_dir / "summary.csv", index=False)
-    print("\n" + summary.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    levels = _levels(results)
+    levels.to_csv(args.out_dir / "levels.csv", index=False)
+    gap = _gap(_fit_errors(fitted_on, models), results)
+    gap.to_csv(args.out_dir / "gap.csv", index=False)
+    for table in (summary, levels, gap):
+        print("\n" + table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 
 def _load(pixel_dirs: list[Path], site_dirs: list[Path]) -> list[Site]:
@@ -182,17 +247,18 @@ def _history(site: Site) -> dict[int, str]:
     }
 
 
-def _fit_deviation(sites: list[Site], args: argparse.Namespace) -> DeviationModel:
-    blocks_X, blocks_y, keys = [], [], []
+def _training_rows(sites: list[Site], years: list[int], cap: int) -> Training:
+    """At most `cap` interior pixels per field and season, at every forecast date."""
+    blocks_X, blocks_y, keys, fields = [], [], [], []
     for site in sites:
-        for season in args.fit_years:
+        for season in years:
             calendar = _calendar(site, season)
             interior = site.field.interior.get(season)
             if calendar is None or interior is None or not interior.any():
                 continue
             key = f"{site.field.site_id}/{season}"
             chosen = np.flatnonzero(interior)[
-                sample_pixels(int(interior.sum()), cap=args.pixels_per_field, seed=0, key=key)
+                sample_pixels(int(interior.sum()), cap=cap, seed=0, key=key)
             ]
             for _, (month, day) in calendar.origins:
                 rows = deviation_rows(
@@ -209,11 +275,21 @@ def _fit_deviation(sites: list[Site], args: argparse.Namespace) -> DeviationMode
                 blocks_X.append(rows.X[keep])
                 blocks_y.append(rows.y[keep])
                 keys.append(np.full(int(keep.sum()), key))
+                fields.append(np.full(int(keep.sum()), site.field.site_id))
     if not blocks_X:
         raise SystemExit("no deviation rows on the fit seasons")
-    X, y, group = np.vstack(blocks_X), np.concatenate(blocks_y), np.concatenate(keys)
-    print(f"deviation rows: {len(y)} from {len(set(group.tolist()))} field-seasons", flush=True)
-    return DeviationModel.fit(X, y, field_weights(group), pixels_per_field=args.pixels_per_field)
+    training = Training(
+        np.vstack(blocks_X), np.concatenate(blocks_y), np.concatenate(keys), np.concatenate(fields)
+    )
+    n_groups = len(set(training.group.tolist()))
+    print(f"deviation rows at {cap} pixels: {len(training.y)} from {n_groups} field-seasons")
+    return training
+
+
+def _fit(training: Training, cap: int) -> DeviationModel:
+    return DeviationModel.fit(
+        training.X, training.y, field_weights(training.group), pixels_per_field=cap
+    )
 
 
 def _test_cases(sites: list[Site], years: list[int], spec: FeatureSpec) -> list[Case]:
@@ -269,7 +345,7 @@ def _medians(
 def _score_case(
     case: Case,
     median: pd.Series,
-    model: DeviationModel,
+    models: dict[str, ModelFor],
     spec: FeatureSpec,
     v2: CropSeasonForecaster | None,
     args: argparse.Namespace,
@@ -296,11 +372,24 @@ def _score_case(
         out[np.searchsorted(pixels, rows.pixel), dates.get_indexer(rows.target_date)] = values
         return out
 
+    field_id = site.field.site_id
     deviations = {
-        "pixel": as_matrix(model.predict(rows.X)),
-        "zone_map": as_matrix(zone_map_forecast(rows)),
-        "persistence": as_matrix(np.nan_to_num(rows.X[:, DEV_RECENT], nan=0.0)),
-        "uniform": np.zeros((len(pixels), len(dates))),
+        name: as_matrix(values)
+        for name, values in _deviation_forecasts(rows, models, field_id).items()
+    }
+    # The same methods on the deviation itself, where it is a target: the scale the
+    # fit-test gap is measured on.
+    target = deviation_rows(
+        site.field,
+        grid,
+        case.season,
+        case.origin,
+        case.horizon_end,
+        crop_index=CROP_INDEX[case.crop],
+    )
+    dev_mae = {
+        name: float(np.mean(np.abs(values - target.y))) if target.y.size else np.nan
+        for name, values in _deviation_forecasts(target, models, field_id).items()
     }
     prior = pd.Series(rows.X[:, STANDING]).groupby(rows.pixel).first().reindex(pixels).to_numpy()
     matrix, _ = pixel_matrix(site.field, grid)
@@ -318,7 +407,7 @@ def _score_case(
     predictions = {name: combine(level, dev) for name, dev in deviations.items()}
     for name, prediction in predictions.items():
         scores = {**score_pixels(truth, prediction), **zone_scores(truth, prediction, prior)}
-        out.append({**base, "method": name, **scores})
+        out.append({**base, "method": name, **scores, "dev_mae": dev_mae[name]})
 
     if v2 is not None:
         key = f"{site.field.site_id}/{case.season}"
@@ -336,6 +425,126 @@ def _score_case(
                 }
             )
     return out
+
+
+def _deviation_forecasts(
+    rows: DeviationRows, models: dict[str, ModelFor], field_id: str
+) -> dict[str, np.ndarray]:
+    """Every method's relative departure for `rows`: the models and three baselines."""
+    out = {name: model_for(field_id).predict(rows.X) for name, model_for in models.items()}
+    out["zone_map"] = zone_map_forecast(rows)
+    out["persistence"] = np.nan_to_num(rows.X[:, DEV_RECENT], nan=0.0)
+    out["uniform"] = np.zeros(len(rows.y))
+    return out
+
+
+def _fit_errors(fitted_on: dict[str, Training], models: dict[str, ModelFor]) -> pd.DataFrame:
+    """Deviation error on the fit seasons, per field-season.
+
+    Each fitted model on its own rows (in sample), the baselines on the main model's
+    rows, and the leave-field-out model on those rows too: the same fit seasons, but
+    fields it never saw.
+    """
+    frames = []
+    main = fitted_on["pixel"]
+    for name, training in fitted_on.items():
+        prediction = models[name](training.field[0]).predict(training.X)
+        frames.append(_errors_by_group(training, prediction, name, rows=name))
+        if name != "pixel":
+            # Its own zone-map reference: the rows of a smaller sample differ.
+            zone_map = np.nan_to_num(training.X[:, STANDING], nan=0.0)
+            frames.append(_errors_by_group(training, zone_map, "zone_map", rows=name))
+    baselines = {
+        "zone_map": np.nan_to_num(main.X[:, STANDING], nan=0.0),
+        "persistence": np.nan_to_num(main.X[:, DEV_RECENT], nan=0.0),
+        "uniform": np.zeros(len(main.y)),
+    }
+    if "pixel_lfo" in models:
+        prediction = np.empty(len(main.y))
+        for field in np.unique(main.field):
+            mask = main.field == field
+            prediction[mask] = models["pixel_lfo"](str(field)).predict(main.X[mask])
+        baselines["pixel_lfo"] = prediction
+    for name, prediction in baselines.items():
+        frames.append(_errors_by_group(main, prediction, name, rows="pixel"))
+    return pd.concat(frames, ignore_index=True)
+
+
+def _errors_by_group(
+    training: Training, prediction: np.ndarray, method: str, *, rows: str
+) -> pd.DataFrame:
+    keep = np.isfinite(training.y)
+    frame = pd.DataFrame(
+        {
+            "field": training.field[keep],
+            "group": training.group[keep],
+            "error": np.abs(prediction[keep] - training.y[keep]),
+        }
+    )
+    per_group = frame.groupby(["field", "group"])["error"].mean().rename("dev_mae").reset_index()
+    per_group["method"] = method
+    per_group["rows"] = rows
+    return per_group
+
+
+def _gap(fit_errors: pd.DataFrame, results: pd.DataFrame) -> pd.DataFrame:
+    """Deviation error on the fit seasons against the test seasons, per method, and the
+    gain over the zone map on both: a model that learnt its fields wins only on the first."""
+    out = []
+    test = results[["field", "method", "dev_mae"]].dropna().assign(rows="test")
+    row_sets = set(fit_errors["rows"])
+    for sample, errors in (("fit", fit_errors), ("test", test)):
+        for method in sorted(errors["method"].unique()):
+            frame = errors
+            if sample == "fit":
+                # Each fitted model on the rows it was fitted on, against the zone map
+                # on the same rows; everything else on the main model's rows.
+                frame = errors[errors["rows"] == (method if method in row_sets else "pixel")]
+            frame = frame[frame["method"].isin([method, "zone_map"])]
+            wide = frame.pivot_table(index="field", columns="method", values="dev_mae")
+            mean, low, high = field_bootstrap_mean(
+                frame[frame["method"] == method], "dev_mae", group="field"
+            )
+            gain = (float("nan"),) * 3
+            if method != "zone_map" and "zone_map" in wide:
+                gain = field_bootstrap_gain(wide.reset_index(), "zone_map", method, group="field")
+            out.append(
+                {
+                    "sample": sample,
+                    "method": method,
+                    "n_fields": int(frame.loc[frame["method"] == method, "field"].nunique()),
+                    "dev_mae": mean,
+                    "lo": low,
+                    "hi": high,
+                    "gain_vs_zone_map_pct": gain[0],
+                    "gain_lo": gain[1],
+                    "gain_hi": gain[2],
+                }
+            )
+    return pd.DataFrame(out)
+
+
+def _levels(results: pd.DataFrame) -> pd.DataFrame:
+    """Each method's mean error with its interval, every field weighing the same."""
+    out = []
+    metrics = ["mae", "pattern_mae", "zone_anomaly_mae", "dev_mae", "rank"]
+    for method, frame in results.groupby("method"):
+        for metric in metrics:
+            if metric not in frame or frame[metric].isna().all():
+                continue
+            mean, low, high = field_bootstrap_mean(frame, metric, group="field")
+            out.append(
+                {
+                    "method": method,
+                    "metric": metric,
+                    "n_fields": int(frame["field"].nunique()),
+                    "n_cases": int(frame[metric].notna().sum()),
+                    "mean": mean,
+                    "lo": low,
+                    "hi": high,
+                }
+            )
+    return pd.DataFrame(out)
 
 
 def _v2_on_pixels(
@@ -386,7 +595,7 @@ def _summary(results: pd.DataFrame) -> pd.DataFrame:
     wide = results.pivot_table(
         index=["field", "season", "label", "crop_key"],
         columns="method",
-        values=["mae", "pattern_mae", "zone_anomaly_mae"],
+        values=["mae", "pattern_mae", "zone_anomaly_mae", "dev_mae"],
     )
     wide.columns = [f"{metric}:{method}" for metric, method in wide.columns]
     wide = wide.reset_index()
@@ -403,6 +612,18 @@ def _summary(results: pd.DataFrame) -> pd.DataFrame:
         ("zone_anomaly_mae", "zone_map", "pixel"),
         ("mae", "uniform", "pixel"),
         ("mae", "v2_pixel", "pixel_sub"),
+        ("pattern_mae", "v2_pixel", "pixel_sub"),
+        # The overfitting checks: one against 50 pixels per field, unseen fields.
+        *(
+            (metric, base, new)
+            for metric in ("pattern_mae", "dev_mae")
+            for base, new in (
+                ("pixel_1", "pixel"),
+                ("pixel", "pixel_lfo"),
+                ("uniform", "pixel_lfo"),
+                ("zone_map", "pixel_lfo"),
+            )
+        ),
     ]
     out = []
     # The uneven half: fields whose prior seasons varied more than the median field's.

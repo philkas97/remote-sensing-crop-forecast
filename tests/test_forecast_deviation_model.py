@@ -10,6 +10,7 @@ from remote_sensing_crop_forecast.forecast.deviation import DEVIATION_CLIP, DEVI
 from remote_sensing_crop_forecast.forecast.deviation_model import (
     DeviationModel,
     deviation_tree_params,
+    field_folds,
     field_weights,
     sample_pixels,
 )
@@ -32,6 +33,16 @@ def test_every_field_season_weighs_the_same():
     groups = np.array(["a"] * 50 + ["b"] * 10)
     weights = field_weights(groups)
     assert weights[groups == "a"].sum() == pytest.approx(weights[groups == "b"].sum())
+
+
+def test_every_field_falls_in_exactly_one_fold_of_even_size():
+    fields = [f"f{i}" for i in range(23)]
+    folds = field_folds(fields, k=5, seed=0)
+    assert set(folds) == set(fields)
+    sizes = np.bincount(list(folds.values()), minlength=5)
+    assert sizes.max() - sizes.min() <= 1
+    assert folds == field_folds(list(reversed(fields)), k=5, seed=0)
+    assert folds != field_folds(fields, k=5, seed=1)
 
 
 def test_the_smallest_leaf_grows_with_the_pixels_per_field():

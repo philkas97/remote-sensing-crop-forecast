@@ -17,7 +17,7 @@ pixels on both sides of it.
 from __future__ import annotations
 
 import zlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +40,17 @@ def sample_pixels(n_pixels: int, *, cap: int, seed: int, key: str) -> np.ndarray
         return np.arange(n_pixels)
     rng = np.random.default_rng([seed, zlib.crc32(key.encode())])
     return np.sort(rng.choice(n_pixels, size=cap, replace=False))
+
+
+def field_folds(fields: Sequence[str], *, k: int, seed: int = 0) -> dict[str, int]:
+    """Each field's fold in `0..k-1` for leave-field-out: a shuffled round robin.
+
+    Depends on the set of fields, not their order, so a fold is the same in every run.
+    """
+    ordered = sorted(set(fields))
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(len(ordered))
+    return {ordered[i]: int(position % k) for position, i in enumerate(order)}
 
 
 def field_weights(groups: np.ndarray) -> np.ndarray:

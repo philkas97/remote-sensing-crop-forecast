@@ -13,6 +13,7 @@ import pytest
 from remote_sensing_crop_forecast.forecast.pixel_eval import (
     combine,
     field_bootstrap_gain,
+    field_bootstrap_mean,
     prior_contrast,
     score_pixels,
     zone_scores,
@@ -71,6 +72,13 @@ def test_the_bootstrap_resamples_fields_not_rows():
     # Per field: a gains 50 %, b loses 50 %; fields weigh the same, so the mean is 0.
     assert gain == pytest.approx(0.0, abs=1e-9)
     assert low < 0 < high
+
+
+def test_the_mean_weighs_every_field_the_same():
+    rows = pd.DataFrame({"field": ["a"] * 9 + ["b"], "mae": [1.0] * 9 + [3.0]})
+    mean, low, high = field_bootstrap_mean(rows, "mae", group="field", n_resamples=500)
+    assert mean == pytest.approx(2.0)
+    assert 1.0 <= low < mean < high <= 3.0
 
 
 def test_zones_come_from_the_prior_level_and_score_the_zone_means():

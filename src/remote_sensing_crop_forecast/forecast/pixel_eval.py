@@ -134,3 +134,24 @@ def field_bootstrap_gain(
     tail = 100.0 * (1.0 - confidence) / 2.0
     low, high = np.percentile(means, [tail, 100.0 - tail])
     return float(gains.mean()), float(low), float(high)
+
+
+def field_bootstrap_mean(
+    rows: pd.DataFrame,
+    column: str,
+    *,
+    group: str = "field",
+    n_resamples: int = 2000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Mean of `column` with every field weighing the same, and its interval over fields."""
+    per_field = rows.groupby(group)[column].mean().dropna().to_numpy()
+    if per_field.size == 0:
+        return float("nan"), float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, per_field.size, size=(n_resamples, per_field.size))
+    means = per_field[draws].mean(axis=1)
+    tail = 100.0 * (1.0 - confidence) / 2.0
+    low, high = np.percentile(means, [tail, 100.0 - tail])
+    return float(per_field.mean()), float(low), float(high)
