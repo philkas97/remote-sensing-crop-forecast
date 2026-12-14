@@ -17,6 +17,7 @@ first where there is code.
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | blocked (endpoint done; 22 ha takes 37-124 s, over a minute: the user decides) |
+| P9b | Forecast map speed: cache scene search, weather and soil | P9 | doing |
 | P10 | Forecast map in the frontend | P9 | todo |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
@@ -152,3 +153,11 @@ in the chart. Field forecast first, map in the background with progress.
 
 README results at pixel level (v2 single-pixel numbers as a reference row), the figures,
 `docs/research/pixel-forecast.md`, CHANGELOG, AGENTS.md, `docs/frontend.md`.
+
+## P9b — Forecast map speed
+
+P9 took 37–124 s on 22 ha (scene search 36–114 s uncached, weather and soil 39 s cold,
+forecast under 6 s). Plan, 2026-12-14: cache the scene search and weather/soil per field
+so that a repeat request takes seconds; the frontend shows the field forecast first and
+loads the map with progress (P10); known fields' maps join the weekly precompute only if
+P8 ships the map. A field never read before stays about 20 minutes; the UI says so.
