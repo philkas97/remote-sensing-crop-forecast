@@ -16,9 +16,9 @@ first where there is code.
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
-| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | blocked (endpoint done; 22 ha takes 37-124 s, over a minute: the user decides) |
+| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
-| P10 | Forecast map in the frontend | P9 | todo |
+| P10 | Forecast map in the frontend | P9 | doing |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
 ## P1 — Pixel store and collector, pilot
