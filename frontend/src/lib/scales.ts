@@ -173,7 +173,8 @@ export function absoluteColour(value: number, [min, max]: [number, number]): str
 
 export function deviationColour(deviation: number, extent: number): string {
   // Map [-extent, +extent] onto the full ramp; 0 lands exactly on the grey midpoint.
-  return rampColour(DIVERGING, 0.5 * (1 + Math.min(1, Math.max(-1, deviation / extent))))
+  // The ramp runs blue to red, so below the mean (negative) takes the red end.
+  return rampColour(DIVERGING, 0.5 * (1 - Math.min(1, Math.max(-1, deviation / extent))))
 }
 
 /** Legend swatches, coarse enough that adjacent classes stay distinguishable. */

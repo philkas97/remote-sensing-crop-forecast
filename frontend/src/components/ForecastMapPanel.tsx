@@ -59,10 +59,20 @@ export function ForecastMapPanel({
         <strong style={{ fontSize: 13 }}>Forecast map</strong>
         {state?.status === 'ready' && (
           <div role="group" aria-label="Map shows" style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-            <button type="button" aria-pressed={!shown} onClick={() => onShow(false)}>
+            <button
+              type="button"
+              aria-pressed={!shown}
+              onClick={() => onShow(false)}
+              style={switchStyle(!shown)}
+            >
               Observed
             </button>
-            <button type="button" aria-pressed={shown} onClick={() => onShow(true)}>
+            <button
+              type="button"
+              aria-pressed={shown}
+              onClick={() => onShow(true)}
+              style={switchStyle(shown)}
+            >
               Forecast
             </button>
           </div>
@@ -104,6 +114,14 @@ export function ForecastMapPanel({
       )}
     </section>
   )
+}
+
+/** The chosen side of the switch is underlined in the series colour, as the panel tabs are. */
+function switchStyle(on: boolean): React.CSSProperties {
+  return {
+    borderBottom: on ? '2px solid var(--series-1)' : '2px solid transparent',
+    color: on ? 'var(--text-primary)' : 'var(--text-secondary)',
+  }
 }
 
 function Loading({ state }: { state: ForecastMapState }) {
