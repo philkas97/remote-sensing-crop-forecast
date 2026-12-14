@@ -18,7 +18,7 @@ first where there is code.
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
-| P10 | Forecast map in the frontend | P9 | doing |
+| P10 | Forecast map in the frontend | P9 | done |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
 ## P1 — Pixel store and collector, pilot
@@ -163,6 +163,31 @@ the Planetary Computer, uncached); the stream now reports it year by year (`sear
 Map layer: each pixel's forecast departure from the forecast field mean on a selected
 date, slider, default the crop's usual peak; edge pixels grey; click a pixel for its fan
 in the chart. Field forecast first, map in the background with progress.
+
+Done 2026-12-14. After a field forecast of LAI in a crop's calendar (not of a cell),
+the frontend asks `/api/forecast-map` for the same forecast date (the hindcast date,
+else the last observation) and reads its stream (`lib/forecastMap.readMapStream`): the
+"Forecast map" panel shows the step of five, a progress bar, the time so far and that a
+field never read before takes about 20 minutes. When the map is in, the map shows it
+instead of the observed grid (an Observed / Forecast switch): each interior pixel's
+forecast LAI minus the forecast field mean on the slider's date, on the diverging
+scale with its 95th-percentile extent per date; edge pixels in `EDGE_FILL` grey. The
+slider opens on the date nearest the crop's usual peak, which the endpoint now returns
+(`usual_peak`, the calendar's maximum over the season; `calendar_median` on the map
+dates). Clicking an interior pixel draws its fan (field fan x (1 + deviation)) in the
+chart in the second series colour, with the usual curve. A map from a model without a
+deviation part carries a "Zone-map fallback" warning. Frontend tests: vitest
+(`npm test`), 17 on the pure module and 3 on the diverging scale, which drew a cell
+below the field mean blue although its comment, the legend and this doc say red (fixed
+for the observed grid too).
+
+Browser check 2026-12-14, headless Chrome: against the real API on wheat site
+`9317c59e60bf` it did not get through. The 2026 `/api/grid` read was not cached and
+stalled on half-closed sockets, and the map stream stopped at scene 277 of 397 with a
+500: a scene not in the window cache, and the Planetary Computer token request
+(`mirror.sign`) timed out. That error escapes the mirror's fallback to Collection 1.
+The drawing was checked against a stub API with this field's real 2026 parcel and
+synthetic values: progress, map, edge pixels, slider, pixel fan, zone-map warning.
 
 ## P11 — Docs
 
