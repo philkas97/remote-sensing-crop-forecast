@@ -10,6 +10,7 @@ and it is read instead. Anything else stays on Collection 1. Offline: stubs only
 from __future__ import annotations
 
 from datetime import date
+from urllib.error import URLError
 
 import numpy as np
 import pytest
@@ -177,3 +178,56 @@ def test_a_slow_host_gets_a_longer_total_read_timeout_but_keeps_the_stall_guard(
     assert slow.gdal_env["GDAL_HTTP_TIMEOUT"] == "300"
     assert slow.gdal_env["GDAL_HTTP_LOW_SPEED_TIME"] == _GDAL_ENV["GDAL_HTTP_LOW_SPEED_TIME"]
     assert Sentinel2Source(cache=object()).gdal_env["GDAL_HTTP_TIMEOUT"] == "30"
+
+
+@pytest.mark.parametrize(
+    "outage",
+    [TimeoutError("The read operation timed out"), URLError(TimeoutError("timed out"))],
+    ids=["timeout", "url-error"],
+)
+def test_a_mirror_url_that_cannot_be_signed_falls_back_to_collection_1(outage):
+    # P9c: the SAS token endpoint timed out at scene 277 of 397 and ended a map with a 500.
+    def token():
+        raise outage
+
+    mirror = PlanetaryMirror(search=lambda *_: [_pc(SAME, "2024-08-24")], token=token)
+    extractor = FieldExtractor(Settings(), cache=object(), mirror=mirror)
+    reads = []
+
+    def read_window(href, bounds, shape, cache_id=None):
+        reads.append(href)
+        return np.full(shape, 4.0 if "SCL" in href.upper() else 2000.0)
+
+    extractor.sentinel2.read_window = read_window
+    item = _c1(SAME, "2024-08-24")
+    extractor._attach_mirror([item], mirror.search(BOUNDS, date(2024, 1, 1), date(2024, 12, 31)))
+    out = extractor._compute_scene_metrics(item, BOUNDS, (2, 2), ["ndvi"])
+    assert sorted(reads) == [
+        "aws/2024-08-24/B04.tif",
+        "aws/2024-08-24/B08.tif",
+        "aws/2024-08-24/SCL.tif",
+    ]
+    assert out is not None and np.isfinite(out["ndvi"]).all()
+
+
+def test_a_token_that_could_not_be_fetched_is_not_asked_for_again_for_a_minute():
+    # Otherwise every band of every scene left waits out the token timeout again.
+    now = [0.0]
+    calls = []
+
+    def token():
+        calls.append(now[0])
+        if len(calls) == 1:
+            raise TimeoutError("timed out")
+        return "tok", 10_000.0
+
+    mirror = PlanetaryMirror(search=lambda *_: [], token=token, clock=lambda: now[0])
+    with pytest.raises(TimeoutError):
+        mirror.sign("pc/a.tif")
+    now[0] = 59.0
+    with pytest.raises(OSError):
+        mirror.sign("pc/b.tif")
+    assert calls == [0.0]
+    now[0] = 61.0
+    assert mirror.sign("pc/c.tif") == "pc/c.tif?tok"
+    assert calls == [0.0, 61.0]

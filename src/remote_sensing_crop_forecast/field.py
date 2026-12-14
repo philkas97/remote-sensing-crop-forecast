@@ -451,14 +451,24 @@ class FieldExtractor:
         """One band's window, from the mirror where it holds the identical product.
 
         The cache key is the Collection-1 item's either way: the pixels are the same
-        bits. A mirror read that fails falls back to Collection 1. Transient failures
-        are not cached, so the fallback reads afresh.
+        bits. A mirror read that fails falls back to Collection 1, and so does one
+        whose URL cannot be signed (the token endpoint timed out mid-map in P9c).
+        Transient failures are not cached, so the fallback reads afresh.
         """
         cache_id = f"{item['id']}/{band}"
         mirrored = item.get("rscf:mirror", {}).get(band)
         if mirrored is not None and self.mirror is not None:
-            array = self.sentinel2.read_window(
-                self.mirror.sign(mirrored), bounds, pixel_shape, cache_id=cache_id
+            try:
+                signed = self.mirror.sign(mirrored)
+            except Exception as exc:  # a mirror outage must cost speed, never data
+                logger.warning(
+                    "mirror signing failed, reading %s from Collection 1: %s", cache_id, exc
+                )
+                signed = None
+            array = (
+                self.sentinel2.read_window(signed, bounds, pixel_shape, cache_id=cache_id)
+                if signed is not None
+                else None
             )
             if array is not None:
                 return array

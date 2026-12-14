@@ -35,6 +35,9 @@ COLLECTION = "sentinel-2-l2a"
 TOKEN_URL = f"https://planetarycomputer.microsoft.com/api/sas/v1/token/{COLLECTION}"
 #: A token is renewed when less than this is left of it.
 TOKEN_MARGIN_S = 300.0
+#: After a token could not be fetched, signing fails at once for this long: an outage
+#: then costs one token timeout, not one per band of every scene left (P9c).
+TOKEN_RETRY_S = 60.0
 #: The mirror's asset key for each band code `FieldExtractor` reads, and for the
 #: scene classification (`scl`).
 _BANDS = ("B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B09", "B11", "B12")
@@ -57,6 +60,7 @@ class PlanetaryMirror:
         self._token_source = token or _fetch_token
         self._clock = clock
         self._token: tuple[str, float] | None = None
+        self._token_failed_at: float | None = None
 
     def match(
         self,
@@ -85,9 +89,21 @@ class PlanetaryMirror:
         return [_twin(m) for m in self._search(bounds, start, end)]
 
     def sign(self, href: str) -> str:
-        """`href` with a SAS token that is valid for at least `TOKEN_MARGIN_S` more."""
-        if self._token is None or self._token[1] - self._clock() < TOKEN_MARGIN_S:
-            self._token = self._token_source()
+        """`href` with a SAS token that is valid for at least `TOKEN_MARGIN_S` more.
+
+        Raises when no token can be had, and for `TOKEN_RETRY_S` after a failed fetch
+        without asking again; the caller then reads Collection 1.
+        """
+        now = self._clock()
+        if self._token is None or self._token[1] - now < TOKEN_MARGIN_S:
+            if self._token_failed_at is not None and now - self._token_failed_at < TOKEN_RETRY_S:
+                raise OSError("mirror token unavailable, not asked again yet")
+            try:
+                self._token = self._token_source()
+            except Exception:
+                self._token_failed_at = now
+                raise
+            self._token_failed_at = None
         separator = "&" if "?" in href else "?"
         return f"{href}{separator}{self._token[0]}"
 

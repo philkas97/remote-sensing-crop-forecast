@@ -19,7 +19,7 @@ first where there is code.
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
 | P10 | Forecast map in the frontend | P9 | done |
-| P9c | Forecast map: a timeout in the mirror's URL signing must fall back to Collection 1, not end the map with a 500 | P9 | doing |
+| P9c | Forecast map: a timeout in the mirror's URL signing must fall back to Collection 1, not end the map with a 500 | P9 | done |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
 ## P1 — Pixel store and collector, pilot
@@ -216,3 +216,14 @@ before it was fetched is settled and lives `cache_ttl_days` (30) like every cach
 response; a range still open then (ends today, last week or in the future, as every
 current season's site bundle does) is fetched again after `cache_open_range_hours` (6).
 A failed mirror search is not kept.
+
+## P9c — A timeout in the mirror's URL signing
+
+Found in P10: the SAS token fetch behind `PlanetaryMirror.sign` timed out at scene 277
+of 397 of an uncached field, outside the fallback, and the map stream ended with a 500.
+
+Done 2026-12-14. `FieldExtractor._read` counts a signing failure like any mirror
+failure: the band is read from Collection 1. The forecast map and `build_pixels.py`
+both read through it. After a failed token fetch, `sign` fails at once for
+`TOKEN_RETRY_S` (60 s) without asking again, so a token outage costs one timeout, not
+one per band of every scene left.
