@@ -2,7 +2,7 @@
 
 **Rule (v3 practical spec, Q7).** The alert is active on an as-of date when the last
 `AlertRule.count` clear observations of the current crop season all lie below the
-band edge (`AlertRule.edge`, the 10 % quantile) of the forecast made before them: the
+band edge (`AlertRule.edge`, a quantile level) of the forecast made before them: the
 forecast as of the grid step before the first of them, so it knew nothing of any.
 Clear means observed and not a haze spike (ADR-0005, as `events` reads scenes).
 
@@ -29,10 +29,18 @@ drop does not hold the alert back: a drop nobody can name is what it is for.
 
 The rule does not forecast. It asks `edge_as_of(k)` for the band edge of the forecast
 made as of grid step `k` (`None` where there is none), so the field outlook can hand
-it live forecasts and the backtest stored fans (`first_alert`): one rule, two sources.
+it live forecasts and the backtest stored fans (`evaluate.first_alerts`): one rule,
+two sources.
 
 **How the edge and the count were set**: on the fit seasons 2019-2023 only, by
 `scripts/experiments/v3_departure_alert.py` (`docs/research/v3-experiments.md`, T9).
+The spec starts from the 10 % edge and two scenes. The v2 fit's fans on every grid
+origin of 2192 fit field-seasons were replayed with the edge at 10, 20 or 30 % and
+one, two or three scenes, and the pair with the best F1 against the seasons that ended
+in the lowest tenth of their crop was chosen, as fixed before the computation: the
+30 % edge and three scenes (F1 0.21, precision 0.14, recall 0.42; the spec's pair
+0.11). The 30 % edge flags more departures, and the third scene keeps one cloudy
+pair or a passing dip from raising it.
 
 Pure: nothing here fetches.
 """
@@ -54,10 +62,12 @@ EdgeForecast = Mapping[date, float]
 
 @dataclass(frozen=True)
 class AlertRule:
-    """`edge`: the quantile level of the band edge; `count`: clear observations in a row."""
+    """`edge`: the quantile level of the band edge; `count`: clear observations in a row.
 
-    edge: float = 0.1
-    count: int = 2
+    The defaults were chosen on the fit seasons (module docstring)."""
+
+    edge: float = 0.3
+    count: int = 3
 
 
 @dataclass(frozen=True)

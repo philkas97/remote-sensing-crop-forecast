@@ -37,7 +37,7 @@ def test_the_alert_is_replayed_on_stored_fans_and_dated_when_first_raised():
     values = np.array([4.0 if date(2024, 6, 1) <= d < date(2024, 7, 5) else np.nan for d in dates])
     values[[i for i, d in enumerate(dates) if d >= date(2024, 7, 5)]] = 2.0
     edges = {t: {0.1: {d: 3.0 for d in dates if d > t}} for t in dates if t >= date(2024, 5, 27)}
-    one, two = AlertRule(count=1), AlertRule(count=2)
+    one, two = AlertRule(edge=0.1, count=1), AlertRule(edge=0.1, count=2)
 
     raised = first_alerts(dates, values, edges, _soy_profile(), [one, two])
 

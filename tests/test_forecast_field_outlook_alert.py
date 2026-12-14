@@ -4,6 +4,9 @@ Synthetic series through `field_outlook` (ADR-0015). The soybean calendar is fit
 from curves of one shape at three levels (3, 4, 5), so the band's 10 % edge runs near
 the level-3 curve once the forecast relaxes to the calendar; a field on level 4 stays
 inside it. The grassland calendar is the sward of the events tests.
+
+Most tests use the spec's rule (10 % edge, two scenes), stated explicitly; the
+outlook's default is the rule chosen on the fit seasons (30 % edge, three scenes).
 """
 
 from __future__ import annotations
@@ -14,7 +17,13 @@ import numpy as np
 import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
-from remote_sensing_crop_forecast.forecast.field_outlook import FieldSeries, field_outlook
+from remote_sensing_crop_forecast.forecast.departure import AlertRule
+from remote_sensing_crop_forecast.forecast.field_outlook import (
+    FieldOutlook,
+    FieldSeries,
+    OutlookSettings,
+    field_outlook,
+)
 from remote_sensing_crop_forecast.forecast.season_model import CropProfile, CropSeasonModel
 
 SOYBEAN = "308"
@@ -48,6 +57,15 @@ def _model(crop: str, shape) -> CropSeasonModel:
     return CropSeasonModel({crop: profile})
 
 
+#: The rule the spec starts from: the 10 % edge, two clear scenes.
+SPEC = OutlookSettings(alert=AlertRule(edge=0.1, count=2))
+
+
+def _outlook(series: FieldSeries, snar: str, model: CropSeasonModel, as_of: date) -> FieldOutlook:
+    """The outlook with the spec's rule."""
+    return field_outlook(series, snar, model, as_of, settings=SPEC)
+
+
 def _grid(start: str, end: str) -> list[date]:
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     return [first + timedelta(days=5 * i) for i in range((last - first).days // 5 + 1)]
@@ -72,11 +90,9 @@ STALLED = {"2024-07-04": 2.6, "2024-07-09": 2.5}
 def test_two_clear_observations_below_the_band_raise_the_alert_and_one_does_not():
     model = _model("soybean", _soy_shape)
 
-    raised = field_outlook(
-        _field(_soy_shape, "2024-07-09", STALLED), SOYBEAN, model, date(2024, 7, 9)
-    )
-    one = field_outlook(_field(_soy_shape, "2024-07-04", STALLED), SOYBEAN, model, date(2024, 7, 4))
-    usual = field_outlook(_field(_soy_shape, "2024-07-09"), SOYBEAN, model, date(2024, 7, 9))
+    raised = _outlook(_field(_soy_shape, "2024-07-09", STALLED), SOYBEAN, model, date(2024, 7, 9))
+    one = _outlook(_field(_soy_shape, "2024-07-04", STALLED), SOYBEAN, model, date(2024, 7, 4))
+    usual = _outlook(_field(_soy_shape, "2024-07-09"), SOYBEAN, model, date(2024, 7, 9))
 
     assert raised.alert is not None and raised.alert.active
     assert raised.alert.since == date(2024, 7, 4)
@@ -92,10 +108,8 @@ def test_the_alert_holds_while_the_field_stays_below_and_says_since_when():
     recovered = {**stall, "2024-07-29": 4.3}
     model = _model("soybean", _soy_shape)
 
-    held = field_outlook(_field(_soy_shape, "2024-07-24", stall), SOYBEAN, model, date(2024, 7, 24))
-    over = field_outlook(
-        _field(_soy_shape, "2024-07-29", recovered), SOYBEAN, model, date(2024, 7, 29)
-    )
+    held = _outlook(_field(_soy_shape, "2024-07-24", stall), SOYBEAN, model, date(2024, 7, 24))
+    over = _outlook(_field(_soy_shape, "2024-07-29", recovered), SOYBEAN, model, date(2024, 7, 29))
 
     assert held.alert is not None and held.alert.active
     assert held.alert.since == date(2024, 7, 4)
@@ -115,7 +129,7 @@ def test_a_grass_cut_does_not_raise_the_alert_but_a_poor_regrowth_does():
     model = _model("grassland_forage", _grass_shape)
 
     for as_of in ("2024-05-30", "2024-06-04"):
-        outlook = field_outlook(
+        outlook = _outlook(
             _field(_grass_shape, as_of, cut), GRASS, model, date.fromisoformat(as_of)
         )
         assert [event.type for event in outlook.events] == ["cut"]
@@ -124,9 +138,7 @@ def test_a_grass_cut_does_not_raise_the_alert_but_a_poor_regrowth_does():
     # The sward then stops regrowing: held against forecasts made after the cut was
     # seen, that is a departure again.
     stuck = {**cut, "2024-06-09": 1.7, "2024-06-14": 1.6, "2024-06-19": 1.6}
-    outlook = field_outlook(
-        _field(_grass_shape, "2024-06-19", stuck), GRASS, model, date(2024, 6, 19)
-    )
+    outlook = _outlook(_field(_grass_shape, "2024-06-19", stuck), GRASS, model, date(2024, 6, 19))
     assert outlook.alert is not None and outlook.alert.active
     assert outlook.alert.since is not None and outlook.alert.since > date(2024, 5, 30)
 
@@ -136,7 +148,23 @@ def test_a_harvest_does_not_raise_the_alert():
     harvest = {"2024-08-23": 0.4, "2024-08-28": 0.4}
     series = _field(_soy_shape, "2024-08-28", harvest)
 
-    outlook = field_outlook(series, SOYBEAN, _model("soybean", _soy_shape), date(2024, 8, 28))
+    outlook = _outlook(series, SOYBEAN, _model("soybean", _soy_shape), date(2024, 8, 28))
 
     assert [event.type for event in outlook.events] == ["harvest"]
     assert outlook.alert is not None and not outlook.alert.active
+
+
+def test_the_default_rule_is_the_one_chosen_on_the_fit_seasons():
+    # Three clear scenes below the 30 % edge raise it; two do not.
+    model = _model("soybean", _soy_shape)
+    stall = {**STALLED, "2024-07-14": 2.5}
+
+    two = field_outlook(_field(_soy_shape, "2024-07-09", stall), SOYBEAN, model, date(2024, 7, 9))
+    three = field_outlook(
+        _field(_soy_shape, "2024-07-14", stall), SOYBEAN, model, date(2024, 7, 14)
+    )
+
+    assert OutlookSettings().alert == AlertRule(edge=0.3, count=3)
+    assert two.alert is not None and not two.alert.active
+    assert three.alert is not None and three.alert.active
+    assert three.alert.since == date(2024, 7, 4)

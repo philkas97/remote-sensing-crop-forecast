@@ -112,7 +112,8 @@ Prozentpunkte).
 **Regel** (`forecast/departure.py`, in der Feldprognose `field_outlook`). Die Warnung
 ist an, wenn die letzten zwei klaren Beobachtungen der Kultursaison unter dem
 10-%-Rand der Prognose liegen, die vor ihnen gemacht wurde (Stand: der Rasterschritt
-vor der ersten). Sie bleibt an, solange jede weitere klare Beobachtung unter dem Rand
+vor der ersten). Rand und Anzahl sind die der Spec; auf den Fit-Saisonen gewählt und
+ausgeliefert sind 30 % und drei (Ergebnis unten). Sie bleibt an, solange jede weitere klare Beobachtung unter dem Rand
 der Prognose von vor dem Beginn der Strecke bleibt; „seit wann“ ist die erste
 Beobachtung dieser Strecke, „wie weit darunter“ der Abstand der letzten Beobachtung
 zum Rand in LAI. Ohne dieses Halten würde die nächste Prognose am ersten niedrigen
@@ -160,6 +161,81 @@ die gespeicherten v2-Prognosen, nicht die neu gestarteten der Feldprognose.
 - Es gibt keine Bestehensschwelle: Die Warnung ist ein Produkt, das mit seinen Zahlen
   ausgeliefert wird (ADR-0015). Die Zahlen werden nach der Rechnung nicht durch eine
   andere Regel ersetzt.
+
+### Ergebnis (2026-12-14)
+
+**Wahl auf den Fit-Saisonen** (2192 Feld-Saisonen, 224 schlecht = 10,2 %):
+
+| Rand | Anzahl | gewarnt | Präzision [95 %] | Trefferquote [95 %] | Vorlauf (Tage) | F1 |
+|---|---:|---:|---|---|---|---:|
+| 10 % | 1 | 1181 | 0,074 [0,059; 0,088] | 0,388 [0,325; 0,455] | 93 | 0,124 |
+| **10 %** | **2** (Spec) | 393 | 0,089 [0,062; 0,119] | 0,156 [0,110; 0,206] | 83 | 0,113 |
+| 10 % | 3 | 171 | 0,140 [0,091; 0,194] | 0,107 [0,068; 0,149] | 78 | 0,122 |
+| 20 % | 1 | 1522 | 0,081 | 0,549 | 87 | 0,141 |
+| 20 % | 2 | 674 | 0,105 | 0,317 | 76 | 0,158 |
+| 20 % | 3 | 341 | 0,155 [0,118; 0,195] | 0,237 [0,179; 0,293] | 71 | 0,188 |
+| 30 % | 1 | 1861 | 0,091 | 0,754 | 92 | 0,162 |
+| 30 % | 2 | 1149 | 0,103 | 0,527 | 81 | 0,172 |
+| **30 %** | **3** (gewählt) | 698 | 0,136 [0,111; 0,162] | 0,424 [0,360; 0,489] | 71 [66; 76] | **0,206** |
+
+Gewählt ist nach dem Kriterium der **30-%-Rand mit drei klaren Beobachtungen**; er ist
+jetzt die Voreinstellung (`AlertRule()`, die Feldprognose nutzt sie). Die Regel der
+Spec (10 %, 2) warnt selten und trifft dabei kaum besser als der Zufall (Präzision
+0,089 bei 10,2 % schlechten Saisonen). Die Wahl liegt am Rand des Rasters; ein
+weiterer Schritt (40 %, 4) wäre nur auf den Fit-Saisonen zu prüfen gewesen und ist
+nach dem Blick auf die Testsaisonen nicht mehr frei.
+
+**Testsaisonen 2024–2026, einmal bewertet** (1110 Feld-Saisonen, 164 schlecht = 14,8 %;
+die Schwelle der Fit-Saisonen trifft 2024 15,7 %, 2025 6,1 %, 2026 29,4 %):
+
+| | Feld-Saisonen | schlecht | gewarnt | Präzision [95 %] | Trefferquote [95 %] | Vorlauf, Tage [95 %] |
+|---|---:|---:|---:|---|---|---|
+| **alle** | 1110 | 164 | 398 | **0,183** [0,145; 0,223] | **0,445** [0,366; 0,523] | **79** [74; 83] |
+| 2024 | 426 | 67 | 170 | 0,200 [0,141; 0,262] | 0,507 [0,385; 0,629] | 82 [72; 88] |
+| 2025 | 446 | 27 | 141 | 0,064 [0,027; 0,109] | 0,333 [0,160; 0,520] | 92 [60; 107] |
+| 2026 | 238 | 70 | 87 | 0,345 [0,248; 0,446] | 0,429 [0,319; 0,544] | 77 [68; 82] |
+| Winterweizen | 351 | 66 | 91 | 0,198 [0,117; 0,281] | 0,273 [0,171; 0,386] | 77 |
+| Körnermais | 213 | 33 | 113 | 0,212 [0,137; 0,288] | 0,727 [0,571; 0,865] | 82 |
+| Silomais / Soja | 87 / 96 | 10 / 14 | 20 / 41 | 0,20 / 0,17 | 0,40 / 0,50 | 77 / 57 |
+| Zuckerrübe / Grünland | 42 / 63 | 7 / 11 | 25 / 11 | 0,28 / 0,27 | 1,00 / 0,27 | 86 / 44 |
+| Wintergerste / Roggen-Triticale / Raps | 72 / 47 / 27 | 4 / 6 / 2 | 22 / 22 / 21 | 0,09 / 0,05 / 0,05 | 0,50 / 0,17 / 0,50 | 65 / 20 / 97 |
+
+Die kleinen Kulturen (Kartoffel 17, Hülsenfrüchte 7, Sonnenblume-Kürbis 49,
+Sommergetreide 39 Feld-Saisonen) stehen in `test_scores.csv`; ihre Intervalle reichen
+von 0 bis 1.
+
+**Urteil.** Die Warnung findet **knapp die Hälfte der schlechten Saisonen (44,5 %), im
+Median 79 Tage vor dem Saisonende**, aber **nur etwa jede fünfte Warnung (18 %) trifft
+eine schlechte Saison**. Bei 14,8 % schlechten Saisonen ist das ein Lift von 1,24
+[1,05; 1,43] gegen den Zufall: gesichert über null, aber klein. Ein Drittel der
+Feld-Saisonen (36 %) wird gewarnt; unter den nicht gewarnten sind noch 12,8 % schlecht.
+Die Präzision hängt stark am Jahr: 2025, mit wenigen schlechten Saisonen, ist sie
+Zufall (0,064 bei 6,1 %), 2026, mit vielen, 0,345 bei 29 %. Für eine Institution
+heißt das: Die Warnung taugt als Hinweis, wo man zuerst hinschaut, nicht als Befund;
+eine Liste von Feldern, die man alle besucht, wäre zu vier Fünfteln umsonst. Am
+besten trennt sie bei Körnermais (Trefferquote 0,73) und Zuckerrübe, kaum bei den
+Wintergetreiden außer Weizen.
+
+Warum nicht mehr: Die Wahrheit ist die LAI-Summe bis zum Saisonende, und die hängt an
+Dingen, die das Band um die Prognose nicht sieht: einer frühen Ernte oder einem
+frühen Zusammenbruch des Bestands, der Länge der Saison, einer späten Ansaat, die
+der Kalender schon verschiebt. Eine Abweichung vom Band wiederum ist oft nur ein
+Feld, das niedriger startet und sich fängt. Das in-sample-Band der Fit-Saisonen
+(etwas zu eng) erklärt vermutlich auch, warum der breitere 30-%-Rand dort gewann.
+
+**Nachrechnen** (Prognosen ~65 min auf MPS, Bewertung ~13 min auf der CPU):
+
+```bash
+nice -n 10 uv run --extra train --extra forecast python \
+    scripts/experiments/v3_departure_alert.py predict --device mps
+uv run python scripts/experiments/v3_departure_alert.py score
+```
+
+Ergebnisse in `data/experiments/v3_departure_alert/`: `fans/` (die Fächer des v2-Fits
+auf allen Rasterterminen, 74 486 Fenster, je Kultur eine Datei, auch für T7/T8
+nutzbar), `field_seasons.csv` (LAI-Summe und Wahrheit je Feld-Saison),
+`fit_rules.csv`, `test_alerts.csv` (erste Warnung je Test-Feld-Saison),
+`test_scores.csv`, `score.log`.
 
 ## T10 — Produktivitätsindex gegen die amtlichen Erträge
 
