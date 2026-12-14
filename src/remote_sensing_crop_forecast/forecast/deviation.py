@@ -35,6 +35,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
 from remote_sensing_crop_forecast.forecast.pixel_series import MIN_OBSERVED_FRACTION, season_of
 from remote_sensing_crop_forecast.pixels import PixelField
 from remote_sensing_crop_forecast.zones import prior_years, season_peak
@@ -55,6 +56,9 @@ DEVIATION_FEATURES: tuple[str, ...] = (
     "calendar_target",
     "crop_index",
 )
+
+#: The `crop_index` feature: a crop calendar's position in `crops.CROP_CALENDARS`.
+CROP_INDEX: dict[str, int] = {key: index for index, key in enumerate(CROP_CALENDARS)}
 
 #: Field-mean LAI below which a step is bare soil and no target.
 MIN_FIELD_LAI = 0.5

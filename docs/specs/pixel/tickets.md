@@ -16,7 +16,7 @@ first where there is code.
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing |
-| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | doing |
+| P9 | Forecast map endpoint, timed on a 20 ha field | P5 | blocked (endpoint done; 22 ha takes 37-124 s, over a minute: the user decides) |
 | P10 | Forecast map in the frontend | P9 | todo |
 | P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
 
@@ -122,6 +122,25 @@ median, screened on earlier seasons only (`pixel_eval.prior_contrast`).
 pixel's history from the same window reads, the field forecast and every pixel's
 deviation in one batch; progress for the frontend. Edge pixels returned without a
 forecast. Timed on a 20 ha field; over a minute → ask the user.
+
+Done 2026-12-14: the response is newline-delimited JSON (`MapProgress` lines, then
+`ForecastMapResult` or `MapFailure`); the read spans 1 Aug 2018 to the forecast date
+over the union of the parcels at the point since 2019, as the pixel store reads it;
+without a deviation part in the model the zone map is carried forward and the note says
+so. Timed on wheat site `9317c59e60bf` (22.3 ha, 1946 interior / 284 edge pixels,
+2026-05-15), with the pixel store's window cache warm:
+
+| | first request | second, same process | new process (uvicorn) |
+|---|---|---|---|
+| scene search (STAC, 2022 fill, view angles, mirror match; uncached) | 37.8 s | 36.3 s | 114.1 s |
+| window reads from cache + LAI | (in the above, 1.0 s) | | |
+| weather and soil 2018-2026 | 38.5 s (cold) | 0.0 s | 7.4 s |
+| field forecast + 1946 pixels x 15 steps (zone map; second: 300 trees) | 6.2 s (TiRex-2 load) | 0.5 s | 1.8 s |
+| total | 82.7 s | 37.1 s | 123.8 s |
+
+A field whose window reads are not cached reads 8 seasons cold: 1174-1189 s per site in
+the wheat collection (`pixels_wheat.log`). Over a minute either way: nothing coarsened
+or cached further until the user decides.
 
 ## P10 — Frontend
 

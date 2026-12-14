@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -188,6 +190,7 @@ class FieldExtractor:
         max_scenes: int | None = None,
         max_cells: int = MAX_CELLS,
         edge_buffer_m: float = DEFAULT_EDGE_BUFFER_M,
+        progress: Callable[[int, int], None] | None = None,
     ) -> FieldGrid:
         """Evaluate `geometry` (GeoJSON Polygon, WGS84) on a grid.
 
@@ -200,6 +203,10 @@ class FieldExtractor:
         the parcel edge is a legal line rather than the edge of the crop. Cells in that
         strip are still drawn, but their values are carried over from the nearest
         interior cell and flagged as extrapolated.
+
+        `progress(done, total)` is called as each scene is read, from the reading
+        threads: a multi-year read takes minutes on a cold cache, and a client waiting
+        on it should see it move.
         """
         from shapely.geometry import shape
 
@@ -235,13 +242,20 @@ class FieldExtractor:
         # bounded by scene_workers * band_workers, which past S3 throttling says
         # should stay around ten.
         workers = min(self.settings.s2_scene_workers * 2, max(1, len(items)))
+        lock = threading.Lock()
+        done = 0
+
+        def read(item: dict[str, Any]) -> dict[str, np.ndarray] | None:
+            nonlocal done
+            result = self._scene_metrics(item, bounds, pixel_shape, wanted)
+            if progress is not None:
+                with lock:
+                    done += 1
+                    progress(done, len(items))
+            return result
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            rasters = list(
-                pool.map(
-                    lambda item: self._scene_metrics(item, bounds, pixel_shape, wanted),
-                    items,
-                )
-            )
+            rasters = list(pool.map(read, items))
 
         dates: list[date] = []
         # metric -> list over dates of (rows*cols) arrays

@@ -39,9 +39,10 @@ import numpy as np
 import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.correction import window_covariates
-from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar, calendar_for
+from remote_sensing_crop_forecast.forecast.crops import CropCalendar, calendar_for
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow, windows_at_origins
 from remote_sensing_crop_forecast.forecast.deviation import (
+    CROP_INDEX,
     DEVIATION_FEATURES,
     deviation_rows,
     pixel_matrix,
@@ -69,7 +70,6 @@ from remote_sensing_crop_forecast.forecast.season_model import (
 )
 from remote_sensing_crop_forecast.pixels import PixelField
 
-CROP_INDEX = {key: index for index, key in enumerate(CROP_CALENDARS)}
 DEV_RECENT = DEVIATION_FEATURES.index("dev_recent")
 STANDING = DEVIATION_FEATURES.index("standing")
 

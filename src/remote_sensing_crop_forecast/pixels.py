@@ -22,11 +22,15 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from remote_sensing_crop_forecast.field import FieldGrid, _erode
+from remote_sensing_crop_forecast.models import PointQuery
+
+if TYPE_CHECKING:
+    from remote_sensing_crop_forecast.sources import InvekosSource
 
 
 @dataclass(frozen=True)
@@ -185,3 +189,39 @@ def pixel_field_from_grid(
         interior=interior,
         parcels=dict(parcels),
     )
+
+
+def season_parcels(
+    invekos: InvekosSource, lat: float, lon: float, years: tuple[int, ...]
+) -> dict[int, SeasonParcel | None]:
+    """The INVEKOS parcel covering a point in every season, None where there was none.
+
+    Asked with the same small bbox `sampling.expand_to_sites` used for the crop
+    rotation, so most of these requests are already in the cache.
+    """
+    from shapely.geometry import Point
+
+    point = Point(lon, lat)
+    parcels: dict[int, SeasonParcel | None] = {}
+    for year in years:
+        query = PointQuery(lat=lat, lon=lon, start=date(year, 6, 1), end=date(year, 6, 2))
+        parcels[year] = None
+        for record, geometry in invekos.list_parcels(query.bbox(), year, limit=20):
+            if geometry.covers(point):
+                parcels[year] = SeasonParcel(
+                    year=year,
+                    snar_code=record.snar_code,
+                    crop_name=record.crop_name,
+                    geometry=geometry.__geo_interface__,
+                )
+                break
+    return parcels
+
+
+def union_geometry(parcels: dict[int, SeasonParcel | None]) -> dict[str, Any]:
+    """The union of the seasons' parcels: the one area a site's grid is read over."""
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    union = unary_union([shape(p.geometry) for p in parcels.values() if p is not None])
+    return dict(union.__geo_interface__)
