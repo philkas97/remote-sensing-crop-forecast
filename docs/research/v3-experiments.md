@@ -238,7 +238,8 @@ mittel 124, niedrig 156), alle stammen von einem Labeller. Der Nutzer hat die
 Stichprobe (T6) durchgesehen und die Labels im Ganzen bestätigt, aber kein Urteil je
 Fall abgegeben; bei manchen Feldern ist aus der Kurve nicht zu erkennen, was passiert
 ist. Eine Übereinstimmungsquote gibt es deshalb nicht; die Trefferquoten oben sind
-gegen Labels eines einzelnen Labellers gemessen. Die Regeln lesen
+gegen Labels eines einzelnen Labellers gemessen, eines KI-Agenten (nur auf sicheren
+Labels: [T16](#erkennung-auf-sicheren-labels)). Die Regeln lesen
 jede Feld-Saison bis zum Saisonende ihrer Kultur, mit den Kalendern von v2s
 bewertetem Modell (Fit 2019–2023, `crop_season_extra/scored_model.json`).
 
@@ -508,7 +509,8 @@ diesen Definitionen und Kanten in die Feldprognose. Gemessen an ihrem eigenen Ma
 bis 1,0 Tage; der Wert liegt in Feldern, die vom Kalender abweichen, nicht im Mittel.
 Die Erntespanne ist für die frühen Testjahre zu eng (0,68); ob sie für T16 breiter
 gewählt wird, darf nur auf den Fit-Saisonen entschieden werden, etwa mit Fit-Fächern
-out of fold, und ist ein offener Punkt für T3/T16.
+out of fold, und ist ein offener Punkt für T3/T16. (Entschieden in
+[T16](#erntespanne-ergebnis): 20/80-%-Kanten, Testsaisonen 0,84.)
 
 **Nachrechnen** (Daten aus `rscf-release/data`; Fächer ~40 min je Saisonsatz auf MPS):
 
@@ -752,3 +754,86 @@ und nur für die Ernte; Höhepunkt (0,85) und Reife (0,86) bleiben, wie sie sind
   gilt 10/90 %.
 - Die Testsaisonen werden danach einmal mit dem gewählten Paar bewertet. Was dabei
   herauskommt, ändert die Wahl nicht.
+
+### Erntespanne: Ergebnis
+
+**Wahl auf den Fit-Saisonen, out of fold** (21 871 Ernteprognosen, 1310 Feld-Saisonen):
+
+| Kanten | Abdeckung | mittlere Breite | 2019 | 2020 | 2021 | 2022 | 2023 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 30/70 % (T8) | 0,67 | 13 Tage | 0,64 | 0,70 | 0,66 | 0,51 | 0,83 |
+| **20/80 %** (gewählt) | **0,81** | 21 Tage | 0,80 | 0,83 | 0,82 | 0,68 | 0,94 |
+| 10/90 % | 0,92 | 30 Tage | 0,92 | 0,94 | 0,92 | 0,84 | 0,98 |
+
+Out of fold hält das alte Paar auf den Fit-Saisonen so wenig wie auf den Testsaisonen
+(0,67 gegen 0,68): Die zu enge Spanne kam von der Wahl auf Fächern, die ihre Saison
+kannten, nicht nur von den frühen Testjahren. Dieselbe Rechnung zeigt die Reife mit
+ihrem 20/80-%-Paar bei 0,78 und den Höhepunkt mit 30/70 % bei 0,80; beide waren vorab ausgenommen
+und bleiben.
+
+**Testsaisonen 2024–2026, einmal bewertet** (v2s Fit, 12 069 Ernteprognosen,
+774 Feld-Saisonen): Abdeckung **0,68 → 0,84**, mittlere Breite 14,5 → 22,8 Tage. 2024
+0,55 → 0,76, 2025 0,79 → 0,90, 2026 0,71 → 0,85. Der Fehler des erwarteten Datums ändert
+sich nicht (8,0 Tage gegen 9,0 beim Kalender).
+
+| Kultur | vorher | nachher | Breite nachher |
+|---|---:|---:|---:|
+| Körnermais | 0,50 | **0,71** | 23 Tage |
+| Wintergerste | 0,62 | 0,75 | 15 Tage |
+| Sonnenblume-Kürbis | 0,63 | 0,84 | 35 Tage |
+| Winterweizen | 0,73 | 0,86 | 21 Tage |
+| Roggen-Triticale | 0,67 | 0,87 | 21 Tage |
+| Sommergetreide | 0,73 | 0,87 | 26 Tage |
+| Hülsenfrüchte (5 Feld-Saisonen) | 0,86 | 0,88 | 48 Tage |
+| Raps | 0,79 | 0,94 | 16 Tage |
+| Soja | 0,84 | 0,96 | 30 Tage |
+
+Körnermais bleibt zu eng: Er wurde 2024–2026 im Mittel elf Tage früher geerntet, als die
+Prognose sagt, und eine breitere Spanne heilt keinen Versatz.
+
+### Kulturdaten durch die Feldprognose
+
+Seit T17 startet nur noch ein Schnitt die Prognose neu, und Grünland bekommt keine
+Kulturdaten. Für jede Kultur mit Daten ist der Fächer der Feldprognose deshalb der
+gebündelt gerechnete, und Ereignisse wirken nur über die Ernte (Prognose zu Ende, Datum
+gesehen). Bewertet wird darum weiter gebündelt, mit demselben Leser
+(`crop_dates_as_of`) und seiner Ereignisbehandlung nach T17. Geprüft an 300 mit festem
+Seed gezogenen Testfenstern, die einzeln durch `field_outlook` liefen (217 s):
+
+- Auf denselben Schritten geben 283 von 300 Fenstern exakt dieselben Daten und Spannen,
+  287 dasselbe erwartete Datum; alle 49 Fenster mit einem Ereignis stimmen.
+- Die übrigen haben einen anderen Fächer (höchstens 0,17 LAI). In den nachgesehenen
+  Fällen fehlen am Anfang des sechsjährigen Kontexts ein paar klare Szenen: Der Backtest
+  füllt diese Schritte mit der ersten Beobachtung, die Feldprognose lässt sie leer.
+- Auf ihrem eigenen Horizont rechnet die Feldprognose meist einen Schritt weiter, weil
+  sie auf das Saisonende aufrundet. Dann stimmen 247 von 300 ganz und 284 im
+  erwarteten Datum; die Spanne endet oft einen Schritt später.
+
+### Erkennung auf sicheren Labels
+
+Alle 332 Labels stammen von **einem** Labeller, und der war ein KI-Agent
+(`labeller: claude` in `event_labels.csv`). Der Nutzer hat sie im Ganzen angenommen und
+kein Urteil je Fall abgegeben. Fast die Hälfte (156) hat niedrige Konfidenz. Deshalb
+hier dieselbe Bewertung wie in T7 nur auf Labels hoher und mittlerer Konfidenz;
+Fehlmeldungen zählen weiter gegen alle Labels, denn eine Meldung auf einem unsicheren
+Label ist keine falsche:
+
+| Typ | alle Labels | hohe und mittlere Konfidenz | davon gehaltene Hälfte | Datumsfehler Median / MAE |
+|---|---|---|---|---|
+| Schnitt | 28/36, 78 % [62; 90] | 24/29, **83 %** [65; 97] | 12/15, 80 % [50; 100] | +4 / 4,5 Tage |
+| Ernte | 208/248, 84 % [79; 88] | 95/114, **83 %** [75; 90] | 58/68, 85 % [75; 93] | +5 / 6,3 Tage |
+| Neuansaat / kahl | 0/17 | **0/16** [0; 19] | 0/11 | – |
+| ungeklärter Einbruch | 2/15, 13 % [0; 38] | 2/9, **22 %** [0; 56] | 0/3 | +1 / 2 Tage |
+
+Das Bild bleibt: Schnitt und Ernte liegen um 80 %, nicht entscheidbar; Neuansaat und
+Einbruch findet die Regel nicht. Die unsicheren Labels verzerren die Ernte nicht nach
+oben, obwohl ihre Toleranz weiter ist (±30 Tage).
+
+**Nachrechnen** (leicht, bis auf `check`, ~4 min auf MPS):
+
+```bash
+uv run python scripts/experiments/v3_crop_dates.py choose --seasons fit
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons test
+uv run --extra forecast python scripts/experiments/v3_crop_dates.py check --seasons test --device mps
+uv run python scripts/experiments/v3_event_scores.py --out data/experiments/v3_final/event_scores
+```
