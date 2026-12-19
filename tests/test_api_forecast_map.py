@@ -6,9 +6,8 @@ the site's weather and soil, the model and TiRex-2.
 
 The fixture is a 60 m square winter-wheat field read at 10 m: its outer ring of cells
 lies in the 10 m edge strip, the west half has held 20 % less canopy than the east
-half every season. The stub deviation model forecasts -10 % for a pixel that has run
-behind its field over the last month and +10 % for one that ran ahead, so the map's
-pattern is known in advance.
+half every season. Without TiRex-2 the season model is the wheat calendar anchored at
+each pixel's own last reading, so the west half must come out below the east half.
 """
 
 from __future__ import annotations
@@ -101,11 +100,8 @@ def _field_grid(start: date, end: date) -> FieldGrid:
     )
 
 
-def _wheat_model(with_deviation: bool = True) -> Any:
+def _wheat_model(timescale_days: float = 20.0) -> Any:
     from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
-    from remote_sensing_crop_forecast.forecast.correction import TreeEnsemble
-    from remote_sensing_crop_forecast.forecast.deviation import DEVIATION_FEATURES
-    from remote_sensing_crop_forecast.forecast.deviation_model import DeviationModel
     from remote_sensing_crop_forecast.forecast.season_model import CropProfile, CropSeasonModel
 
     curves = []
@@ -116,24 +112,11 @@ def _wheat_model(with_deviation: bool = True) -> Any:
     profile = CropProfile(
         crop="winter_wheat",
         climatology=SeasonalClimatology.fit({"lai": curves}),
-        timescale_days=20.0,
+        timescale_days=timescale_days,
         fit_years=(2020, 2023),
         n_curves=9,
     )
-    deviation = None
-    if with_deviation:
-        # One split on the departure of the last 30 days: behind -> -10 %, ahead -> +10 %.
-        tree = {
-            "feature": np.array([DEVIATION_FEATURES.index("dev_recent"), 0, 0]),
-            "threshold": np.array([0.0, 0.0, 0.0]),
-            "missing_left": np.array([True, True, True]),
-            "left": np.array([1, 0, 0]),
-            "right": np.array([2, 0, 0]),
-            "leaf": np.array([False, True, True]),
-            "value": np.array([0.0, -0.1, 0.1]),
-        }
-        deviation = DeviationModel(TreeEnsemble(0.0, [tree], DEVIATION_FEATURES), 50)
-    return CropSeasonModel({"winter_wheat": profile}, deviation=deviation)
+    return CropSeasonModel({"winter_wheat": profile})
 
 
 def _no_tirex() -> Any:
@@ -141,8 +124,9 @@ def _no_tirex() -> Any:
 
 
 @pytest.fixture
-def reads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+def reads(monkeypatch: pytest.MonkeyPatch, offline_settings: Any) -> list[dict[str, Any]]:
     """Stub every boundary; returns the grid reads the endpoint asked for."""
+    from remote_sensing_crop_forecast.cache import JsonCache
     from remote_sensing_crop_forecast.models import CropParcel, PointBundle, PointQuery
 
     seen: list[dict[str, Any]] = []
@@ -179,6 +163,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setattr(app_module, "_site_bundle", site_bundle)
     monkeypatch.setattr(app_module, "_season_model", _wheat_model)
     monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    monkeypatch.setattr(app_module, "_map_cache", lambda: JsonCache(offline_settings))
     return seen
 
 
@@ -198,63 +183,135 @@ def _result(response: Any) -> dict[str, Any]:
     return result
 
 
-def test_every_interior_pixel_gets_a_forecast_and_the_weak_half_falls_behind(
+def _ask(client: TestClient, **change: Any) -> dict[str, Any]:
+    payload = {"geometry": FIELD, "forecast_date": FORECAST_DATE, "snar_code": "138", **change}
+    return _result(client.post("/api/forecast-map", json=payload))
+
+
+def _part(columns: int) -> dict[str, Any]:
+    """The western `columns` columns of FIELD, as a parcel of its own."""
+    west, south = LON0 - PAD_LON, LAT0 - PAD_LAT
+    east, north = LON0 + columns * DLON, LAT0 + SIZE * DLAT + PAD_LAT
+    ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+def test_every_interior_pixel_gets_its_own_fan_and_the_weak_half_falls_behind(
     client: TestClient, reads: list[dict[str, Any]]
 ) -> None:
-    response = client.post(
-        "/api/forecast-map",
-        json={"geometry": FIELD, "forecast_date": FORECAST_DATE, "snar_code": "138"},
-    )
+    body = _ask(client)
 
-    assert response.status_code == 200
-    body = _result(response)
     assert body["crop_calendar"] == "winter_wheat"
-    assert body["deviation_model"] == "trees"
     # The forecast runs from after the forecast date to the wheat season's end, 31 July.
     assert body["dates"][0] > FORECAST_DATE
     assert "2025-07-26" <= body["dates"][-1] <= "2025-07-31"
     n = len(body["dates"])
-    assert len(body["field"]["median"]) == len(body["field"]["lower"]) == n
-    for lower, median, upper in zip(
-        body["field"]["lower"], body["field"]["median"], body["field"]["upper"], strict=True
-    ):
-        assert lower <= median <= upper
-
-    pixels = {(p["row"], p["col"]): p for p in body["pixels"]}
-    assert len(pixels) == SIZE * SIZE
-    interior = [p for p in pixels.values() if p["interior"]]
+    assert len(body["pixels"]) == SIZE * SIZE
     # Inside the 10 m edge strip of a 60 m square: the inner 4 x 4.
-    assert len(interior) == 16 == body["n_interior"]
-    for (row, col), pixel in pixels.items():
-        if _rim(row, col):
+    assert (body["n_interior"], body["n_forecast"], body["n_edge"]) == (16, 16, 20)
+    fans = [body["field"], *(p["fan"] for p in body["pixels"] if p["interior"])]
+    assert len(fans) == 17
+    for fan in fans:
+        assert len(fan["median"]) == n
+        for low, mid, high in zip(fan["lower"], fan["median"], fan["upper"], strict=True):
+            assert low <= mid <= high
+    for pixel in body["pixels"]:
+        if _rim(pixel["row"], pixel["col"]):
             assert not pixel["interior"]
-            assert pixel["deviation"] is None
+            assert pixel["fan"] is None
         else:
-            assert pixel["interior"]
-            expected = -0.1 if col < SIZE // 2 else 0.1
-            assert pixel["deviation"] == pytest.approx([expected] * n)
+            behind = pixel["fan"]["median"][0] < body["pixel_mean"][0]
+            assert behind == (pixel["col"] < SIZE // 2)
 
 
-def test_without_a_deviation_model_the_zone_map_is_carried_forward(
+def test_the_map_carries_the_mean_of_the_pixel_forecasts(
+    client: TestClient, reads: list[dict[str, Any]]
+) -> None:
+    body = _ask(client)
+
+    medians = [p["fan"]["median"] for p in body["pixels"] if p["fan"] is not None]
+    assert body["pixel_mean"] == pytest.approx(np.mean(medians, axis=0).tolist(), abs=1e-3)
+
+
+def test_a_pixel_new_to_the_field_is_interior_without_a_forecast(
     client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Every v2 model file: the map is then the farm's zone map of earlier seasons, and
-    # says so. Every season the west half peaked at 0.8 of the east half's 1.2.
-    monkeypatch.setattr(app_module, "_season_model", lambda: _wheat_model(with_deviation=False))
-    body = _result(
-        client.post(
-            "/api/forecast-map",
-            json={"geometry": FIELD, "forecast_date": FORECAST_DATE, "snar_code": "138"},
-        )
-    )
+    # Until this season the parcel was the western four columns; its 10 m edge strip
+    # left columns 1 and 2. Columns 3 and 4 have one spring of their own.
+    def parcels(lat: float, lon: float, years: tuple[int, ...]) -> dict[int, SeasonParcel]:
+        return {y: SeasonParcel(y, "138", "WW", _part(4) if y < 2025 else FIELD) for y in years}
 
-    assert body["deviation_model"] == "zone_map"
-    assert "no deviation part" in body["note"]
-    for pixel in body["pixels"]:
-        if pixel["interior"]:
-            expected = -0.2 if pixel["col"] < SIZE // 2 else 0.2
-            assert pixel["standing"] == pytest.approx(expected, abs=1e-3)
-            assert pixel["deviation"] == pytest.approx([expected] * len(body["dates"]), abs=1e-3)
+    monkeypatch.setattr(app_module, "_season_parcels", parcels)
+    body = _ask(client)
+
+    inner = [p for p in body["pixels"] if p["interior"]]
+    assert {p["col"] for p in inner if p["fan"] is None} == {3, 4}
+    assert {p["col"] for p in inner if p["fan"] is not None} == {1, 2}
+    assert (body["n_interior"], body["n_forecast"]) == (16, 8)
+    assert "8 pixels have too little history" in body["note"]
+
+
+def _same_map(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    ignored = ("cached", "timings_s")
+    return {k: v for k, v in one.items() if k not in ignored} == {
+        k: v for k, v in other.items() if k not in ignored
+    }
+
+
+def test_a_finished_map_is_kept_and_not_computed_again(
+    client: TestClient, reads: list[dict[str, Any]]
+) -> None:
+    first, second = _ask(client), _ask(client)
+
+    assert len(reads) == 1
+    assert (first["cached"], second["cached"]) == (False, True)
+    assert _same_map(first, second)
+
+
+def test_another_date_field_or_model_is_another_map(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ask(client)
+    assert not _ask(client, forecast_date="2025-05-10")["cached"]
+    assert not _ask(client, geometry=_part(5))["cached"]
+    monkeypatch.setattr(app_module, "_season_model", lambda: _wheat_model(timescale_days=60.0))
+    refitted = _ask(client)
+
+    assert not refitted["cached"]
+    assert not _same_map(first, refitted)
+    assert len(reads) == 4
+
+
+@pytest.mark.parametrize("failure", ["site", "scene"])
+def test_a_map_made_without_some_of_its_data_is_not_kept(
+    client: TestClient,
+    reads: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    # Kept, it would hide the data that a later request could read.
+    if failure == "site":
+
+        def no_site(*_: Any) -> Any:
+            raise app_module.SourceError("GeoSphere is down")
+
+        monkeypatch.setattr(app_module, "_site_bundle", no_site)
+    else:
+        whole = app_module.FieldExtractor.extract
+
+        def with_a_lost_read(self: Any, *args: Any, **kwargs: Any) -> FieldGrid:
+            grid = whole(self, *args, **kwargs)
+            grid.lost_reads = 1
+            return grid
+
+        monkeypatch.setattr(app_module.FieldExtractor, "extract", with_a_lost_read)
+
+    first, second = _ask(client), _ask(client)
+
+    assert len(reads) == 2
+    assert not first["cached"]
+    assert not second["cached"]
+    assert "could not be" in first["note"]
 
 
 def test_progress_streams_before_the_map(client: TestClient, reads: list[dict[str, Any]]) -> None:
@@ -277,7 +334,16 @@ def test_progress_streams_before_the_map(client: TestClient, reads: list[dict[st
     assert searches[0]["done"] == 0 < searches[-1]["done"] == searches[-1]["total"]
     last_read = [e for e in events if e.get("stage") == "read"][-1]
     assert last_read["done"] == last_read["total"] > 0
-    assert set(events[-1]["timings_s"]) >= {"parcels", "search", "read", "site", "forecast"}
+    assert set(events[-1]["timings_s"]) >= {
+        "parcels",
+        "search",
+        "read",
+        "site",
+        "field_forecast",
+        "pixel_forecasts",
+    }
+    forecasts = [e for e in events if e.get("stage") == "forecast"]
+    assert forecasts[-1]["done"] == forecasts[-1]["total"] == 16
 
 
 def test_the_read_spans_every_pixel_season_and_stops_at_the_forecast_date(

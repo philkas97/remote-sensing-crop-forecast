@@ -76,8 +76,11 @@ tracks and hedge shadow.
 **Field mean** — the mean curve of a parcel's interior pixels. The field forecast is a
 forecast of this curve, made by the same model as the pixels.
 
-**Forecast map** — the season forecast of every interior pixel of a field, shown as each
-pixel's departure from the forecast field mean on a chosen date.
+**Forecast map** — the season forecast of every interior pixel of a field, each from its
+own curve by the season model, shown as the pixel's departure from the mean of the pixel
+forecasts on a chosen date (ADR-0016). That mean is not the field forecast: the mean of
+the forecasts and the forecast of the mean can differ. A pixel with too little history
+has no forecast.
 
 **Point bundle** — the assembled result of a point query across all four domains
 (spectral, weather, soil, crop). The unit we cache, serialise, and eventually feed to

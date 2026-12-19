@@ -1,16 +1,16 @@
 /**
  * The forecast map's panel: its progress while it is computed, then the date slider,
- * the legend and what the map is (ADR-0013).
+ * the legend and what the map is (ADR-0016).
  *
- * The map is each interior pixel's forecast departure from the forecast field mean.
+ * The map is each interior pixel's own forecast minus the mean of the pixel forecasts.
  * It comes after the field forecast and in the background, because a field never read
  * before takes about twenty minutes: eight seasons of Sentinel-2 at 10 m.
  */
 
 import { useEffect, useState } from 'react'
 
-import { pixelDepartures, progressLine } from '../lib/forecastMap'
-import { EDGE_FILL } from '../lib/scales'
+import { pixelDepartures, pixelKind, progressLine } from '../lib/forecastMap'
+import { EDGE_FILL, NO_DATA_FILL } from '../lib/scales'
 import type { ForecastMap, MapPixel, MapProgress } from '../lib/types'
 import { Legend } from './Legend'
 
@@ -148,8 +148,9 @@ function Loading({ state }: { state: ForecastMapState }) {
       />
       <span style={{ color: 'var(--text-secondary)' }}>
         A field never read before takes about 20 minutes: eight seasons of Sentinel-2 at 10 m,
-        the pixels' history. Once read, its map comes in seconds. The field forecast below
-        does not wait for it.
+        the pixels' history. Once read, a new forecast date takes a minute or two on a large
+        field, because every pixel is forecast; the same date again comes at once. The field
+        forecast below does not wait for it.
       </span>
     </div>
   )
@@ -174,6 +175,7 @@ function Ready({
     lower: map.field.lower[dateIndex],
     upper: map.field.upper[dateIndex],
   }
+  const pixelMean = map.pixel_mean[dateIndex]
   const selectedIndex = selectedPixel
     ? map.pixels.findIndex((p) => p.row === selectedPixel.row && p.col === selectedPixel.col)
     : -1
@@ -181,21 +183,6 @@ function Ready({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
-      {map.deviation_model === 'zone_map' && (
-        <span
-          style={{
-            padding: '6px 8px',
-            borderRadius: 4,
-            background: 'var(--surface-1)',
-            borderLeft: '3px solid var(--status-warning)',
-          }}
-        >
-          <strong>Zone-map fallback.</strong> The installed model has no deviation part, so each
-          pixel's standing in earlier seasons is carried forward: this is the farm's zone map
-          scaled to the field forecast, not a forecast of this season's pattern.
-        </span>
-      )}
-
       <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <span style={{ color: 'var(--text-secondary)' }}>
           Forecast for <strong style={{ color: 'var(--text-primary)' }}>{date}</strong>, made on{' '}
@@ -216,36 +203,54 @@ function Ready({
         metric="lai"
         domain={[0, 1]}
         extent={extent}
-        title="Forecast LAI minus forecast field mean"
-        note="Red falls behind the field forecast, blue runs ahead."
+        title="Forecast LAI minus mean of the pixel forecasts"
+        note="Red falls behind the rest of the field, blue runs ahead."
       />
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)' }}>
-        <span
-          aria-hidden="true"
-          style={{ width: 12, height: 12, borderRadius: 2, background: EDGE_FILL, opacity: 0.8 }}
-        />
+      <Swatch colour={EDGE_FILL}>
         {map.edge_buffer_m} m edge strip: headland and tracks, not forecast
-      </span>
+      </Swatch>
+      {map.n_forecast < map.n_interior && (
+        <Swatch colour={NO_DATA_FILL}>
+          {map.n_interior - map.n_forecast} pixels with too little history: not forecast
+        </Swatch>
+      )}
 
       <span style={{ fontVariantNumeric: 'tabular-nums' }}>
         Field forecast on {date}: LAI {field.median.toFixed(2)} ({field.lower.toFixed(2)}–
-        {field.upper.toFixed(2)})
-        {selectedPixel && departure !== null && (
-          <>
-            {' '}
-            · pixel {selectedPixel.row}·{selectedPixel.col}:{' '}
-            {(field.median + departure).toFixed(2)} ({departure > 0 ? '+' : ''}
-            {departure.toFixed(2)})
-          </>
-        )}
+        {field.upper.toFixed(2)}) · mean of the pixel forecasts: {pixelMean.toFixed(2)}
       </span>
+      {selectedPixel && (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+          Pixel {selectedPixel.row}·{selectedPixel.col}:{' '}
+          {selectedPixel.fan && departure !== null
+            ? `LAI ${selectedPixel.fan.median[dateIndex].toFixed(2)} (${
+                departure > 0 ? '+' : ''
+              }${departure.toFixed(2)} against the mean of the pixels)`
+            : pixelKind(selectedPixel) === 'too-little-history'
+              ? 'too few clear readings of its own in earlier seasons, so no forecast.'
+              : 'not forecast.'}
+        </span>
+      )}
       <span style={{ color: 'var(--text-secondary)' }}>
         {map.note} Click a pixel for its forecast in the chart.
       </span>
       <span style={{ color: 'var(--text-muted)' }}>
-        {map.n_interior} pixels forecast, {map.n_edge} at the edge · 10 m · {map.scene_count}{' '}
+        {map.n_forecast} pixels forecast, {map.n_edge} at the edge · 10 m · {map.scene_count}{' '}
         scenes, seasons {map.seasons_read[0]}–{map.seasons_read[map.seasons_read.length - 1]}
       </span>
     </div>
+  )
+}
+
+/** One line of the legend for pixels that carry no value. */
+function Swatch({ colour, children }: { colour: string; children: React.ReactNode }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)' }}>
+      <span
+        aria-hidden="true"
+        style={{ width: 12, height: 12, borderRadius: 2, background: colour, opacity: 0.8 }}
+      />
+      {children}
+    </span>
   )
 }

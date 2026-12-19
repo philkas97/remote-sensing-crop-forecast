@@ -230,7 +230,9 @@ class MapProgress(BaseModel):
     message: str
 
 
-class FieldFan(BaseModel):
+class Fan(BaseModel):
+    """A forecast on the map's `dates`: the median and the 10-90 % band."""
+
     median: list[float]
     lower: list[float]
     upper: list[float]
@@ -247,15 +249,11 @@ class MapPixel(BaseModel):
         description="False for a pixel in the edge strip: headland, tracks and hedge "
         "shadow are not forecast, and the map draws them grey."
     )
-    deviation: list[float] | None = Field(
-        description="Relative departure from the field forecast per date of `dates` "
-        "(-0.1: a tenth below the field); the pixel's forecast is the field fan times "
-        "one plus it. None on an edge pixel."
-    )
-    standing: float | None = Field(
-        default=None,
-        description="The pixel's standing in earlier seasons relative to its field "
-        "(the zone map); None without an earlier season.",
+    fan: Fan | None = Field(
+        description="The pixel's own forecast, by the season model on its own curve. "
+        "None on an edge pixel, and on an interior one with too little history: too few "
+        "clear readings of its own, as where the parcel grew this season. Nothing is "
+        "put in its place."
     )
 
 
@@ -269,9 +267,13 @@ class ForecastMapResult(BaseModel):
     crop_calendar: str
     crop_label: str
     dates: list[date]
-    field: FieldFan = Field(
-        description="The field forecast: the season model on the mean curve of the "
-        "interior pixels, its 10-90 % band."
+    field: Fan = Field(
+        description="The field forecast: the season model on the mean curve of the interior pixels."
+    )
+    pixel_mean: list[float] = Field(
+        description="The mean of the pixel forecasts' medians, which the map colours each "
+        "pixel against. Its level can differ from the field forecast's: the mean of the "
+        "forecasts is not the forecast of the mean."
     )
     calendar_median: list[float] = Field(
         description="What this crop usually does on `dates`: the calendar's median LAI."
@@ -280,22 +282,23 @@ class ForecastMapResult(BaseModel):
         description="The day the crop's calendar peaks in this season, which may lie "
         "before the forecast date; the map opens on the forecast date nearest to it."
     )
-    deviation_model: Literal["trees", "zone_map"] = Field(
-        description="`trees`: each pixel's deviation from the model's deviation part. "
-        "`zone_map`: the model has none, so each pixel's standing in earlier seasons is "
-        "carried forward."
-    )
     rows: int
     cols: int
     cell_size_m: float
     bounds: tuple[float, float, float, float]
     edge_buffer_m: float
     n_interior: int
+    n_forecast: int = Field(description="Interior pixels with a forecast of their own")
     n_edge: int
     pixels: list[MapPixel]
     scene_count: int
     seasons_read: list[int]
-    timings_s: dict[str, float] = Field(description="Wall time per stage, in seconds")
+    cached: bool = Field(
+        default=False, description="Whether this map was computed for an earlier request"
+    )
+    timings_s: dict[str, float] = Field(
+        description="Wall time per stage of this request, in seconds"
+    )
     note: str
     attributions: list[str]
 

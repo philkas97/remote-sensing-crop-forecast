@@ -15,6 +15,7 @@ import pytest
 from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.field import FieldExtractor
+from remote_sensing_crop_forecast.sources.sentinel2 import TransientReadError
 
 C1 = "sentinel-2-c1-l2a"
 FILL = "sentinel-2-l2a"
@@ -105,7 +106,7 @@ def test_a_fill_scene_takes_its_own_offset():
     extractor, _ = _extractor(FILL, SCENES)
     reads = {"scl": 4.0, "B04": 1500.0, "B08": 4000.0}
 
-    def read_window(href, bounds, shape, cache_id=None):
+    def read_window(href, bounds, shape, cache_id=None, on_lost=None):
         return np.full(shape, reads[href])
 
     extractor.sentinel2.read_window = read_window
@@ -142,3 +143,26 @@ def test_a_field_read_reports_each_scene_as_it_is_read():
     )
 
     assert sorted(seen) == [(1, 2), (2, 2)]
+
+
+def test_a_field_read_counts_the_reads_the_network_lost():
+    # The forecast map does not keep a map made on such a grid.
+    scenes = [{**item, "assets": {"scl": {"href": "scl"}}} for item in SCENES[C1]]
+    extractor, _ = _extractor(None, {C1: scenes})
+    network_down = [True]
+
+    def read(href, bounds, shape):
+        if network_down[0]:
+            raise TransientReadError("timed out")
+        return None  # the window holds no data: nothing was lost
+
+    extractor.sentinel2._read_window_uncached = read
+    box = {
+        "type": "Polygon",
+        "coordinates": [[[16.70, 48.20], [16.701, 48.20], [16.701, 48.201], [16.70, 48.201]]],
+    }
+    span = (date(2021, 1, 1), date(2023, 12, 31))
+
+    assert extractor.extract(box, *span, cell_size_m=10.0, metrics=["lai"]).lost_reads == 2
+    network_down[0] = False
+    assert extractor.extract(box, *span, cell_size_m=10.0, metrics=["lai"]).lost_reads == 0

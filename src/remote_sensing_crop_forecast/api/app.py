@@ -33,7 +33,7 @@ from remote_sensing_crop_forecast.api.schemas import (
     CellResponse,
     ContextResponse,
     CropYear,
-    FieldFan,
+    Fan,
     ForecastMapRequest,
     ForecastMapResult,
     ForecastRequest,
@@ -50,6 +50,7 @@ from remote_sensing_crop_forecast.api.schemas import (
     SoilResponse,
     WeatherSeriesResponse,
 )
+from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import settings
 from remote_sensing_crop_forecast.field import DEFAULT_EDGE_BUFFER_M, FieldExtractor
 from remote_sensing_crop_forecast.models import PointQuery, SoilProfile, WeatherSeries
@@ -446,14 +447,14 @@ def create_app() -> FastAPI:
         },
     )
     def forecast_map(request: ForecastMapRequest) -> StreamingResponse:
-        """A season forecast for every interior pixel of a field (ADR-0013).
+        """A season forecast for every interior pixel of a field (ADR-0016).
 
         Reads the field's 10 m grid from the first pixel season to the forecast date in
-        one go (the earlier seasons are the pixels' history), forecasts the field mean
-        with the season model and every interior pixel's deviation from it in one
-        batch. Minutes on a cold cache, so it streams its progress: one JSON object
-        per line, the last one the map or the reason there is none. Edge pixels are
-        returned without a forecast.
+        one go, forecasts the field mean with the season model, then every interior
+        pixel with the same model on its own curve. Minutes on a cold cache, so it
+        streams its progress: one JSON object per line, the last one the map or the
+        reason there is none. Edge pixels, and pixels with too little history, are
+        returned without a forecast. A finished map is kept on disk.
         """
         plan = _map_plan(request)
         return StreamingResponse(
@@ -1197,12 +1198,16 @@ def _site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any
 # -- the forecast map --------------------------------------------------------------
 
 #: The first season of the pixel store (ADR-0013): the map reads every season from it,
-#: so a pixel has as many earlier seasons as the deviation model was fitted with.
+#: so a pixel has as many earlier seasons as in the backtest.
 FIRST_MAP_SEASON = 2019
 #: The 2022 fill and the long tile timeout of `scripts/build_pixels.py`: the map reads
 #: a field as the pixel store was read.
 MAP_FILL_COLLECTION = "sentinel-2-l2a"
 MAP_READ_TIMEOUT_S = 300
+#: Finished maps on disk. Raise the version whenever a map's content or shape changes,
+#: or the old ones are served on.
+MAP_NAMESPACE = "forecast_map"
+MAP_VERSION = 1
 
 
 class _MapPlan(BaseModel):
@@ -1288,7 +1293,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     def lap(stage: str) -> None:
         nonlocal clock
         now = time.monotonic()
-        timings[stage] = round(now - clock, 3)
+        timings[stage] = round(timings.get(stage, 0.0) + now - clock, 3)
         clock = now
 
     years = tuple(range(FIRST_MAP_SEASON, season + 1))
@@ -1307,6 +1312,29 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         geometry=request.geometry,
     )
     lap("parcels")
+
+    model = _season_model()
+    try:
+        tirex = _tirex()
+    except ImportError:
+        tirex = None
+    cache = _map_cache()
+    key = {
+        "version": MAP_VERSION,
+        "geometry": request.geometry,
+        "point": [plan.lat, plan.lon],
+        "snar_code": snar_code,
+        "forecast_date": request.forecast_date.isoformat(),
+        "model": _model_fingerprint(model),
+        "residual_model": getattr(tirex, "checkpoint", None),
+    }
+    # Like a scene search: a map made a week after its forecast date is final, one made
+    # on the day may lack scenes that are still to come.
+    stored = cache.get_range(MAP_NAMESPACE, key, request.forecast_date)
+    kept = None if stored is None else ForecastMapResult.model_validate(stored)
+    lap("cache")
+    if kept is not None:
+        return kept.model_copy(update={"cached": True, "timings_s": timings})
 
     start = date(FIRST_MAP_SEASON - 1, 8, 1)
 
@@ -1334,7 +1362,6 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     lap("read")
 
     emit(MapProgress(stage="site", done=0, total=1, message="weather and soil"))
-    model = _season_model()
     groups = model.correction.groups if model.correction is not None else ()
     index = map_grid(start, request.forecast_date, date(season, *calendar.horizon_end))
     errors: dict[str, str] = {}
@@ -1348,61 +1375,63 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     covariates = covariates.reindex(columns=list(window_covariates(groups)))
     lap("site")
 
-    emit(MapProgress(stage="forecast", done=0, total=1, message="field and pixels"))
-    try:
-        tirex = _tirex()
-    except ImportError:
-        tirex = None
-    result = forecast_map(field, covariates, season, request.forecast_date, model, tirex)
-    lap("forecast")
+    emit(MapProgress(stage="forecast", done=0, total=1, message="field forecast"))
+
+    def forecast_progress(done: int, total: int) -> None:
+        if done == 0:
+            lap("field_forecast")  # the pixels follow on this thread
+        emit(MapProgress(stage="forecast", done=done, total=total, message="pixel forecasts"))
+
+    result = forecast_map(
+        field, covariates, season, request.forecast_date, model, tirex, progress=forecast_progress
+    )
+    lap("pixel_forecasts")
 
     pixels = _map_pixels(request.geometry, grid, field, result)
     calendar_median, usual_peak = _usual_curve(model, snar_code, season, result.dates)
-    lap("response")
 
     n_interior = sum(1 for p in pixels if p.interior)
+    n_forecast = sum(1 for p in pixels if p.fan is not None)
     label = result.calendar.label
-    if result.method == "trees":
-        note = (
-            f"Each interior pixel's departure from the {label.lower()} field forecast, "
-            "forecast from its own history in this field."
-        )
-    else:
-        note = (
-            "This model has no deviation part, so each pixel's standing in earlier "
-            "seasons (the zone map) is carried forward as its departure from the field "
-            "forecast."
-        )
-    note += " The field forecast is the season model on the mean of the interior pixels, " + (
-        "with the learned correction." if result.corrected else "the anchored calendar alone."
+    note = (
+        f"Each interior pixel's own {label.lower()} season forecast, from its own curve "
+        "since 2018, "
+        + ("with the learned correction." if result.corrected else "the anchored calendar alone.")
+        + " The field forecast is the same model on the mean of the interior pixels; its "
+        "level can differ from the mean of the pixel forecasts."
     )
+    if n_forecast < n_interior:
+        short = n_interior - n_forecast
+        note += (
+            f" {short} pixel{'s have' if short != 1 else ' has'} too little history for a "
+            "forecast and none is shown."
+        )
+    if grid.lost_reads:
+        note += " Some Sentinel-2 scenes could not be read; ask again for the full map."
     if errors:
         note += f" Some field data could not be fetched ({', '.join(sorted(errors))})."
 
     def rounded(values: Any) -> list[float]:
         return [round(float(v), 4) for v in np.asarray(values)]
 
-    return ForecastMapResult(
+    finished = ForecastMapResult(
         forecast_date=request.forecast_date,
         season=season,
         snar_code=snar_code,
         crop_calendar=result.calendar.key,
         crop_label=label,
         dates=result.dates,
-        field=FieldFan(
-            median=rounded(result.field[MEDIAN_INDEX]),
-            lower=rounded(result.field[0]),
-            upper=rounded(result.field[-1]),
-        ),
+        field=_fan(result.field),
+        pixel_mean=rounded(np.nanmean(result.fans[:, MEDIAN_INDEX], axis=0)),
         calendar_median=rounded(calendar_median),
         usual_peak=usual_peak,
-        deviation_model=result.method,
         rows=grid.rows,
         cols=grid.cols,
         cell_size_m=10.0,
         bounds=grid.bounds,
         edge_buffer_m=grid.edge_buffer_m,
         n_interior=n_interior,
+        n_forecast=n_forecast,
         n_edge=len(pixels) - n_interior,
         pixels=pixels,
         scene_count=grid.usable_scene_count,
@@ -1410,6 +1439,32 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         timings_s=timings,
         note=note,
         attributions=ATTRIBUTIONS,
+    )
+    # A map that lacks data is not kept: a later request may get it.
+    if not errors and not grid.lost_reads:
+        cache.set_range(MAP_NAMESPACE, key, request.forecast_date, finished.model_dump(mode="json"))
+    lap("response")
+    return finished.model_copy(update={"timings_s": timings})
+
+
+def _map_cache() -> JsonCache:
+    return JsonCache()
+
+
+@functools.lru_cache(maxsize=2)
+def _model_fingerprint(model: CropSeasonModel) -> str:
+    """The model's fingerprint, computed once per loaded model."""
+    return model.fingerprint()
+
+
+def _fan(quantiles: Any) -> Fan:
+    """The 10-90 % fan of `(n_quantiles, n_dates)`."""
+    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+
+    return Fan(
+        median=[round(float(v), 4) for v in quantiles[MEDIAN_INDEX]],
+        lower=[round(float(v), 4) for v in quantiles[0]],
+        upper=[round(float(v), 4) for v in quantiles[-1]],
     )
 
 
@@ -1462,19 +1517,14 @@ def _map_pixels(geometry: dict[str, Any], grid: Any, field: Any, result: Any) ->
             clipped = max(getattr(clipped, "geoms", [clipped]), key=lambda g: g.area)
         ring = [[round(x, 7), round(y, 7)] for x, y in clipped.exterior.coords]
         at = position.get(pixel_of.get((cell.row, cell.col), -1))
-        standing = None if at is None else float(result.standing[at])
+        own = None if at is None else result.fans[at]
         pixels.append(
             MapPixel(
                 row=cell.row,
                 col=cell.col,
                 polygon=[ring],
                 interior=at is not None,
-                deviation=None
-                if at is None
-                else [round(float(v), 4) for v in result.deviation[at]],
-                standing=None
-                if standing is None or not np.isfinite(standing)
-                else round(standing, 4),
+                fan=None if own is None or not np.isfinite(own).all() else _fan(own),
             )
         )
     return pixels

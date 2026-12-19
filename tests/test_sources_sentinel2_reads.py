@@ -57,3 +57,18 @@ def test_a_pixel_without_data_is_still_cached(source, monkeypatch):
 
     monkeypatch.setattr(source, "_read_pixel_once", must_not_read)
     assert source._read_pixel("h", 15.0, 48.0, cache_id="item/SCL") is None
+
+
+def test_a_window_read_lost_to_the_network_is_told_from_one_without_data(source, monkeypatch):
+    """Both return None; only the first is worth asking for again (P8b's map cache)."""
+    lost = []
+    bounds = (16.7, 48.2, 16.71, 48.21)
+
+    def fails(*_):
+        raise sentinel2.TransientReadError("timeout")
+
+    monkeypatch.setattr(source, "_read_window_uncached", fails)
+    assert source.read_window("a", bounds, (2, 2), "s/a", on_lost=lambda: lost.append("a")) is None
+    monkeypatch.setattr(source, "_read_window_uncached", lambda *_: None)
+    assert source.read_window("b", bounds, (2, 2), "s/b", on_lost=lambda: lost.append("b")) is None
+    assert lost == ["a"]

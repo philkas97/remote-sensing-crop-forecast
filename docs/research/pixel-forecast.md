@@ -16,8 +16,12 @@ Stand: 2026-12-19, Zweig `v3/pixel-p8` (Ticket P8). Spec:
 - **Beim Winterweizen ist die neue Prognose auch beim Niveau gesichert schlechter als v2
   je Pixel:** −3,4 % [−5,8; −0,9], ab 15. Juni −13,6 % [−18,7; −8,8].
 - Die Regel deckt beides nicht ab: Der Vergleich im Feld mit v2 je Pixel war keine
-  Bedingung, und das Niveau zählt nur über alle Kulturen. Die Regel bleibt, wie sie war;
-  ob v2 je Pixel die Karte rechnen soll, ist eine offene Frage.
+  Bedingung, und das Niveau zählt nur über alle Kulturen. Die Regel bleibt, wie sie war.
+- **Nachtrag vom 2026-12-19:** Der Nutzer hat danach entschieden, dass v2 je Pixel die
+  Karte rechnet ([ADR-0016](../adr/0016-v2-on-every-pixel-draws-the-map.md), Ticket P8b).
+  Die Wahl fiel nach dem Blick auf 2024–2026; geprüft wird sie an 2027. Beim Umsetzen fiel
+  auf, dass die Pixelkurven dieses Laufs Werte von nach dem Prognosetermin enthalten (siehe
+  „Nachtrag: Werte von nach dem Prognosetermin“).
 - Überanpassung an einzelne Felder ist nicht zu sehen: Auf Feldern, die das
   Abweichungsmodell nie sah, bleiben +12,7 % [10,9; 14,5] gegen die Zonenkarte.
 - Gerechnet wurde nur auf 117 Weizen-Sites. Kulturen unter 10 Testfeldern sind
@@ -164,8 +168,8 @@ also bei der Genauigkeit nichts gegenüber v2 je Pixel und kostet beim Weizen et
 vor allem im Juni. Warum, ist nicht untersucht. Bedingung 3 fragt nur nach dem Niveau
 über alle Kulturen und fängt das nicht ab.
 
-Offen ist damit, ob die Karte mit der Abweichungsprognose rechnet oder mit v2 je Pixel.
-v2 je Pixel braucht TiRex-2 für jeden Pixel statt einmal je Feld. Eine Obergrenze für
+Ob die Karte mit der Abweichungsprognose rechnet oder mit v2 je Pixel, war damit offen;
+entschieden ist es für v2 je Pixel (ADR-0016, gemessene Zeiten im Ticket P8b). v2 je Pixel braucht TiRex-2 für jeden Pixel statt einmal je Feld. Eine Obergrenze für
 die Kosten steht im Log: Nach dem Fit brauchte der Lauf 49 Minuten für 45 828
 v2-Prognosen einzelner Pixel samt allem anderen, also höchstens 64 ms je Pixel (MPS auf
 diesem Rechner). Für ein mittleres Feld (Median 340 Pixel) sind das höchstens 22 s, für
@@ -215,15 +219,36 @@ schlechter als v2.
 - Nur die 117 Weizen-Sites. Die übrigen Sites sind noch nicht als ganze Schläge
   gelesen (P2); die anderen Kulturen kommen hier nur aus der Fruchtfolge dieser Felder.
 
-### Was zur Auslieferung noch fehlt
+### Nachtrag: Werte von nach dem Prognosetermin
 
-Die Karte rechnet mit den Bäumen, sobald die Modelldatei einen Abweichungsteil hat. Die
-Datei im Paket hat noch keinen, also zeigt die Karte bis dahin die Zonenkarte.
-`scripts/fit_deviation.py` fittet den Teil auf allen Saisons und schreibt ihn in die
-Datei, ohne die Feldprognose zu ändern. Erprobt ist das auf vier Feldern, der echte Fit
-ist nicht gelaufen. Die Feldprognose im Paket ist auf Einzelpixeln gefittet; die hier
-bewertete sah die 117 Weizen-Sites als Feldmittel. Genau die bewertete Kombination
-braucht also auch einen neuen Fit der Feldprognose (`crop_backtest.py`).
+Gefunden beim Umsetzen von P8b, nach den Läufen. Die Zahlen oben sind unverändert.
+
+`pixel_series._on_point_grid` interpoliert jede Kurve über die ganze Aufzeichnung, bevor
+sie am Prognosetermin abgeschnitten wird. Die Schritte zwischen der letzten klaren Szene
+und dem Termin neigen sich dadurch zur nächsten Szene danach, und TiRex-2 liest sie. Dazu
+kommt, dass ein 5-Tage-Schritt des Rasters über den Termin reichen kann. Das betrifft
+`v2_pixel` und die Feldprognose (Feldmittelkurven). Das Abweichungsmodell liest nur
+Schritte, die am Termin abgeschlossen sind. Der Vergleich im Feld kann also v2 je Pixel
+begünstigen. Die Punktreihen, auf denen das ausgelieferte v2 gefittet ist, sind nicht
+interpoliert.
+
+Nachgerechnet ist nur ein Feld (`9317c59e60bf`, 50 Pixel, 15. Mai 2026, ausgeliefertes
+Modell, das 2026 im Fit gesehen hat):
+
+| | MAE | Muster-MAE |
+|---|---:|---:|
+| wie im Backtest | 0,534 | 0,302 |
+| ohne Werte ab dem Termin | 0,520 | 0,306 |
+
+Die Prognosen ändern sich dabei im Mittel um 0,078 LAI. Ein Feld entscheidet nichts; wie
+groß der Effekt über alle 117 Sites ist, zeigt erst eine Wiederholung des Laufs mit
+korrigierten Kurven.
+
+### Was die Karte rechnet
+
+Die Karte rechnet v2 auf der eigenen Kurve jedes Pixels (ADR-0016). Die Modelldatei im
+Paket bekommt keinen Abweichungsteil. `scripts/fit_deviation.py` bleibt als Code des
+Experiments; erprobt ist es auf vier Feldern, der volle Fit ist nicht gelaufen.
 
 ## Reproduzieren
 

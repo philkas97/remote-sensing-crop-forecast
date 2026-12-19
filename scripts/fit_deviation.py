@@ -3,12 +3,13 @@
     nice -n 10 uv run --extra train python scripts/fit_deviation.py \
         --pixels data/pixels/wheat --sites data/wheat \
         --model src/remote_sensing_crop_forecast/forecast/crop_season_model.json \
-        --model-out src/remote_sensing_crop_forecast/forecast/crop_season_model.json
+        --model-out data/experiments/pixel_deviation/model.json
 
-The deployment refit of the pixel forecast, as `crop_backtest.py` refits the field
-forecast: the same rows, sample and settings `pixel_backtest.py` scored, with the test
-seasons added. The field forecast in the file is left as it is. The forecast map uses
-the deviation part as soon as the file has one (`forecast/pixel_map.py`).
+An experiment's code, not a step of the release: the shipped forecast map runs the season
+model on every pixel and reads no deviation part (ADR-0016), so do not write one into the
+packaged model file. This is the refit the split of ADR-0013 would have shipped with: the
+same rows, sample and settings `pixel_backtest.py` scored, with the test seasons added.
+The field forecast in the file is left as it is.
 """
 
 from __future__ import annotations

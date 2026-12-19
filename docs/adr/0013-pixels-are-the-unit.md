@@ -1,6 +1,8 @@
 # ADR-0013: Pixels, not one point per field, are the unit of the model and of every result
 
-Status: accepted — 2026-12-12 (grilled with the user; spec: `docs/specs/pixel/spec.md`)
+Status: accepted — 2026-12-12 (grilled with the user; spec: `docs/specs/pixel/spec.md`).
+Amended 2026-12-19 by [ADR-0016](0016-v2-on-every-pixel-draws-the-map.md): the shipped map
+runs v2 on every pixel's own curve instead of field forecast + deviation forecast.
 
 ## Context
 

@@ -1,9 +1,9 @@
 /**
  * The forecast map: a season forecast for every interior pixel of a field.
  *
- * The server forecasts the field mean (the v2 season model) and each pixel's relative
- * departure from it; a pixel's forecast is the field fan times one plus that
- * departure. Everything here is pure, so the map layer and the chart only draw.
+ * The server runs the season model on every interior pixel's own curve, so each pixel has
+ * its own fan (ADR-0016). Everything here is pure, so the map layer and the chart only
+ * draw.
  */
 
 import { ApiError } from './apiError'
@@ -72,30 +72,19 @@ export function defaultMapDateIndex(dates: string[], usualPeak: string): number 
 }
 
 /**
- * Each pixel's forecast departure from the forecast field mean on `dates[index]`, in
- * LAI, in the order of `map.pixels`; null on an edge pixel, which is not forecast.
+ * Each pixel's forecast minus the mean of the pixel forecasts on `dates[index]`, in LAI,
+ * in the order of `map.pixels`; null on a pixel without a forecast. The mean of the pixels
+ * and not the field forecast, whose level can differ: against that one a whole field
+ * could read as behind itself.
  */
 export function pixelDepartures(map: ForecastMap, index: number): (number | null)[] {
-  const level = map.field.median[index]
-  return map.pixels.map((pixel) => {
-    const deviation = pixel.deviation?.[index]
-    return deviation === undefined || !Number.isFinite(deviation) ? null : level * deviation
-  })
+  return map.pixels.map(({ fan }) => (fan ? fan.median[index] - map.pixel_mean[index] : null))
 }
 
-/** A pixel's own fan: the field forecast times one plus its departure; null at the edge. */
-export function pixelFan(
-  map: ForecastMap,
-  pixel: MapPixel,
-): { median: number[]; lower: number[]; upper: number[] } | null {
-  const deviation = pixel.deviation
-  if (!pixel.interior || !deviation) return null
-  const scale = (values: number[]) => values.map((v, i) => v * (1 + deviation[i]))
-  return {
-    median: scale(map.field.median),
-    lower: scale(map.field.lower),
-    upper: scale(map.field.upper),
-  }
+/** Why a pixel is drawn as it is: forecast, new to the field, or in the edge strip. */
+export function pixelKind(pixel: MapPixel): 'forecast' | 'too-little-history' | 'edge' {
+  if (!pixel.interior) return 'edge'
+  return pixel.fan ? 'forecast' : 'too-little-history'
 }
 
 /**
@@ -107,7 +96,7 @@ export function pixelForecast(
   pixel: MapPixel,
   observedDates: string[],
 ): Forecast | null {
-  const fan = pixelFan(map, pixel)
+  const fan = pixel.fan
   if (!fan) return null
   const observedAfter = observedDates.some((d) => d > map.forecast_date)
   return {

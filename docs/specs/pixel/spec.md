@@ -4,6 +4,11 @@ Status: agreed 2026-12-12 (grilled, Q1–Q19). Branch `v3/pixel-forecast` from
 `release/v2`. Decision record: [ADR-0013](../../adr/0013-pixels-are-the-unit.md).
 Tickets: [tickets.md](tickets.md).
 
+**Amended 2026-12-19** ([ADR-0016](../../adr/0016-v2-on-every-pixel-draws-the-map.md),
+ticket P8b): the map runs v2 on every pixel's own curve and colours each pixel against the
+mean of the pixel forecasts. "Field forecast plus pixel deviation" below describes the
+experiment, not the shipped map.
+
 ## Problem
 
 The season model knows one pixel per field: every site is a single 10 m point at least

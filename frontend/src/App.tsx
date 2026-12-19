@@ -1071,12 +1071,9 @@ export default function App() {
                 Pixel {selectedPixel.row}·{selectedPixel.col} of the forecast
                 map
               </strong>{" "}
-              · {mapData.crop_label}, from {mapData.forecast_date}: the field
-              forecast times one plus the pixel's{" "}
-              {mapData.deviation_model === "trees"
-                ? "forecast departure"
-                : "standing in earlier seasons (zone map)"}
-              . Click it again on the map to go back to the field forecast.
+              · {mapData.crop_label}, from {mapData.forecast_date}: the season
+              model on this pixel's own curve. Click it again on the map to go
+              back to the field forecast.
             </p>
           )}
         </section>

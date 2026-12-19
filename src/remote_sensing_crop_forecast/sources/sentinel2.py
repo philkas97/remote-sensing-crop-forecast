@@ -269,6 +269,7 @@ class Sentinel2Source:
         bounds: tuple[float, float, float, float],
         out_shape: tuple[int, int] | None = None,
         cache_id: str | None = None,
+        on_lost: Callable[[], None] | None = None,
     ) -> np.ndarray | None:
         """Read a rectangular block covering `bounds` (WGS84 lon/lat) from a COG.
 
@@ -288,7 +289,8 @@ class Sentinel2Source:
         make every new metric combination a full re-read.
 
         Returns a masked-aware float array with nodata as NaN, or None when the read
-        fails or the window falls outside the raster.
+        fails or the window falls outside the raster. `on_lost` is called when it was the
+        network that failed, which the returned None does not tell apart.
         """
         if cache_id is not None:
             key = {
@@ -305,6 +307,8 @@ class Sentinel2Source:
             try:
                 array = self._read_window_uncached(href, bounds, out_shape)
             except TransientReadError:
+                if on_lost is not None:
+                    on_lost()
                 return None  # not cached: the next run reads it again
             self.cache.set(
                 self.namespace,
@@ -325,6 +329,8 @@ class Sentinel2Source:
         try:
             return self._read_window_uncached(href, bounds, out_shape)
         except TransientReadError:
+            if on_lost is not None:
+                on_lost()
             return None
 
     def _read_window_uncached(

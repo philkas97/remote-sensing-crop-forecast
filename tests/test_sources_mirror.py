@@ -105,7 +105,7 @@ def test_a_field_read_takes_mirrored_scenes_from_the_mirror_under_the_same_cache
     extractor = FieldExtractor(Settings(), cache=object(), mirror=mirror)
     reads = []
 
-    def read_window(href, bounds, shape, cache_id=None):
+    def read_window(href, bounds, shape, cache_id=None, on_lost=None):
         reads.append((href.split("?")[0], cache_id))
         return np.full(shape, 4.0 if "SCL" in href else 2000.0)
 
@@ -125,7 +125,7 @@ def test_a_failed_mirror_read_falls_back_to_collection_1():
     extractor = FieldExtractor(Settings(), cache=object(), mirror=mirror)
     reads = []
 
-    def read_window(href, bounds, shape, cache_id=None):
+    def read_window(href, bounds, shape, cache_id=None, on_lost=None):
         reads.append(href.split("?")[0])
         if href.startswith("pc/") and "B04" in href:
             return None
@@ -194,7 +194,7 @@ def test_a_mirror_url_that_cannot_be_signed_falls_back_to_collection_1(outage):
     extractor = FieldExtractor(Settings(), cache=object(), mirror=mirror)
     reads = []
 
-    def read_window(href, bounds, shape, cache_id=None):
+    def read_window(href, bounds, shape, cache_id=None, on_lost=None):
         reads.append(href)
         return np.full(shape, 4.0 if "SCL" in href.upper() else 2000.0)
 

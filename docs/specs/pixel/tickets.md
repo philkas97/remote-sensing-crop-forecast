@@ -144,6 +144,49 @@ as written.
   the share of the pixel forecasts, first and repeat. Drawn once in headless Chrome
   against the real API, not a stub.
 
+Done 2026-12-19 ([ADR-0016](../../adr/0016-v2-on-every-pixel-draws-the-map.md)).
+`forecast/pixel_map.py` builds one window per interior pixel and sends 64 at a time
+through TiRex-2; the correction trees now take a whole batch in one pass. The response
+carries a fan per pixel (`fan`, null without a forecast), `pixel_mean`, `n_forecast` and
+`cached`; `deviation`, `standing` and `deviation_model` are gone. A finished map is kept in
+the cache namespace `forecast_map` under the rule of the scene search (`get_range`). It is
+not kept when weather or soil were missing or a scene was lost to the network
+(`FieldGrid.lost_reads`).
+
+Timed on `9317c59e60bf` (22.3 ha, 1946 interior / 284 edge pixels, 2026-05-15), window and
+scene-search caches warm, API under `nice -n 5` on CPU, no backtest running, load average
+7.2 at the start and 4.7 at the end (desktop apps and a virtual machine running):
+
+| | first request | second, same process | new process |
+|---|---|---|---|
+| parcels, stored-map lookup | 1.6 s | 0.1 s | 1.3 s |
+| scene search, window reads + LAI | 1.1 s | | |
+| weather and soil (live) | 7.6 s | | |
+| field forecast (with loading TiRex-2) | 4.6 s | | |
+| 1946 pixel forecasts x 15 steps | 103.4 s (87 %) | | |
+| total at the client | 118.7 s | 0.1 s | 1.4 s |
+
+All 1946 interior pixels got a forecast. The mean of the pixel forecasts lies below the
+field forecast by 0.10 LAI on average over the 15 dates (absolute 0.11, most 0.23 on
+4 June, field 4.61 against 4.39).
+
+Checked on 50 of these pixels: `pixel_backtest._v2_on_pixels`, given the record the endpoint
+read, returns the map's medians to the fourth decimal. With the site's stored weather and
+soil instead of the live ones they differ by 0.026 LAI on average (the stored series has
+INCA humidity and wind for the water balance, the live request does not).
+
+Browser check, headless Chrome against the real API: field picked, forecast, map drawn
+112 s after it was asked for, slider moved, pixel clicked, its fan in the chart
+(`data/experiments/p8b/map.png`, `map_pixel.png`). It found that a click sent the outline
+MapLibre had drawn, rounded to its tile grid, so a field in the cache was read again from
+scratch and its finished map would have been missed; the click now sends the parcel as the
+API delivered it (`lib/parcels.ts`). A pixel with too little history was not seen in the
+browser: this field has none (covered by tests).
+
+Open: P8's pixel curves, and so its scores, contain readings from after the forecast date;
+the live map does not, but holds the last clear value where the v2 fit had a gap. Numbers
+and the one fix for both are in ADR-0016; it needs a rerun of P8.
+
 ## P9 — Forecast map endpoint
 
 `POST /api/forecast-map`: field geometry and forecast date; the 10 m grid, each interior

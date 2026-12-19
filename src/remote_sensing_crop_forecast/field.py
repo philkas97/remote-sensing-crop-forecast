@@ -145,6 +145,10 @@ class FieldGrid:
     usable_scene_count: int
     #: Width of the discarded edge strip, in metres. 0 means no edge correction.
     edge_buffer_m: float = 0.0
+    #: Band reads the network lost while this grid was read. They are not cached, so a
+    #: later read can fill them in: a result built on this grid is not worth keeping.
+    #: Counted per extractor, so a read running beside this one may add its own.
+    lost_reads: int = 0
 
     def cell(self, row: int, col: int) -> GridCell | None:
         for candidate in self.cells:
@@ -183,6 +187,8 @@ class FieldExtractor:
         self.sentinel2 = Sentinel2Source(self.settings, cache=self.cache)
         #: Where identical Collection-1 products are read faster (`sources.mirror`).
         self.mirror = mirror
+        self._lost_reads = 0
+        self._lost_lock = threading.Lock()
 
     def extract(
         self,
@@ -252,6 +258,7 @@ class FieldExtractor:
         workers = min(self.settings.s2_scene_workers * 2, max(1, len(items)))
         lock = threading.Lock()
         done = 0
+        lost_before = self._lost_reads
 
         def read(item: dict[str, Any]) -> dict[str, np.ndarray] | None:
             nonlocal done
@@ -304,6 +311,7 @@ class FieldExtractor:
             scene_count=len(items),
             usable_scene_count=usable,
             edge_buffer_m=applied_buffer,
+            lost_reads=self._lost_reads - lost_before,
         )
 
     # -- internals ---------------------------------------------------------------
@@ -472,7 +480,14 @@ class FieldExtractor:
             )
             if array is not None:
                 return array
-        return self.sentinel2.read_window(href, bounds, pixel_shape, cache_id=cache_id)
+
+        def lost() -> None:
+            with self._lost_lock:
+                self._lost_reads += 1
+
+        return self.sentinel2.read_window(
+            href, bounds, pixel_shape, cache_id=cache_id, on_lost=lost
+        )
 
     def _grid_shape(
         self, bounds: tuple[float, float, float, float], cell_size_m: float, max_cells: int

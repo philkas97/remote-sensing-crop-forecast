@@ -19,7 +19,8 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
-import { pixelDepartures } from '../lib/forecastMap'
+import { pixelDepartures, pixelKind } from '../lib/forecastMap'
+import { clickedParcel } from '../lib/parcels'
 import {
   EDGE_FILL,
   NO_DATA_FILL,
@@ -111,6 +112,10 @@ export function FieldMap({
   useEffect(() => {
     pixels.current = forecastMap?.pixels ?? []
   }, [forecastMap])
+  const loadedParcels = useRef<ParcelCollection | null>(null)
+  useEffect(() => {
+    loadedParcels.current = parcels
+  }, [parcels])
 
   useEffect(() => {
     if (!container.current || map.current) return
@@ -210,7 +215,8 @@ export function FieldMap({
       })
 
       // The forecast map: one 10 m pixel per feature, clipped to the field. Edge
-      // pixels are drawn grey and fainter: headland and tracks are not forecast.
+      // pixels are drawn grey and fainter: headland and tracks are not forecast. A
+      // pixel with too little history is drawn dark, so it is not taken for either.
       instance.addLayer({
         id: 'pixel-fill',
         type: 'fill',
@@ -255,7 +261,8 @@ export function FieldMap({
         if (pixelHits.length > 0) {
           const { index } = pixelHits[0].properties as { index: number }
           const pixel = pixels.current[index] ?? null
-          // An edge pixel has no forecast to show; clicking one clears the selection.
+          // Clicking an edge pixel clears the selection. An interior pixel without a
+          // forecast can be selected: the panel says why it has none.
           handlers.current.onSelectPixel(pixel?.interior ? pixel : null)
           return
         }
@@ -269,11 +276,13 @@ export function FieldMap({
       const parcelHits = instance.queryRenderedFeatures(event.point, { layers: ['parcel-fill'] })
       if (parcelHits.length > 0) {
         const hit = parcelHits[0]
-        handlers.current.onSelectParcel({
-          type: 'Feature',
-          geometry: hit.geometry as GeoJSON.Polygon,
-          properties: hit.properties as Parcel['properties'],
-        })
+        handlers.current.onSelectParcel(
+          clickedParcel(loadedParcels.current, {
+            type: 'Feature',
+            geometry: hit.geometry as GeoJSON.Polygon,
+            properties: hit.properties as Parcel['properties'],
+          }),
+        )
       }
     })
 
@@ -481,7 +490,12 @@ function buildPixelGeoJson(
           id: `${pixel.row}-${pixel.col}`,
           index,
           interior: pixel.interior,
-          colour: departure === null ? EDGE_FILL : deviationColour(departure, extent),
+          colour:
+            departure !== null
+              ? deviationColour(departure, extent)
+              : pixelKind(pixel) === 'edge'
+                ? EDGE_FILL
+                : NO_DATA_FILL,
           departure,
         },
       }

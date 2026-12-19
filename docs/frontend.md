@@ -111,6 +111,15 @@ drawn as crosses on the forecast's dates,
 so the chart shows what the forecast would have said and what happened. The note
 under the chart names the date; the API returns it as `hindcast_from`.
 
+**The forecast map** follows a forecast of the field mean of LAI, in the background: the
+season model on every interior 10 m pixel's own curve since 2018
+([ADR-0016](adr/0016-v2-on-every-pixel-draws-the-map.md)). Colour is the pixel's forecast
+minus the mean of the pixel forecasts on the slider's date; red falls behind the rest of
+the field. The panel also shows the field forecast, whose level can differ from that mean.
+Clicking a pixel draws its own fan in the chart. Grey is the edge strip, which is not
+forecast. Dark pixels have too little history of their own, as where the parcel grew this
+season: they get no forecast, and nothing stands in for it.
+
 **The table view** is the accessible twin of the grid — a continuous colour encoding
 must never be the only way to read a value.
 
@@ -151,6 +160,11 @@ told it otherwise.
 
 A field over a full season takes about ninety seconds the first time and under a
 second afterwards. Everything is cached on disk under `data/cache/`.
+
+The forecast map reads eight seasons, about twenty minutes for a field never read before.
+After that a new forecast date took two minutes on a 22 ha field (1946 pixels, CPU), nearly
+all of it the pixel forecasts. The finished map is kept per field, crop, date and model, so
+the same date again comes in about a second.
 
 ## Configuration
 

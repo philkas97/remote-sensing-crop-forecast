@@ -25,6 +25,7 @@ Fitting lives in `scripts/crop_backtest.py`, which is also what scores it.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -93,8 +94,8 @@ class CropSeasonModel:
         deviation: DeviationModel | None = None,
     ) -> None:
         self.profiles = dict(profiles)
-        #: The pixel's departure from its field mean (ADR-0013); None in a v1 or v2
-        #: model, which forecasts single curves only.
+        #: The pixel's departure from its field mean, the experiment of ADR-0013. None in
+        #: every shipped model: the forecast map does not read it (ADR-0016).
         self.deviation = deviation
         self.correction = correction
         #: Crop key -> a correction fitted for that crop alone (v2), used instead of
@@ -189,6 +190,14 @@ class CropSeasonModel:
             },
             DeviationModel.from_dict(payload["deviation"]) if "deviation" in payload else None,
         )
+
+    def fingerprint(self) -> str:
+        """A hash of everything fitted, for keying results computed with this model.
+
+        Two loads of one file agree and a refit differs; the day it was saved is left out.
+        """
+        payload = {key: value for key, value in self.to_dict().items() if key != "created"}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     def save(self, path: Path | str) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), separators=(",", ":")))
@@ -286,8 +295,13 @@ class CropSeasonForecaster:
                 groups=ensemble.groups,
             )
             scale = self.model.band_scales.get(profile.crop, 1.0)
-            for i, rows in zip(corrected, features, strict=True):
-                shift = ensemble.predict(rows)
+            # One pass over every window's rows: the trees cost the same for one window
+            # as for a batch, and the forecast map asks for thousands.
+            shifts = np.split(
+                ensemble.predict(np.vstack(features)),
+                np.cumsum([rows.shape[0] for rows in features])[:-1],
+            )
+            for i, shift in zip(corrected, shifts, strict=True):
                 window = windows[i]
                 stamps = window.timestamps
                 n = window.context_length

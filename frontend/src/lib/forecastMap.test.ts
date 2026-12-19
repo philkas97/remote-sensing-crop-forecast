@@ -4,8 +4,8 @@ import {
   defaultMapDateIndex,
   mapForecastDate,
   pixelDepartures,
-  pixelFan,
   pixelForecast,
+  pixelKind,
   progressLine,
   readMapStream,
 } from './forecastMap'
@@ -24,7 +24,7 @@ function body(...chunks: string[]): ReadableStream<Uint8Array> {
 
 const SEARCH = '{"event":"progress","stage":"search","done":3,"total":9,"message":"scene search, by year"}'
 const READ = '{"event":"progress","stage":"read","done":40,"total":480,"message":"Sentinel-2 scenes"}'
-const RESULT = '{"event":"result","dates":["2025-05-20"],"deviation_model":"zone_map"}'
+const RESULT = '{"event":"result","dates":["2025-05-20"],"cached":true}'
 
 describe('readMapStream', () => {
   it('reports each progress line and resolves with the map, lines split across chunks', async () => {
@@ -38,7 +38,7 @@ describe('readMapStream', () => {
       ['search', 3, 9],
       ['read', 40, 480],
     ])
-    expect(map.deviation_model).toBe('zone_map')
+    expect(map.cached).toBe(true)
     expect(map.dates).toEqual(['2025-05-20'])
   })
 
@@ -78,45 +78,62 @@ describe('defaultMapDateIndex', () => {
   })
 })
 
-/** A field forecast of LAI 2 then 4, a pixel a tenth behind, one ahead, one at the edge. */
+/**
+ * A field forecast of LAI 2 then 4; one pixel behind, one ahead, one new to the field
+ * without a forecast and one at the edge. The pixel forecasts average 1.9 then 3.8, below
+ * the field forecast: the map colours against their mean, not against the field.
+ */
 function smallMap(): ForecastMap {
   const square = [[[16.7, 48.2], [16.7001, 48.2], [16.7001, 48.2001], [16.7, 48.2]]]
   return {
     dates: ['2025-05-20', '2025-05-25'],
     field: { median: [2, 4], lower: [1, 3], upper: [3, 5] },
+    pixel_mean: [1.9, 3.8],
     pixels: [
-      { row: 1, col: 1, polygon: square, interior: true, deviation: [-0.1, -0.1], standing: -0.1 },
-      { row: 1, col: 2, polygon: square, interior: true, deviation: [0.2, 0.05], standing: 0.1 },
-      { row: 0, col: 0, polygon: square, interior: false, deviation: null, standing: null },
+      {
+        row: 1,
+        col: 1,
+        polygon: square,
+        interior: true,
+        fan: { median: [1.5, 3.6], lower: [1.1, 2.9], upper: [2.2, 4.4] },
+      },
+      {
+        row: 1,
+        col: 2,
+        polygon: square,
+        interior: true,
+        fan: { median: [2.3, 4.0], lower: [1.8, 3.1], upper: [2.6, 5.2] },
+      },
+      { row: 1, col: 3, polygon: square, interior: true, fan: null },
+      { row: 0, col: 0, polygon: square, interior: false, fan: null },
     ],
-  } as ForecastMap
+  } as unknown as ForecastMap
 }
 
 describe('pixelDepartures', () => {
-  it('is each pixel’s forecast minus the forecast field mean, in LAI, on the date', () => {
+  it('is each pixel’s forecast minus the mean of the pixel forecasts, in LAI, on the date', () => {
     const departures = pixelDepartures(smallMap(), 1)
 
-    expect(departures[0]).toBeCloseTo(-0.4)
+    expect(departures[0]).toBeCloseTo(-0.2)
     expect(departures[1]).toBeCloseTo(0.2)
   })
 
-  it('leaves edge pixels without a value: they are not forecast', () => {
-    expect(pixelDepartures(smallMap(), 0)[2]).toBeNull()
+  it('leaves a pixel without a forecast without a value, at the edge or new to the field', () => {
+    const departures = pixelDepartures(smallMap(), 0)
+
+    expect(departures[2]).toBeNull()
+    expect(departures[3]).toBeNull()
   })
 })
 
-describe('pixelFan', () => {
-  it('is the field fan scaled by the pixel’s departure', () => {
-    const fan = pixelFan(smallMap(), smallMap().pixels[0])!
-
-    expect(fan.median[0]).toBeCloseTo(1.8)
-    expect(fan.median[1]).toBeCloseTo(3.6)
-    expect(fan.lower[1]).toBeCloseTo(2.7)
-    expect(fan.upper[1]).toBeCloseTo(4.5)
-  })
-
-  it('is absent for an edge pixel', () => {
-    expect(pixelFan(smallMap(), smallMap().pixels[2])).toBeNull()
+describe('pixelKind', () => {
+  it('tells a pixel with too little history from the edge strip', () => {
+    expect(smallMap().pixels.map(pixelKind)).toEqual([
+      'forecast',
+      'forecast',
+      'too-little-history',
+      'edge',
+    ])
   })
 })
 
@@ -151,10 +168,10 @@ describe('progressLine', () => {
       stage: 'forecast',
       done: 0,
       total: 1,
-      message: 'field and pixels',
+      message: 'field forecast',
     })
 
-    expect(line).toBe('Step 5 of 5: field and pixels')
+    expect(line).toBe('Step 5 of 5: field forecast')
   })
 })
 
@@ -166,11 +183,13 @@ describe('pixelForecast', () => {
     calendar_median: [3, 3.5],
   }
 
-  it('is the pixel’s fan on the map dates, for the chart', () => {
+  it('is the pixel’s own fan on the map dates, for the chart', () => {
     const forecast = pixelForecast(map, map.pixels[1], ['2025-05-10'])!
 
     expect(forecast.dates).toEqual(['2025-05-20', '2025-05-25'])
-    expect(forecast.median[0]).toBeCloseTo(2.4)
+    expect(forecast.median).toEqual([2.3, 4.0])
+    expect(forecast.lower).toEqual([1.8, 3.1])
+    expect(forecast.upper).toEqual([2.6, 5.2])
     expect(forecast.calendar_median).toEqual([3, 3.5])
     expect(forecast.crop_label).toBe('Winter wheat')
     expect(forecast.hindcast_from).toBeNull()
@@ -182,7 +201,8 @@ describe('pixelForecast', () => {
     expect(forecast.hindcast_from).toBe('2025-05-15')
   })
 
-  it('is absent for an edge pixel', () => {
+  it('is absent for a pixel without a forecast: the field’s is not passed off as its own', () => {
     expect(pixelForecast(map, map.pixels[2], ['2025-05-10'])).toBeNull()
+    expect(pixelForecast(map, map.pixels[3], ['2025-05-10'])).toBeNull()
   })
 })
