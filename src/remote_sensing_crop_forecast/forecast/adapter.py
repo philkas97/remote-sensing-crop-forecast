@@ -363,8 +363,8 @@ def is_trending(model: Any, window: ForecastWindow) -> bool:
     The adapter path runs with differencing off (`finetune._model_batch`), the only
     branch of the postprocessing it can follow with a gradient. Such a window is left
     to the published path, whole, in training and forecasting alike. On departures
-    from the calendar with 460 context steps it does not happen (0 of 945 winter-wheat
-    windows of 2023), so this is a guard, not a filter that changes the data.
+    from the calendar with 460 context steps that is rare: 133 of 49 429 windows of
+    the fit seasons.
     """
     target = torch.from_numpy(np.ascontiguousarray(window.target_context, dtype=np.float32))
     return any(model.postprocessor._detect_trends(target))
