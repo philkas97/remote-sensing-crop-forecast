@@ -24,6 +24,7 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | 1 | Prognose von jedem Tag (`--all-origins`, [T2](#t2--prognose-von-jedem-tag)) | Korrektur und Band auf allen Rasterterminen gefittet: nicht schlechter als v2? | alle Termine −0,1 % [−0,8; 0,5]; alte Termine **−0,7 %** [−1,3; −0,2]; Körnermais −2,1 %, Zuckerrübe −6,4 %, Kartoffel −7,7 % gesichert schlechter | **verfehlt** (Fähigkeitsregel); ausgeliefert bleibt v2s Fit. Neue Kopfzahl: v2 auf allen Terminen +14,4 % [12,7; 16,0] gegen den verankerten Kalender |
 | 2 | Neustart nach Ereignissen ([T7](#t7--ereignisse-gegen-die-handlabels)) | Prognose nach Schnitt oder Neuansaat neu gestartet: besser als v2 auf den Fenstern danach? | nach Schnitt **+1,6 %** [0,4; 2,9] (1063 Fenster); nach Neuansaat **−85 %** [−197; −5] (86 Fenster, Soja, Wintergerste, Silomais gesichert schlechter) | Schnitt erfüllt die Fähigkeitsregel; Neuansaat verfehlt sie (Entscheidung in T16) |
 | 3 | Band je Kultur und Vorlauf, auf allen Rasterterminen gefittet ([T3](#t3--ein-band-das-hält)) | Hält das 80-%-Band je Kultur 75–85 % der Wahrheiten? | CRPS alle Termine +0,76 % [0,66; 0,86], alte Termine +0,60 % [0,51; 0,70]; **Silomais gesichert schlechter** (−0,34 %); 4 von 13 Kulturen im Bereich (v2: 4) | **verfehlt** (Methodenregel und Bandkriterium); ausgeliefert bleibt v2s Band |
+| 4 | TiRex-2-Adapter, über die Kulturen geteilt ([T15](#t15--tirex-2-adapter-über-die-kulturen-geteilt)) | Macht ein auf den Fit-Saisonen trainierter Adapter die Saisonprognose besser als v2? | alle Termine +0,2 % [−0,2; 0,6], alte Termine +0,1 % [−0,4; 0,5]; 2024 **+1,4 %**, 2025 **−0,9 %** gesichert schlechter; keine Kultur gesichert schlechter | **verfehlt** (Merkmalsregel: kein gesicherter Gewinn); ausgeliefert bleibt TiRex-2 ohne Adapter |
 
 ## T2 — Prognose von jedem Tag
 
@@ -733,3 +734,114 @@ uv run python scripts/validate_yield.py \
             data/extra_root_crop data/extra_spring_cereal \
     --out data/experiments/v3_yield_validation/cells.csv
 ```
+
+## T15 — TiRex-2-Adapter, über die Kulturen geteilt
+
+**Frage und Kriterium (Spec Q11, vor der Rechnung).** Macht ein kleiner, auf den
+Fit-Saisonen trainierter Adapter auf TiRex-2 die Saisonprognose besser? Ein Fine-Tune
+ist eine Methode (ADR-0014): Er braucht einen gesicherten Gewinn gepoolt gegen das
+ausgelieferte v2 und keine gesichert schlechtere Kultur.
+
+**Das öffnet ADR-0012 wieder.** ADR-0012 hatte den Fine-Tune auf die Testsaison 2027
+verschoben, damit 2024–2026 nicht über eine weitere Runde von Modellideen entscheiden.
+Die Spec hat ihn für diese eine Frage vorgezogen, weil sich die Aufgabe geändert hat:
+alle Rastertermine statt drei, kurze Vorläufe, rund siebenmal so viele Trainingsfenster.
+Das Risiko aus ADR-0012 bleibt: Es ist die zweite Modellentscheidung auf 2024–2026, und
+2027 prüft sie nach.
+
+**Der Adapter** (`forecast/adapter.py`). Rumpf und Kopf von TiRex-2 bleiben eingefroren
+(ADR-0008). Daneben steht ein Residualkopf: ein MLP mit einer verdeckten Schicht, das aus
+dem normierten Rumpf-Ausgang und der Kultur (One-hot, 13 Kulturen) eine Korrektur der
+Kopf-Ausgabe rechnet. Seine Ausgabeschicht startet bei null; untrainiert ist er genau das
+veröffentlichte Modell. 104 480 Parameter, ein Adapter für alle Kulturen. Er gilt nur für
+TiRex-2s Prognose der Abweichung vom Kalender; die Prognose der Rohkurve bleibt, wie sie
+war. Bäume und Band sind mit v2s Einstellungen auf den benannten Terminen neu gefittet.
+Für die Bäume kommt jede Fit-Saison aus einem Adapter, der sie nicht gesehen hat. Die
+Modelldatei hält den Adapter fest.
+
+**Training und Wahl, nur auf 2019–2023.** 49 296 Fenster von allen Rasterterminen, je
+Saison gegen einen Kalender ohne diese Saison; 133 Fenster mit Trend fehlen, weil TiRex-2
+sie differenziert und der Adapterweg das nicht kann (sie bekommen immer die
+veröffentlichte Prognose). Gewählt reihum auf der ausgelassenen Saison aus vier
+Einstellungen und 0–12 Epochen, 0 ist das veröffentlichte Modell:
+
+| verdeckt | Lernrate | Verlust bei 0 Epochen | bester Verlust | Epochen |
+|---:|---:|---:|---:|---:|
+| 32 | 3e-4 | 0,3217 | 0,2825 | 12 |
+| 32 | 1e-3 | 0,3217 | 0,2798 | 11 |
+| 128 | 3e-4 | 0,3217 | 0,2813 | 11 |
+| **128** | **1e-3** | 0,3217 | **0,2772** | **9** |
+
+Verlust ist der Pinball-Verlust der Abweichungsprognose je Fenster. Gewählt: 128, 1e-3,
+9 Epochen, −14 % Verlust. Rumpf 31 min, Training samt Wahl 8 min, der ganze Lauf 2 h 36 min
+(MPS).
+
+**Ergebnis auf den Testsaisonen 2024–2026 (einmal bewertet),** gepaart gegen v2
+(`crop_season_extra/scored_model.json`), Bootstrap über 1143 Feld-Saisonen:
+
+| MAE-Gewinn [95 %] | alle Termine (25 151) | alte Termine (3428) |
+|---|---|---|
+| gepoolt | +0,22 % [−0,19; 0,62] | +0,07 % [−0,36; 0,51] |
+| 2024 | **+1,41 %** [0,79; 2,07] | +0,39 % [−0,18; 1,02] |
+| 2025 | **−0,92 %** [−1,48; −0,38] | −0,37 % [−1,03; 0,26] |
+| 2026 | −0,03 % [−1,10; 1,08] | +0,27 % [−0,85; 1,41] |
+| CRPS gepoolt | +0,19 % [−0,10; 0,51] | +0,11 % [−0,21; 0,42] |
+| Abdeckung des 80-%-Bands | 0,861 → 0,869 | 0,869 → 0,872 |
+
+Je Kultur, alle Termine:
+
+| Kultur | Prognosen | Feld-Saisonen | MAE v2 → Adapter | Gewinn [95 %] |
+|---|---:|---:|---|---|
+| Zuckerrübe | 1142 | 44 | 0,887 → 0,861 | **+3,0 %** [0,6; 5,4] |
+| Wintergerste | 1291 | 74 | 0,436 → 0,426 | **+2,4 %** [0,6; 4,2] |
+| Winterroggen/Triticale | 1024 | 50 | 0,323 → 0,318 | +1,6 % [−0,3; 3,7] |
+| Körnermais | 5043 | 217 | 0,691 → 0,688 | +0,4 % [−0,5; 1,2] |
+| Sommergetreide | 850 | 40 | 0,394 → 0,393 | +0,4 % [−1,5; 2,6] |
+| Winterweizen | 7511 | 359 | 0,382 → 0,382 | +0,1 % [−0,6; 0,8] |
+| Kartoffel | 370 | 18 | 0,483 → 0,483 | −0,0 % [−3,1; 3,5] |
+| Soja | 2253 | 97 | 0,638 → 0,640 | −0,2 % [−1,3; 0,8] |
+| Grünland/Feldfutter | 1895 | 65 | 0,875 → 0,879 | −0,5 % [−1,8; 0,8] |
+| Silomais | 1775 | 87 | 0,874 → 0,881 | −0,8 % [−2,2; 0,6] |
+| Sonnenblume/Kürbis | 1059 | 52 | 0,471 → 0,476 | −1,0 % [−2,4; 0,5] |
+| Winterraps | 701 | 29 | 0,595 → 0,603 | −1,3 % [−3,8; 1,0] |
+| Körnerleguminosen | 237 | 11 | 0,598 → 0,607 | −1,5 % [−3,1; 0,3] |
+
+Im MAE ist keine Kultur gesichert schlechter. Im CRPS, der hier nicht entscheidet, sind es
+Soja auf allen Terminen (−0,8 % [−1,6; −0,1]) und auf den alten Terminen Silomais
+(−1,5 % [−3,0; −0,1]) und Körnerleguminosen (−2,5 % [−4,1; −0,6]). Die Intervalle je
+Kultur sind nicht auf 13 Vergleiche korrigiert.
+
+**Kontrolle.** Im selben Lauf wurde dasselbe Modell ohne Adapter gefittet
+(`crop_season_control`). Gegen die Kontrolle ist der Gewinn gleich: +0,22 % [−0,19; 0,63]
+auf allen, +0,07 % [−0,36; 0,51] auf den alten Terminen. Der Neufit selbst und die seit v2
+zugeordneten Leguminosen-Codes (T17) verschieben also nichts.
+
+**Urteil.** Verfehlt: kein gesicherter Gewinn. Ausgeliefert bleibt TiRex-2 ohne Adapter.
+Der Adapter lernt seine Aufgabe, die Abweichungsprognose wird auf ausgelassenen
+Fit-Saisonen deutlich besser, aber in der Saisonprognose kommt davon fast nichts an. Eine
+mögliche Erklärung, nicht geprüft: Die Korrekturbäume holen aus der rohen
+Abweichungsprognose und ihren übrigen Merkmalen schon dasselbe heraus. Das Vorzeichen
+wechselt wieder zwischen 2024 (besser) und 2025 (schlechter), wie bei Phänologie und EC46
+in v2. Der Code bleibt ausgeschaltet im Repo (`crop_backtest.py --adapter`); weitere
+Einstellungen werden auf 2024–2026 nicht mehr probiert, die nächste Entscheidung fällt auf
+2027.
+
+**Zum Ablauf.** Ein erster Lauf am 14.12. endete nach Training und Baum-Fits, bevor eine
+Ergebnisdatei geschrieben war (`v3_adapter/aborted_2026-12-14/`). Seine Wahl war dieselbe;
+Testergebnisse hat es nur aus dem Lauf vom 19.12. gegeben.
+
+**Nachrechnen** (~2,6 h auf MPS):
+
+```bash
+nice -n 10 uv run --all-extras python scripts/crop_backtest.py \
+    --device mps --fit-years 2019 2020 2021 2022 2023 \
+    --sites data/sites data/wheat data/extra_legume data/extra_oilseed \
+            data/extra_root_crop data/extra_spring_cereal \
+    --adapter --adapter-control --score-all-origins \
+    --reference-model data/experiments/crop_season_extra/scored_model.json \
+    --out-dir data/experiments/v3_adapter --results-dir data/experiments/v3_adapter/results \
+    --model-out ''
+```
+
+Ergebnisse: `data/experiments/v3_adapter/compare_{all,named}.csv` (gegen v2),
+`compare_control_{all,named}.csv` (gegen die Kontrolle), `adapter_selection.json` (Wahl).
