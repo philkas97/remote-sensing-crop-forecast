@@ -7,8 +7,9 @@ implementations, not one with itself.
 
 from __future__ import annotations
 
+import dataclasses
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,12 @@ import pandas as pd
 import pytest
 
 from remote_sensing_crop_forecast.forecast.correction import window_covariates
+from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow, windows_at_origins
+from remote_sensing_crop_forecast.forecast.deviation import deviation_rows
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
 from remote_sensing_crop_forecast.forecast.pixel_map import MapError, forecast_map, map_grid
+from remote_sensing_crop_forecast.forecast.pixel_series import field_mean_frame, pixel_frames
 from remote_sensing_crop_forecast.forecast.season_model import (
     CropSeasonForecaster,
     CropSeasonModel,
@@ -107,13 +111,9 @@ def shipped() -> CropSeasonModel:
     return model
 
 
-def _backtest_medians(
-    field: PixelField, site: pd.DataFrame, model: CropSeasonModel, dates: list[date]
-) -> np.ndarray:
-    """What `pixel_backtest.py` scores as `v2_pixel`, for every interior pixel."""
-    from pixel_backtest import Case, Site, _v2_on_pixels
-
-    spec = FeatureSpec(
+def _spec(model: CropSeasonModel) -> FeatureSpec:
+    """The settings of `pixel_backtest.py`."""
+    return FeatureSpec(
         targets=("lai",),
         past_covariates=window_covariates(model.correction.groups if model.correction else ()),
         future_covariates=(),
@@ -123,11 +123,23 @@ def _backtest_medians(
         interpolate_targets=True,
         min_observed_fraction=0.15,
     )
+
+
+def _backtest_medians(
+    field: PixelField, site: pd.DataFrame, model: CropSeasonModel, dates: list[date]
+) -> np.ndarray:
+    """What `pixel_backtest.py` scores as `v2_pixel`, for every interior pixel."""
+    from pixel_backtest import Case, Site, _v2_on_pixels
+
     unused: Any = None
     case = Case(Site(field, site, unused), 2025, "map", ORIGIN, SEASON_END, "winter_wheat", unused)
     chosen = np.flatnonzero(field.interior[2025])
     out = _v2_on_pixels(
-        CropSeasonForecaster(model, LastValue()), case, chosen, spec, pd.DatetimeIndex(dates)
+        CropSeasonForecaster(model, LastValue()),
+        case,
+        chosen,
+        _spec(model),
+        pd.DatetimeIndex(dates),
     )
     assert out is not None
     return out
@@ -202,3 +214,86 @@ def test_the_pixels_go_through_in_batches_and_each_batch_is_reported(
     # How the pixels are grouped changes nothing.
     at_once = forecast_map(field, site, 2025, ORIGIN, shipped, LastValue())
     np.testing.assert_allclose(batched.fans, at_once.fans)
+
+
+# --- nothing after the forecast date may reach a forecast made on it (P8c) ----------
+
+
+def _with_what_came_after(field: PixelField, level: float) -> PixelField:
+    """The same record up to the forecast date, without a clear scene in its last three
+    weeks, then read every five days at `level` from the forecast date on."""
+    last = ORIGIN - timedelta(days=21)
+    lai = field.lai.copy()
+    lai[:, [d > last for d in field.dates]] = np.nan
+    later = [ORIGIN + timedelta(days=5 * i) for i in range(1, 16)]
+    after = np.full((len(field.rows), len(later)), level, dtype=np.float32)
+    return dataclasses.replace(
+        field, dates=[*field.dates, *later], lai=np.concatenate([lai, after], axis=1)
+    )
+
+
+def _windows(field: PixelField, site: pd.DataFrame, model: CropSeasonModel) -> list[ForecastWindow]:
+    """The field mean's window, then every pixel's."""
+    frames = [field_mean_frame(field, site), *(f for _, f in pixel_frames(field, site, 2025))]
+    windows = []
+    for frame in frames:
+        windows += windows_at_origins(
+            frame,
+            _spec(model),
+            origins=[("map", ORIGIN)],
+            horizon_end=SEASON_END,
+            latitude=LAT0,
+            longitude=LON0,
+            snar_code="138",
+            require_scorable=False,
+        )
+    assert len(windows) == 1 + len(field.rows)
+    return windows
+
+
+def test_a_reading_after_the_forecast_date_changes_no_context_value(
+    shipped: CropSeasonModel,
+) -> None:
+    site = _site(shipped)
+    bare = _windows(_with_what_came_after(_field(), 0.2), site, shipped)
+    dense = _windows(_with_what_came_after(_field(), 7.0), site, shipped)
+
+    for one, other in zip(bare, dense, strict=True):
+        np.testing.assert_array_equal(one.target_context, other.target_context)
+        np.testing.assert_array_equal(one.observed_context, other.observed_context)
+        # What came after is the truth to score against, so it does differ there.
+        assert np.nanmax(one.target_horizon) < np.nanmin(other.target_horizon)
+        # The gap up to the forecast date stays a gap, as in the series v2 was fitted on.
+        assert np.isnan(one.target_context[0, -3:]).all()
+
+
+def test_a_reading_after_the_forecast_date_changes_no_forecast(shipped: CropSeasonModel) -> None:
+    site = _site(shipped)
+    bare, dense = (
+        forecast_map(
+            _with_what_came_after(_field(), level), site, 2025, ORIGIN, shipped, LastValue()
+        )
+        for level in (0.2, 7.0)
+    )
+
+    np.testing.assert_array_equal(bare.field, dense.field)
+    np.testing.assert_array_equal(bare.fans, dense.fans)
+
+
+def test_a_reading_after_the_forecast_date_changes_no_deviation_feature() -> None:
+    # The split's deviation model bins the readings itself and never saw filled values.
+    grid = map_grid(date(2018, 8, 1), ORIGIN, SEASON_END)
+    bare, dense = (
+        deviation_rows(
+            _with_what_came_after(_field(), level),
+            grid,
+            2025,
+            ORIGIN,
+            SEASON_END,
+            with_target=False,
+        )
+        for level in (0.2, 7.0)
+    )
+
+    assert len(bare.X)
+    np.testing.assert_array_equal(bare.X, dense.X)

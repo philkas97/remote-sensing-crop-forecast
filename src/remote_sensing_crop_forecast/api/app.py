@@ -1207,7 +1207,7 @@ MAP_READ_TIMEOUT_S = 300
 #: Finished maps on disk. Raise the version whenever a map's content or shape changes,
 #: or the old ones are served on.
 MAP_NAMESPACE = "forecast_map"
-MAP_VERSION = 1
+MAP_VERSION = 2
 
 
 class _MapPlan(BaseModel):

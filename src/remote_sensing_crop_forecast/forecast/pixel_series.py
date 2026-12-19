@@ -5,9 +5,11 @@ indices at the point, and the site's weather and soil. The field-mean curve and 
 pixel's own curve are built on the same grid with the same rules, so the v2 loader
 (`forecast.evaluate`) reads them unchanged:
 
-* acquisitions in a bin `[grid[i], grid[i+1])` are averaged, an empty bin is a gap
-  (`observed` 0) and gaps are interpolated in time, as `collect.build_growth_series`
-  does;
+* acquisitions in a bin `[grid[i], grid[i+1])` are averaged; an empty bin is a gap:
+  `observed` 0 and no value, as in the point series on disk. Gaps are filled later,
+  inside the context of one forecast (`dataset._interpolate_rows`). Filled here, over
+  the whole record, a gap before the forecast date would carry the next reading after it
+  (P8c);
 * weather and soil are the field's and are taken from the site's point series;
 * the point's own bands and indices are dropped: they describe one pixel, not the field
   or another pixel, and nothing downstream may mix them in.
@@ -105,8 +107,6 @@ def _on_point_grid(
     series = pd.Series(np.nan, index=grid)
     series.iloc[binned.index.to_numpy()] = binned.to_numpy()
     observed = series.notna().astype(int)
-    if series.notna().any():
-        series = series.interpolate(method="time", limit_direction="both")
 
     keep_columns = [c for c in point_frame.columns if c not in SPECTRAL_COLUMNS]
     frame = point_frame[keep_columns].copy()

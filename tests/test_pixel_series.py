@@ -84,13 +84,20 @@ def test_a_date_with_too_few_observed_pixels_is_a_gap():
     assert frame.loc["2024-05-02", "observed"] == 0
 
 
-def test_gaps_are_interpolated_like_a_point_series_and_flagged():
+def test_an_unobserved_step_stays_empty_like_in_a_point_series():
+    """Filled over the whole record, a gap before the forecast date would lean towards the
+    next reading after it (P8c). The window builder fills gaps inside its own context."""
     dates = [date(2024, 5, 3), date(2024, 5, 13)]
     lai = np.array([[1.0, 3.0], [1.0, 3.0]])
     field = _field(lai, dates, {2024: [True, True]})
-    frame = field_mean_frame(field, _point_frame())
-    assert frame.loc["2024-05-07", "observed"] == 0
-    assert frame.loc["2024-05-07", "lai"] == pytest.approx(2.0)
+    frames = [field_mean_frame(field, _point_frame())]
+    frames += [frame for _, frame in pixel_frames(field, _point_frame(), 2024)]
+    assert len(frames) == 3
+    for frame in frames:
+        assert frame["lai"].dropna().to_dict() == pytest.approx(
+            {pd.Timestamp("2024-05-02"): 1.0, pd.Timestamp("2024-05-12"): 3.0}
+        )
+        np.testing.assert_array_equal(frame["observed"] == 1, frame["lai"].notna())
 
 
 def test_weather_and_soil_are_kept_and_point_spectra_dropped():
