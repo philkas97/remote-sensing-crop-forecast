@@ -196,7 +196,8 @@ over the whole record, before the window is cut at the forecast date. The steps 
 last clear scene then leaned towards the next scene, after the forecast date, and TiRex-2
 read them. Affected in P8: the curves `v2_pixel` runs on, the field-mean curves the field
 forecast runs on, and the 117 wheat sites in the fit of P8's field model
-(`data/pixel_fields/wheat`: all 16904 unobserved steps filled). Not affected: the ten
+(`data/pixel_fields/wheat`: all 32251 unobserved
+steps of 60405 filled). Not affected: the ten
 point-series datasets (no unobserved step filled), so v2's own numbers stand.
 
 Fixed before the run, and not changed after it:
