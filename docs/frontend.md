@@ -111,6 +111,16 @@ drawn as crosses on the forecast's dates,
 so the chart shows what the forecast would have said and what happened. The note
 under the chart names the date; the API returns it as `hindcast_from`.
 
+**The field outlook** comes with every LAI forecast to the season end and is listed
+under the chart. Management events the rules read in the curve so far stand as marked
+rules on it; after a cut the forecast has restarted from the new level, after a harvest
+there is none and the note says the season has ended; a re-sowing or an unexplained drop
+is only flagged, with the advice to check the field. Expected dates for peak, maturity
+and harvest are drawn as bars over their range. A departure alert tints the chart from
+the day the field fell below its forecast, with the server's note on how often such an
+alert is right. How good each of these is:
+[README, the field outlook](../README.md#the-field-outlook).
+
 **The table view** is the accessible twin of the grid — a continuous colour encoding
 must never be the only way to read a value.
 
@@ -132,8 +142,9 @@ Each file carries the licence notices as `#` comment lines (read them with
 ## What it will not tell you
 
 Measured on held-out seasons, the season forecast has a mean absolute LAI error of
-0.5-1.0 for most crops (see the README's results). Its 80 % band covers about 70 % of
-what happened — narrower than it should be. Sugar beet after June is its weakest crop.
+0.5-1.0 for most crops (see the README's results). Its 80 % band covers about 87 % of
+what happened — wider than it should be for most crops. Sugar beet and grassland have
+the largest errors.
 
 Weather enters only on the raw-curve path, as **past** covariates, and is off by
 default: measured on 123 winter-wheat site-years it is worth between -1 and +0.3 % —
@@ -143,9 +154,10 @@ Multi-cut grassland, forage and permanent crops get a warning: their traces are
 saw-teeth of repeated cuts, not one seasonal curve, and a growth-curve forecast does
 not fit them.
 
-Management events — ploughing, harvest — are not predictable from reflectance history
-at all. A forecast crossing one will be wrong, and nothing in the data could have
-told it otherwise.
+Management events — cutting, ploughing, harvest — are not predictable from reflectance
+history. A forecast crossing one will be wrong. The field outlook reports a cut or a
+harvest only once it has been seen, 11 days later in the median, and it misses
+re-sown and bare fields.
 
 ## Timing
 

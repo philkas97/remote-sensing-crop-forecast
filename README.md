@@ -14,6 +14,10 @@ how its crop will develop until harvest, for thirteen crops, with
 - **A season forecast for every major crop.** From a date in spring or summer to the
   end of the crop's season, with an uncertainty band — measured on held-out seasons
   against the crop's own calendar, zero-shot TiRex-2 and persistence.
+- **A field outlook on top of it**: management events seen in the curve (a cut
+  restarts the forecast, a harvest ends it), expected dates for peak, maturity and
+  harvest with a range in days, and a hint when a field runs below its forecast. Each
+  comes with its own [measured skill](#the-field-outlook).
 - **A web app** to click any Austrian field, see its growth curve and the pattern
   inside it at 10 m, forecast it, and download all of it as CSV or GeoJSON.
 
@@ -169,6 +173,57 @@ worse. Peas and field beans have 7 test site-years per date: read their interval
 as rough. CRPS and all pairings: [`docs/results/`](docs/results). Reproduce with
 `scripts/crop_backtest.py`.
 
+### The field outlook
+
+People decide by dates and by "does this field need a look", not by an LAI value. The
+field outlook derives these from the forecast and the observed curve in one place
+([`forecast/field_outlook.py`](src/remote_sensing_crop_forecast/forecast/field_outlook.py),
+[ADR-0015](docs/adr/0015-lai-target-products-derived.md)); the API, the web app and the
+weekly precompute all read it there. Every threshold was set on the 2019–2023 seasons,
+and the test seasons were scored once. All numbers, in German:
+[`docs/research/v3-experiments.md`](docs/research/v3-experiments.md).
+
+**Crop dates.** Peak is the day of the highest LAI, maturity the first day below half of
+it, harvest the collapse of the canopy. Scored in days on every forecast date of
+2024–2026 from which the date still lay ahead:
+
+| date | forecasts (field-seasons) | error, forecast | error, calendar | gain [95 %] | range holds |
+|---|---|---|---|---|---|
+| Harvest | 12 069 (774) | **8.0 days** | 9.0 | **1.0 [0.8, 1.2]** | 84 % |
+| Maturity | 13 780 (885) | **8.5 days** | 9.1 | **0.6 [0.3, 0.8]** | 86 % |
+| Peak | 9854 (1040) | **14.3 days** | 14.7 | 0.4 [0.0, 0.8] | 85 % |
+
+The gain over the crop calendar is real but small. The range is meant to hold 80 % of
+the true dates; for harvest it is about three weeks wide. Grassland gets no dates, sugar
+beet and potato the peak only, silage maize no maturity.
+
+**Management events.** Fixed rules read cuts, harvests, re-sowings and unexplained drops
+from the curve. They were scored against 332 hand labels on 300 field-seasons:
+
+| event | found, all labels | found, high- and medium-confidence labels | what the forecast does |
+|---|---|---|---|
+| Cut (grassland) | 28 of 36, 78 % [62, 90] | 24 of 29, 83 % [65, 97] | restarts from the new level: +1.6 % [0.4, 2.9] MAE afterwards |
+| Harvest | 208 of 248, 84 % [79, 88] | 95 of 114, 83 % [75, 90] | ends |
+| Re-sowing, bare field | 0 of 17 | 0 of 16 | nothing, flag only |
+| Unexplained drop | 2 of 15 | 2 of 9 | nothing, flag only |
+
+An event is reported 11 days [8, 12] after it happened (median), and 44 % of that delay
+is cloud. One labeller, an AI agent, made all labels from the curves and satellite
+images; the project owner looked through a sample and accepted the labels as a whole,
+without a verdict per case. Nearly half are marked low-confidence, because the curve
+does not say what happened.
+
+<!-- DEPARTURE ALERT: whether it ships is the project owner's decision and still open.
+     This paragraph is the only place in the README that describes it; the numbers also
+     live in departure.SHIPPED_SKILL, which the API sends with every alert. -->
+**Departure alert: a hint, not a finding.** It comes on when three clear observations
+in a row lie below the 30 % edge of the forecast made before them. Over 1110
+field-seasons of 2024–2026 its precision is 0.19 [0.15, 0.23] and its recall 0.45
+[0.37, 0.53]: it caught a little under half of the seasons that ended in the lowest
+tenth of their crop, 79 days before the season end (median), and four of five alerts
+were for a season that did not. Picking fields at random would have had a precision of
+0.15. Use it to choose where to look first.
+
 ### Where it fails
 
 Read this before using it. A fifth of the 3416 held-out forecasts are off by more
@@ -210,7 +265,15 @@ and a beet canopy that peaked and fell weeks early. Drawn by
   held out on the fit seasons (+4.0 % against +5.3 % with the season held out only),
   so it does not rest on recognising fields.
 - **Management is not in the data.** Cutting dates, ploughing and the harvest date are
-  farm decisions; for grassland the calendar is an average over cutting regimes.
+  farm decisions; for grassland the calendar is an average over cutting regimes. A cut
+  or a harvest is only seen after it has happened.
+- **Re-sown and bare fields go unnoticed.** The rules found none of the 17 labelled
+  ones. Restarting the forecast on what they did report made it 85 % worse [5, 197], so
+  a re-sowing is only flagged. The soybean field in the figure above would fail the
+  same way today.
+- **Grain maize harvest comes earlier than forecast**, by 11 days on average in
+  2024–2026, and its range holds only 71 % of the dates. Silage maize peaks are 34 days
+  off, with the calendar just as far.
 
 ### The crop calendars
 
@@ -283,6 +346,22 @@ pixel and year) know nothing about a field that its own Sentinel-2 curve and the
 map do not already say. All numbers, the reasons, and how to rerun each line:
 [`docs/research/v2-experiments.md`](docs/research/v2-experiments.md) (in German).
 
+#### In v3
+
+v3 asked what makes the forecast usable on any day, not what makes it more accurate. A
+third rule joined the two above ([ADR-0014](docs/adr/0014-capabilities-ship-if-not-worse.md)):
+a new *capability* ships if nothing gets significantly worse.
+
+| tried for v3 | test 2024–2026 | verdict |
+|---|---|---|
+| Correction and band refitted on every 5-day step | −0.1 % [−0.8, 0.5] on every date, **−0.7 % [−1.3, −0.2]** on the old dates; grain maize, sugar beet, potato worse | off (`--all-origins`) |
+| A band per crop and lead time, fitted on every date | CRPS +0.8 % [0.7, 0.9], silage maize −0.3 % [−0.4, −0.3]; 4 of 13 crops hold 75–85 %, as before | off |
+| **Restart after a cut** | **+1.6 % [0.4, 2.9]** on 1063 forecasts after a cut | shipped |
+| Restart after a re-sowing | −85 % [−197, −5] on 86 forecasts | off, flagged only |
+| **Harvest range from the 20/80 % edges**, chosen out of fold on the fit seasons | holds 84 % instead of 68 % | shipped |
+| A productivity index (absorbed radiation) against the official yields | year-to-year r = 0.35 for winter wheat, 0.45 for grain maize; 0.5 was the bar set beforehand | dropped |
+| Sentinel-1 radar for event detection | not built: clouds cause 44 % of the delay, the bar was half | — |
+
 ## What the research found
 
 Two months of experiments on Austrian fields, written up in
@@ -346,7 +425,10 @@ return for the effort; contributions welcome.
 3. **More fields still.** Potato (26 fitting seasons) and peas and field beans (68,
    but 7 test site-years per date) remain the thinnest; `scripts/plan_collection.py`
    prints the commands for the shortfall.
-4. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
+4. **See re-sown and bare fields.** The emergence threshold sits in the noise of bare
+   soil, and winter crops are not checked at all; both are cheap to fix on the tuning
+   half of the labels. A learned detector needs more than the 17 and 15 labels there are.
+5. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
    result on winter wheat (see above); per crop, inside the correction, it was not
    tried for v2.
 
@@ -451,6 +533,8 @@ cd frontend && npm install && npm run dev                    # http://localhost:
   observations up to it, and what happened afterwards is drawn as crosses. The
   field's earlier seasons load in the background and join the forecast once in; the
   season's weather and the soil always do.
+- **Read the [field outlook](#the-field-outlook)** under the curve: what happened on the
+  field so far, and the expected crop dates with their range.
 - **Weather & site**: temperature, rain, growing degree days, soil moisture, the soil
   profile and the crop rotation.
 - **Download** the field mean, every cell on every date (CSV), the cells on one date

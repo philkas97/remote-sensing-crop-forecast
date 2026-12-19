@@ -1,13 +1,14 @@
 # Results
 
 Written by `scripts/crop_backtest.py`; do not edit by hand. Scores are on the
-2024–2026 seasons, with everything fitted on 2019–2021 and 2023. Target: LAI.
+2024–2026 seasons, with everything fitted on 2019–2023. Target: LAI.
 
 | File | Content |
 |---|---|
 | `crop_season_summary.csv` | Mean MAE, CRPS and 80 % coverage per crop (`crop_key`), forecast date (`label`) and model; `n` forecasts each |
 | `crop_season_paired.csv` | The season forecaster against each reference on the same forecasts: `gain_pct` with its 95 % bootstrap interval (`ci_low_pct`, `ci_high_pct`) |
-| `crop_season_fit.csv` | Per crop: curves the calendar was fitted on, fit and test windows, anchoring timescale, the blend weight chosen per forecast date |
+| `crop_season_fit.csv` | Per crop: curves the calendar was fitted on, fit and test windows, anchoring timescale |
+| `crop_season_all_origins.csv` | The season forecaster against each reference (`vs`) on every 5-day forecast date: pooled, per season and per crop, with a bootstrap over field-seasons |
 
 Event labels (v3, ticket T5), from `scripts/event_labels.py`:
 
