@@ -15,7 +15,8 @@ first where there is code.
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
-| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | doing (checks and the rule committed; runs on hold since 2026-12-14 20:15) |
+| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; v2 on each pixel's own curve gets the pattern better, open: which one draws the map) |
+| P8b | Write the deviation part into the shipped model (`scripts/fit_deviation.py`) | P8, the user's choice of map method | todo |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
 | P10 | Forecast map in the frontend | P9 | done |
