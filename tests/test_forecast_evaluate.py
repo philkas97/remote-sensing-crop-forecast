@@ -623,6 +623,43 @@ def test_grid_origins_are_labelled_by_days_after_the_last_named_origin(tmp_path)
     assert labels[-1] == "jun15+40"
 
 
+def test_a_new_fields_windows_are_told_apart_from_the_fields_scored_before():
+    """New fields join the fit, but the headline stays on the fields scored before
+    (T16): the score rows of the new ones are recognised by their coordinates."""
+    from remote_sensing_crop_forecast.forecast.evaluate import at_sites
+
+    scored = _scored({("pulses", 1): 1.0, ("pulses", 2): 1.0, ("potato", 3): 1.0})
+    scored["lat"] += 0.000001  # a run read back from CSV, or another source's rounding
+
+    new = at_sites(scored, [(48.02, 16.0), (47.5, 15.0)])
+
+    assert new.sum() == 6
+    assert set(scored.loc[new, "lat"].round(5)) == {48.02}
+
+
+def test_overall_gains_are_reported_against_every_reference_model():
+    """The headline on every origin: the season forecaster against each baseline on the
+    same windows, with the bootstrap over field-seasons."""
+    from remote_sensing_crop_forecast.forecast.evaluate import gains_over
+
+    calendar = _scored({("winter_wheat", 0): 1.0, ("soybean", 1): 1.0})
+    results = pd.concat(
+        [
+            calendar.assign(model="climatology_anchored"),
+            calendar.assign(model="last_value", mae=2.0, crps=2.0),
+            calendar.assign(model="crop_season", mae=0.8, crps=0.4),
+        ]
+    )
+
+    table = gains_over(results, "crop_season", ("climatology_anchored", "last_value", "absent"))
+
+    pooled = table[table["group"] == "all"].set_index("vs")
+    assert pooled["mae_gain_pct"].to_dict() == pytest.approx(
+        {"climatology_anchored": 20.0, "last_value": 60.0}
+    )
+    assert pooled.loc["last_value", "field_seasons"] == 4
+
+
 # -- band coverage per crop (v3, T3) ----------------------------------------------------
 
 

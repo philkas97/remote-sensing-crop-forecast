@@ -29,6 +29,13 @@ named origins keep their labels, so they can still be reported and paired with v
 windows as `crop_season_ref` and pairs the two (`compare_all.csv`,
 `compare_named.csv` in `--out-dir`).
 
+`--extra-sites` (v3, T16) adds fields to the fit without moving the headline: their
+windows join the fit, but their test windows are scored apart (`compare_new_*.csv`,
+`crop_season_new_fields.csv`), so a run with and one without them are compared on the
+same test windows. `--score-all-origins` fits on the named origins (v2's fit) and
+scores every grid step; the results tables then keep the named origins, and
+`crop_season_all_origins.csv` has the gains on every one.
+
 With `--adapter` (v3, T15) TiRex-2's forecast of the departure from the calendar goes
 through a crop adapter on its frozen head (`forecast.adapter`), trained on every grid
 step of the fit seasons whatever origins the trees are fitted on. Its setting and
@@ -65,7 +72,9 @@ from remote_sensing_crop_forecast.forecast.correction import (
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.evaluate import (
+    at_sites,
     backtest,
+    gains_over,
     load_crop_curves,
     load_origin_windows,
     named_origins,
@@ -107,6 +116,13 @@ DEPLOY_TARGETS = ("lai", "cire", "ndvi")
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sites", nargs="+", default=["data/sites", "data/wheat"])
+    parser.add_argument(
+        "--extra-sites",
+        nargs="*",
+        default=[],
+        metavar="DIR",
+        help="datasets that join the fit and are scored apart from --sites",
+    )
     parser.add_argument("--crops", nargs="+", default=list(CROP_CALENDARS))
     parser.add_argument("--target", default="lai")
     parser.add_argument("--fit-years", type=int, nargs="+", default=[2019, 2020, 2021, 2023])
@@ -178,7 +194,8 @@ def main() -> None:
     if overlap:
         raise SystemExit(f"--fit-years overlaps --test-years: {sorted(overlap)}")
 
-    datasets = [(Path(d) / "series", _sites(Path(d))) for d in args.sites]
+    datasets = [(Path(d) / "series", _sites(Path(d))) for d in (*args.sites, *args.extra_sites)]
+    extra_places = [(s.lat, s.lon) for d in args.extra_sites for s in _sites(Path(d))]
     spec = FeatureSpec(
         targets=(args.target,),
         # Weather and soil for the correction only: the forecaster strips them before
@@ -320,11 +337,23 @@ def main() -> None:
         return
 
     results = pd.concat(frames, ignore_index=True)
+    results["new_field"] = at_sites(results, extra_places)
     results.to_csv(out_dir / "windows.csv", index=False)
-    summary = _summary(results)
-    paired = _paired(results)
+    new = results[results["new_field"]]
+    results = results[~results["new_field"]]
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
+    if args.all_origins or args.score_all_origins:
+        gains = gains_over(results, "crop_season", BASELINES)
+        gains.to_csv(results_dir / "crop_season_all_origins.csv", index=False)
+        print("\nevery origin\n" + gains.to_string(index=False, float_format="{:.3f}".format))
+    if not new.empty:
+        gains = gains_over(new, "crop_season", BASELINES)
+        gains.to_csv(results_dir / "crop_season_new_fields.csv", index=False)
+        print("\nthe new fields\n" + gains.to_string(index=False, float_format="{:.3f}".format))
+    reported = results if args.all_origins else named_origins(results)
+    summary = _summary(reported)
+    paired = _paired(reported)
     summary.to_csv(results_dir / "crop_season_summary.csv", index=False)
     paired.to_csv(results_dir / "crop_season_paired.csv", index=False)
     pd.DataFrame(fit_report).to_csv(results_dir / "crop_season_fit.csv", index=False)
@@ -332,6 +361,8 @@ def main() -> None:
     print("\n" + paired.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     if reference is not None:
         _compare_with_reference(results, out_dir)
+        if not new.empty:
+            _compare_with_reference(new, out_dir, prefix="compare_new")
     if control is not None:
         _compare_with_reference(results, out_dir, CONTROL_NAME, "compare_control")
     # The model as scored, fitted on the fit seasons only: make_figures.py draws its
@@ -352,6 +383,8 @@ def main() -> None:
         print(f"\nwrote {args.model_out} ({len(deployed.profiles)} crops)")
 
 
+#: What `crop_season_all_origins.csv` pairs the season forecaster with.
+BASELINES = ("climatology_anchored", "climatology", "tirex2-resid", "tirex2", "last_value")
 #: The name `--reference-model` is scored under.
 REFERENCE_NAME = "crop_season_ref"
 #: The name `--adapter-control` scores the model without the adapter under.

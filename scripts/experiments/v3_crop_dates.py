@@ -201,7 +201,7 @@ def _meta_and_seasons(
         n = window.context_length
         stamps = [t.date() for t in window.timestamps]
         as_of = stamps[n - 1]
-        unit = f"{window.latitude:.5f},{window.longitude:.5f}/{stamps[-1].year}"
+        unit = _unit(window)
         if unit not in seasons:
             # Every window of a field-season ends on the same horizon end and reaches
             # back past the season start: any one of them holds the whole season.
@@ -222,6 +222,11 @@ def _meta_and_seasons(
             }
         )
     return pd.DataFrame(rows), seasons
+
+
+def _unit(window: ForecastWindow) -> str:
+    """The window's field-season: its place and harvest year."""
+    return f"{window.latitude:.5f},{window.longitude:.5f}/{window.timestamps[-1].year}"
 
 
 def _sites(directory: Path) -> list[SampleSite]:
@@ -423,14 +428,17 @@ def check(args: argparse.Namespace, out: Path) -> None:
     started = time.time()
     rows = []
     for key in sorted({key for key, _ in drawn}):
-        windows = _windows(datasets, key, SEASONS[args.seasons])
-        if len(windows) != len(metas[key]):
-            raise SystemExit(f"{key}: {len(windows)} windows, the stored fans have other ones")
+        # By place and as-of date: the crop's SNAR codes may have grown since (T17).
+        windows = {
+            (_unit(w), str(w.timestamps[w.context_length - 1].date())): w
+            for w in _windows(datasets, key, SEASONS[args.seasons])
+        }
         with np.load(out / f"{key}.npz") as stored:
             fans_of = stored["model"]
         profile = model.profiles[key]
         for i in (i for k, i in drawn if k == key):
-            window = windows[i]
+            at = metas[key].iloc[i]
+            window = windows[(at["unit"], at["as_of"])]
             n, h = window.context_length, window.horizon
             days = [stamp.date() for stamp in window.timestamps]
             values = np.where(window.observed_context > 0, window.target_context[0], np.nan)
