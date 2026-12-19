@@ -14,15 +14,15 @@ Integration branch: `v3/practical`.
 | T6 | User spot-check of 30 labels | T5 | done (labels accepted as a whole; no per-case verdicts; some fields unreadable) |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | done |
-| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | doing |
+| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | done (precision 0.19, recall 0.45, lift 1.24: ship decision in T16) |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
-| T11 | More fields for weak crops: sample and collect | — | doing (sampled: pulses 39/100, potato 60, rapeseed 40; collection running) |
-| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | todo |
+| T11 | More fields for weak crops: sample and collect | — | done (39 + 60 + 40 fields collected; gaps being filled, see T16) |
+| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done (explorer drawing not yet checked in a browser) |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | doing |
-| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (top-up 64 pulse fields collecting after T11; keep worktree agent-a5b5115753fa5b35c until then) |
-| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | todo |
+| T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (64 top-up pulse fields collected; gaps being filled, see T16) |
+| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | doing |
 
 Rules for every ticket:
 
@@ -246,6 +246,22 @@ their range, and shows the alert with since-when.
 Done when: API contract tests for the new fields and for an old request, and the
 frontend builds and shows the three on a known field.
 
+**Done (2026-12-14, branch `v3/practical-t12`).** `/api/forecast` gained optional
+`events` (type, occurred, detected, reaction), `crop_dates` (expected, earliest,
+latest), `alert` (active, since, below_edge, precision, recall, lead_days, note) and
+`season_ended` (the harvest date; the fan is then empty and the note says the season
+has ended). Re-sowing and unexplained drop come as events with reaction `flag` and a
+"check the field" sentence in the note. The alert's test-season skill lives once in
+code, `departure.SHIPPED_SKILL` (T9 after T17: 0.185, 0.451, 79 days); the API sends
+it with every alert and the explorer shows the server's note. The precompute file
+needed no change (format 1 already held the fields); a served outlook carries the
+same fields as a live one. The explorer sends `parcel_id` for the field mean (not
+for a cell), draws events as marked rules on the curve, crop dates as range bars,
+the alert as a tint from `since`, and lists all three under the chart (in English,
+as the explorer is). Tests: `tests/test_api_field_outlook.py`. Not checked in a
+browser: the frontend builds and lints; the API response was checked live on site
+5f67d4d54699 (grain maize 2025).
+
 ## T13 — Weekly precompute
 
 Done 05ae625. Open for T12: the explorer must send `parcel_id`; `history_years` is not part of the match.
@@ -277,6 +293,10 @@ Done when: the run is done in permitted hours and is a row in `v3-experiments.md
 its verdict.
 
 ## T16 — Final runs and docs
+
+Data gaps (found 2026-12-19): of the 203 new fields 6 have no series (Sentinel-2 search failed) and about 45 lack Open-Meteo weather (HTTP 429); about 20 lack SoilGrids. `data/extra_v3_fill.sh` (log `extra_v3_fill.log`) refetches them with one worker and an hour between rounds; the series before the fill are in each dataset's `before_fill/`. The runs with the new fields start only after the log says "all complete" or the remaining gaps are named in the report.
+
+From T9: the departure alert has precision 0.19 [0.15; 0.23], recall 0.45, lead 79 days, lift over chance 1.24 [1.05; 1.43]. Whether it ships, and with what wording, is the user's call. Its chosen rule (30 % edge, 3 scenes) sits at the edge of the search grid.
 
 From T6: the user accepted the labels as a whole but gave no per-case verdicts; some fields cannot be read from the curve at all. Report detection also on high- and medium-confidence labels only, and say that one labeller made them.
 

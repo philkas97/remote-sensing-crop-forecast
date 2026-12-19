@@ -11,8 +11,9 @@ are read first and acted on: after a cut the season's earlier scenes are hidden 
 the forecast, after a harvest there is no forecast (no dates, an empty fan). A
 re-sowing and an unexplained drop are only listed. The crop dates (peak, maturity,
 harvest with their 10-90 % range, `crop_dates.py`) are read off the season's clear
-scenes and the fan, LAI only. The departure alert is part of the value object but
-stays empty until v3 practical ticket T9 fills it.
+scenes and the fan, LAI only. The departure alert (`departure.read_departure`, LAI
+only) holds the season's clear scenes against the outlooks this function gave as of
+earlier grid steps.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -20,8 +21,9 @@ same grid, the way the training windows carried them.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import pairwise
 from typing import Any
@@ -33,11 +35,18 @@ from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
 from remote_sensing_crop_forecast.forecast.correction import field_memory
 from remote_sensing_crop_forecast.forecast.crop_dates import CropDate, read_crop_dates
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+from remote_sensing_crop_forecast.forecast.departure import (
+    AlertRule,
+    DepartureAlert,
+    EdgeForecast,
+    read_departure,
+)
 from remote_sensing_crop_forecast.forecast.events import (
     EVENT_TARGET,
     Event,
     EventReading,
     read_events,
+    season_start,
 )
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX, QUANTILE_LEVELS
 from remote_sensing_crop_forecast.forecast.season_model import (
@@ -91,15 +100,7 @@ class OutlookSettings:
     horizon: int | None = None
     max_horizon: int = 48
     act_on_events: bool = True
-
-
-@dataclass(frozen=True)
-class DepartureAlert:
-    """The departure alert (filled from T9)."""
-
-    active: bool
-    since: date | None
-    below_edge: float | None
+    alert: AlertRule = field(default_factory=AlertRule)
 
 
 @dataclass(frozen=True)
@@ -158,23 +159,67 @@ def field_outlook(
     last clear scene. `tirex` is the residual model the correction reads; without it
     the fan is the anchored calendar alone.
 
+    The departure alert (LAI only, else `None`) compares the season's clear scenes
+    with the outlooks as of earlier grid steps, each computed here as this function
+    would have computed it then.
+
     Raises `NoCalendarError` when the crop or metric has no calendar and
     `OffSeasonError` when the forecast falls where the calendar has no value.
     """
     settings = settings or OutlookSettings()
+    outlook, dates, values, reading = _outlook(
+        series, snar_code, model, as_of, crop_history, settings, tirex
+    )
+    if settings.metric != EVENT_TARGET:
+        return outlook
+    edge_index = int(np.flatnonzero(np.isclose(QUANTILE_LEVELS, settings.alert.edge))[0])
+
+    def edge_as_of(k: int) -> EdgeForecast | None:
+        try:
+            before, *_ = _outlook(series, snar_code, model, dates[k], crop_history, settings, tirex)
+        except (NoCalendarError, OffSeasonError):
+            return None
+        return dict(zip(before.dates, before.fan[edge_index].tolist(), strict=True))
+
+    profile = model.profile_for(snar_code)
+    assert profile is not None  # `_outlook` raised otherwise
+    alert = read_departure(
+        dates,
+        values,
+        edge_as_of,
+        reading,
+        season_start=season_start(dates[-1], profile.calendar.autumn_sown),
+        rule=settings.alert,
+    )
+    return dataclasses.replace(outlook, alert=alert)
+
+
+def _outlook(
+    series: FieldSeries,
+    snar_code: str | None,
+    model: CropSeasonModel,
+    as_of: date,
+    crop_history: Mapping[int, str] | None,
+    settings: OutlookSettings,
+    tirex: Any | None,
+) -> tuple[FieldOutlook, list[date], np.ndarray, EventReading]:
+    """The outlook without its alert, with the series as of `as_of` (before any scenes
+    are hidden) and what the event rules read in it."""
     profile = model.profile_for(snar_code)
     if profile is None or settings.metric not in profile.climatology.tables:
         raise NoCalendarError(f"no {settings.metric} calendar for SNAR {snar_code!r}")
 
     step = timedelta(days=settings.step_days)
-    dates, values, covariates = _as_of(series, as_of, step)
+    dates, observed_values, covariates = _as_of(series, as_of, step)
     listed = (
-        read_events(dates, values, profile) if settings.metric == EVENT_TARGET else EventReading()
+        read_events(dates, observed_values, profile)
+        if settings.metric == EVENT_TARGET
+        else EventReading()
     )
     reading = listed if settings.act_on_events else EventReading()
-    values = reading.visible(dates, values, profile.calendar.autumn_sown)
+    values = reading.visible(dates, observed_values, profile.calendar.autumn_sown)
     if reading.ended:
-        return FieldOutlook(
+        ended = FieldOutlook(
             as_of=as_of,
             crop=profile.crop,
             dates=(),
@@ -185,6 +230,7 @@ def field_outlook(
             events=listed.events,
             crop_dates=read_crop_dates(dates, values, profile, listed.events),
         )
+        return ended, dates, observed_values, listed
     horizon = settings.horizon or _steps_to_season_end(
         dates[-1], profile.calendar.horizon_end, step, settings.max_horizon
     )
@@ -217,7 +263,7 @@ def field_outlook(
     _, memory_seasons = field_memory(
         window, window.crop_history, model.climatologies(), settings.metric
     )
-    return FieldOutlook(
+    outlook = FieldOutlook(
         as_of=as_of,
         crop=profile.crop,
         dates=tuple(real),
@@ -234,6 +280,7 @@ def field_outlook(
             else ()
         ),
     )
+    return outlook, dates, observed_values, listed
 
 
 def _as_of(
@@ -286,6 +333,7 @@ def interpolate_interior(values: np.ndarray) -> np.ndarray:
 
 
 __all__ = [
+    "AlertRule",
     "CropDate",
     "DepartureAlert",
     "Event",

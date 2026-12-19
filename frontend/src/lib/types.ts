@@ -93,6 +93,50 @@ export interface Forecast {
    * made from this date with only the observations up to it.
    */
   hindcast_from: string | null;
+  /** Set when the outlook came from the weekly precompute: when it was computed. */
+  precomputed_at: string | null;
+  /** Management events and unexplained drops of the season; null on the raw path. */
+  events: OutlookEvent[] | null;
+  /** Peak, maturity, harvest with their 10–90 % range; null on the raw path. */
+  crop_dates: CropDate[] | null;
+  /** The departure alert, with its precision and recall; null where there is none. */
+  alert: DepartureAlert | null;
+  /**
+   * Set when a harvest was detected: the date the crop came off the field. There is
+   * then no forecast (`dates` and the fan are empty).
+   */
+  season_ended: string | null;
+  note: string;
+}
+
+export interface OutlookEvent {
+  type: "cut" | "harvest" | "resowing" | "unexplained_drop";
+  /** The first clear scene that shows it. */
+  occurred: string;
+  /** The clear scene that confirmed it. */
+  detected: string;
+  /** Restarted from the new level, ended (harvest), or only flagged. */
+  reaction: "restart" | "end" | "flag";
+}
+
+export interface CropDate {
+  name: "peak" | "maturity" | "harvest";
+  expected: string;
+  earliest: string;
+  latest: string;
+}
+
+export interface DepartureAlert {
+  active: boolean;
+  /** The first clear scene of the run below the band. */
+  since: string | null;
+  /** How far the last clear scene lies below the band edge. */
+  below_edge: number | null;
+  /** Test-season precision, recall and lead time of the shipped rule. */
+  precision: number;
+  recall: number;
+  lead_days: number;
+  /** Plain-language note, saying that the alert is a hint with known precision. */
   note: string;
 }
 

@@ -62,9 +62,12 @@ and the observed curve: peak (highest LAI), maturity (first date after the peak 
 50 % of it; cereals, rapeseed, pulses, sunflower, soybean), harvest (the harvest
 event).
 
-**Departure alert** — raised when two consecutive clear observations lie below the
-10 % edge of the forecast made before them. Scored by precision, recall and lead time
-against seasons that end in the lowest tenth of their crop.
+**Departure alert** — raised when consecutive clear observations lie below the band
+edge of the forecast made before them: the spec's rule is two below the 10 % edge, the
+rule set on the fit seasons and shipped is three below the 30 % edge. It holds while
+the field stays below that forecast, and says since when. A cut or a harvest does not
+raise it; a flagged re-sowing, like an unexplained drop, may. Scored by precision, recall and lead time against seasons that end in the lowest
+tenth of their crop.
 
 **Capability** — a change that makes the model usable where it was not, rather than
 more accurate where it was (any-day forecast, restart). Ships if not significantly

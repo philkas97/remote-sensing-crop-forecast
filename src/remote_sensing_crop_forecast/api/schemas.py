@@ -156,6 +156,54 @@ class ForecastRequest(BaseModel):
     )
 
 
+class EventResponse(BaseModel):
+    """A management event or unexplained drop the field outlook read in the series."""
+
+    type: Literal["cut", "harvest", "resowing", "unexplained_drop"]
+    occurred: date = Field(description="The first clear scene that shows it.")
+    detected: date = Field(
+        description="The clear scene that confirmed it: the earliest date the outlook "
+        "could know. The gap to `occurred` is mostly cloud."
+    )
+    reaction: Literal["restart", "end", "flag"] = Field(
+        description="What the forecast did: restarted from the new level (a cut), ended "
+        "(a harvest), or nothing but the flag (a re-sowing or bare field, an "
+        "unexplained drop: check the field)."
+    )
+
+
+class CropDateResponse(BaseModel):
+    """An expected crop date with its 10-90 % range."""
+
+    name: Literal["peak", "maturity", "harvest"]
+    expected: date
+    earliest: date
+    latest: date
+
+
+class AlertResponse(BaseModel):
+    """The departure alert, with what it is worth."""
+
+    active: bool
+    since: date | None = Field(
+        default=None, description="The first clear scene of the run below the band."
+    )
+    below_edge: float | None = Field(
+        default=None, description="How far the last clear scene lies below the band edge."
+    )
+    precision: float = Field(
+        description="On the test seasons, the share of alerted field-seasons that ended "
+        "in the lowest tenth of their crop."
+    )
+    recall: float = Field(
+        description="On the test seasons, the share of those seasons that were alerted."
+    )
+    lead_days: int = Field(
+        description="Median days from the first alert to the season end, test seasons."
+    )
+    note: str
+
+
 class ForecastResponse(BaseModel):
     dates: list[date]
     context_dates: list[date]
@@ -191,6 +239,28 @@ class ForecastResponse(BaseModel):
         description="Set when the season forecast came from the weekly precompute "
         "(`scripts/precompute_outlooks.py`) rather than live: when it was computed. "
         "Served only when it saw the same latest scene as the request.",
+    )
+    events: list[EventResponse] | None = Field(
+        default=None,
+        description="Management events and unexplained drops of the current crop "
+        "season up to the forecast date (season forecast of LAI); `null` on the raw path.",
+    )
+    crop_dates: list[CropDateResponse] | None = Field(
+        default=None,
+        description="Peak, maturity and harvest with their 10-90 % range, as far as the "
+        "crop has them (grassland none, sugar beet and potato the peak); `null` on the "
+        "raw path.",
+    )
+    alert: AlertResponse | None = Field(
+        default=None,
+        description="The departure alert (season forecast of LAI), with its precision "
+        "and recall on the test seasons; `null` where there is none.",
+    )
+    season_ended: date | None = Field(
+        default=None,
+        description="Set when a harvest was detected: the date the crop came off the "
+        "field. There is then nothing to forecast, so `dates` and the fan are empty; "
+        "events, crop dates and the note still describe the season.",
     )
     covariates: list[str] = Field(
         default_factory=list,

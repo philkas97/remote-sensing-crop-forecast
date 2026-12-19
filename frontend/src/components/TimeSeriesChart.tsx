@@ -10,12 +10,17 @@
  * The faint per-cell lines are context, not identity, so they wear a muted ink rather
  * than a categorical hue. Their job is to show how much the field disagrees with
  * itself; picking any one of them out is the selected-cell series' job.
+ *
+ * With a season forecast the field outlook joins the curve: the events read in the
+ * series as marked rules (a flag in the warning colour), the crop dates as range bars
+ * along the top, and the departure alert as a tint from the scene it began on.
  */
 
 import { useMemo, useState } from 'react'
 
-import type { Cell, Forecast, Grid } from '../lib/types'
+import type { Cell, Forecast, Grid, OutlookEvent } from '../lib/types'
 import { metricInfo } from '../lib/scales'
+import { CROP_DATE_LABELS, EVENT_LABELS, EVENT_MARKS, indexOfDate, longDate } from '../lib/outlook'
 
 const PADDING = { top: 16, right: 92, bottom: 34, left: 52 }
 
@@ -124,7 +129,7 @@ export function TimeSeriesChart({
         ))}
 
         {/* Where the forecast begins — the one place a dashed rule carries meaning. */}
-        {forecast && (
+        {forecast && forecast.dates.length > 0 && (
           <line
             x1={x(model.base - 1)}
             x2={x(model.base - 1)}
@@ -135,6 +140,78 @@ export function TimeSeriesChart({
             strokeDasharray="3 3"
           />
         )}
+
+        {/* The departure alert: from the first scene below the band to the last one. */}
+        {model.alertSpan && (
+          <rect
+            x={model.alertSpan.x0}
+            width={Math.max(2, model.alertSpan.x1 - model.alertSpan.x0)}
+            y={PADDING.top}
+            height={height - PADDING.top - PADDING.bottom}
+            fill="var(--status-critical)"
+            fillOpacity={0.08}
+          >
+            <title>Departure alert since {longDate(model.alertSpan.since)}</title>
+          </rect>
+        )}
+
+        {/* Events on the curve: where they occurred, marked by type. */}
+        {model.eventMarks.map((mark) => (
+          <g key={mark.key}>
+            <title>{mark.title}</title>
+            <line
+              x1={mark.x}
+              x2={mark.x}
+              y1={PADDING.top + 10}
+              y2={height - PADDING.bottom}
+              stroke={mark.colour}
+              strokeWidth={1.5}
+              strokeDasharray="2 3"
+            />
+            <circle cx={mark.x} cy={PADDING.top + 4} r={7} fill={mark.colour} />
+            <text
+              x={mark.x}
+              y={PADDING.top + 8}
+              textAnchor="middle"
+              fontSize={10}
+              fontWeight={700}
+              fill="var(--surface-1)"
+            >
+              {mark.mark}
+            </text>
+          </g>
+        ))}
+
+        {/* Crop dates: the expected date and its 10–90 % range, along the top. */}
+        {model.cropDateMarks.map((mark, row) => {
+          const cy = PADDING.top + 20 + row * 12
+          return (
+            <g key={mark.key}>
+              <title>{mark.title}</title>
+              <line
+                x1={mark.x0}
+                x2={mark.x1}
+                y1={cy}
+                y2={cy}
+                stroke="var(--text-secondary)"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeOpacity={0.6}
+              />
+              <rect
+                x={mark.x - 3.5}
+                y={cy - 3.5}
+                width={7}
+                height={7}
+                transform={`rotate(45 ${mark.x} ${cy})`}
+                fill="var(--text-primary)"
+              />
+              <text x={mark.x1 + 5} y={cy + 4} fontSize={10} fill="var(--text-secondary)">
+                {mark.label}
+              </text>
+            </g>
+          )
+        })}
 
         {/* Every cell, faint. Context for how much the field disagrees with itself. */}
         {cellPaths.map((path, i) => (
@@ -289,6 +366,17 @@ export function TimeSeriesChart({
             observed after {forecast?.hindcast_from}
           </span>
         )}
+        {model.eventMarks.length > 0 && (
+          <span>
+            Events: {[...new Set(model.eventMarks.map((m) => `${m.mark} ${EVENT_LABELS[m.type].toLowerCase()}`))].join(', ')}
+          </span>
+        )}
+        {model.cropDateMarks.length > 0 && <span>◆ crop date, bar: 10–90 % range</span>}
+        {model.alertSpan && (
+          <span style={{ color: 'var(--status-critical)' }}>
+            Shaded: below its band since {longDate(model.alertSpan.since)}
+          </span>
+        )}
         {calendarPath && (
           <LegendKey
             colour="var(--text-muted)"
@@ -397,6 +485,16 @@ interface Model {
   /** Observations after a hindcast's forecast date, placed on the forecast dates. */
   after: { cx: number; cy: number }[]
   markers: (index: number) => { key: string; cx: number; cy: number; colour: string }[]
+  eventMarks: {
+    key: string
+    x: number
+    type: OutlookEvent['type']
+    mark: string
+    colour: string
+    title: string
+  }[]
+  cropDateMarks: { key: string; x: number; x0: number; x1: number; label: string; title: string }[]
+  alertSpan: { x0: number; x1: number; since: string } | null
 }
 
 function buildModel(
@@ -521,6 +619,50 @@ function buildModel(
     if (forecast.calendar_median) calendarPath = line(forecast.calendar_median, base) || null
   }
 
+  // The outlook on the same index axis. Its dates are on the server's 5-day grid,
+  // the axis on scene dates, so each lands between its two neighbouring ticks.
+  const at = (iso: string) => {
+    const index = indexOfDate(dates, iso)
+    return index === null ? null : x(index)
+  }
+  const atClamped = (iso: string) =>
+    at(iso) ?? (Date.parse(iso) < Date.parse(dates[0]) ? x(0) : x(dates.length - 1))
+  const eventMarks = (forecast?.events ?? []).flatMap((event) => {
+    const ex = at(event.occurred)
+    if (ex === null) return []
+    return [
+      {
+        key: `${event.type}-${event.occurred}`,
+        x: ex,
+        type: event.type,
+        mark: EVENT_MARKS[event.type],
+        colour: event.reaction === 'flag' ? 'var(--status-warning)' : 'var(--text-secondary)',
+        title: `${EVENT_LABELS[event.type]} on ${longDate(event.occurred)}, seen ${longDate(event.detected)}`,
+      },
+    ]
+  })
+  const cropDateMarks = (forecast?.crop_dates ?? []).flatMap((cropDate) => {
+    const cx = at(cropDate.expected)
+    if (cx === null) return []
+    const label = CROP_DATE_LABELS[cropDate.name]
+    return [
+      {
+        key: cropDate.name,
+        x: cx,
+        x0: atClamped(cropDate.earliest),
+        x1: atClamped(cropDate.latest),
+        label,
+        title: `${label} ${longDate(cropDate.expected)} (${longDate(cropDate.earliest)} – ${longDate(cropDate.latest)})`,
+      },
+    ]
+  })
+  const alert = forecast?.alert
+  const alertStart = alert?.active && alert.since ? at(alert.since) : null
+  const alertSpan =
+    alert?.since && alertStart !== null
+      ? { x0: alertStart, x1: x(base - 1), since: alert.since }
+      : null
+
   const yTicks = niceTicks(min, max, 4)
   const step = Math.max(1, Math.ceil(dates.length / 6))
   const xTicks = dates
@@ -554,6 +696,9 @@ function buildModel(
     cellCount: grid.cells.length,
     base,
     after: after.map(({ index, value }) => ({ cx: x(index), cy: y(value) })),
+    eventMarks,
+    cropDateMarks,
+    alertSpan,
     markers: (index: number) => {
       const out: { key: string; cx: number; cy: number; colour: string }[] = []
       const mean = meanSeries[index]

@@ -34,9 +34,12 @@ from remote_sensing_crop_forecast.api.precomputed import (
 )
 from remote_sensing_crop_forecast.api.schemas import (
     MAX_HORIZON,
+    AlertResponse,
     CellResponse,
     ContextResponse,
+    CropDateResponse,
     CropYear,
+    EventResponse,
     ForecastRequest,
     ForecastResponse,
     GridRequest,
@@ -50,6 +53,11 @@ from remote_sensing_crop_forecast.api.schemas import (
 )
 from remote_sensing_crop_forecast.config import settings
 from remote_sensing_crop_forecast.field import FieldExtractor
+from remote_sensing_crop_forecast.forecast.departure import (
+    SHIPPED_SKILL,
+    AlertRule,
+    DepartureAlert,
+)
 from remote_sensing_crop_forecast.models import PointQuery, SoilProfile, WeatherSeries
 from remote_sensing_crop_forecast.sources import (
     EbodSource,
@@ -767,8 +775,17 @@ def _season_response(
             f" Computed by the weekly precompute on {precomputed_at:%d %B %Y}, from the "
             f"same latest scene as this series."
         )
+    note += _event_note(outlook)
     season_end = date(grid_dates[-1].year, *profile.calendar.horizon_end)
-    if hindcast_from is not None:
+    harvest = next((event for event in outlook.events if event.reaction == "end"), None)
+    if harvest is not None:
+        note = (
+            f"The harvest on {_day(harvest.occurred)} was detected on "
+            f"{_day(harvest.detected)}: the {label.lower()} season has ended, so there is "
+            f"nothing left to forecast. The events and crop dates describe the season."
+            + _event_note(outlook)
+        )
+    elif hindcast_from is not None:
         note = (
             f"The {label.lower()} season in this range ended on {season_end:%d %B}, so "
             f"this is the forecast as it would have been made on "
@@ -799,6 +816,81 @@ def _season_response(
         memory_seasons=memory_seasons if corrected else None,
         hindcast_from=hindcast_from,
         precomputed_at=precomputed_at,
+        events=[
+            EventResponse(
+                type=event.type,
+                occurred=event.occurred,
+                detected=event.detected,
+                reaction=event.reaction,
+            )
+            for event in outlook.events
+        ],
+        crop_dates=[
+            CropDateResponse(
+                name=crop_date.name,  # type: ignore[arg-type]
+                expected=crop_date.expected,
+                earliest=crop_date.earliest,
+                latest=crop_date.latest,
+            )
+            for crop_date in outlook.crop_dates
+        ],
+        alert=None if outlook.alert is None else _alert_response(outlook.alert),
+        season_ended=None if harvest is None else harvest.occurred,
+        note=note,
+    )
+
+
+def _day(day: date) -> str:
+    """`4 July 2024`: no zero padding, on every platform."""
+    return f"{day.day} {day:%B %Y}"
+
+
+def _event_note(outlook: FieldOutlook) -> str:
+    """What the note says about the events the forecast restarted on or flagged."""
+    parts = []
+    for event in outlook.events:
+        if event.type == "cut":
+            parts.append(f" The forecast restarted from the cut seen on {_day(event.occurred)}.")
+        elif event.type == "unexplained_drop":
+            parts.append(
+                f" Flagged: an unexplained drop on {_day(event.occurred)} (confirmed "
+                f"{_day(event.detected)}). The data cannot say why the canopy fell; the "
+                f"forecast does not act on it. Check the field."
+            )
+        elif event.type == "resowing":
+            parts.append(
+                f" Flagged: a possible re-sowing or bare field from "
+                f"{_day(event.occurred)}. The forecast keeps the crop's usual calendar; "
+                f"check the field."
+            )
+    return "".join(parts)
+
+
+def _alert_response(alert: DepartureAlert) -> AlertResponse:
+    """The alert with the shipped rule's test-season skill and a plain note."""
+    skill = SHIPPED_SKILL
+    worth = (
+        f"The alert is a hint where to look first, not a finding: on the test seasons "
+        f"{skill.seasons}, {skill.precision:.1%} of alerted fields ended the season in "
+        f"the lowest tenth of their crop (its precision), and the alert "
+        f"caught {skill.recall:.1%} of those fields (its recall), on median "
+        f"{skill.lead_days} days before the season end."
+    )
+    if alert.active and alert.since is not None and alert.below_edge is not None:
+        note = (
+            f"Since {_day(alert.since)} the field has run below the band the forecast "
+            f"gave it before; the last clear scene lies {alert.below_edge:.1f} LAI below "
+            f"its {AlertRule().edge:.0%} edge. " + worth
+        )
+    else:
+        note = "The field runs inside its band. " + worth
+    return AlertResponse(
+        active=alert.active,
+        since=alert.since,
+        below_edge=None if alert.below_edge is None else round(alert.below_edge, 3),
+        precision=skill.precision,
+        recall=skill.recall,
+        lead_days=skill.lead_days,
         note=note,
     )
 
