@@ -601,6 +601,28 @@ def named_origins(results: pd.DataFrame) -> pd.DataFrame:
     return results[results["label"].map(is_named_origin)]
 
 
+def at_sites(results: pd.DataFrame, coordinates: Iterable[tuple[float, float]]) -> pd.Series:
+    """Which score rows belong to fields at these `(lat, lon)`, to 5 decimals (~1 m)."""
+    wanted = {(round(lat, 5), round(lon, 5)) for lat, lon in coordinates}
+    places = zip(results["lat"].round(5), results["lon"].round(5), strict=True)
+    return pd.Series([place in wanted for place in places], index=results.index, dtype=bool)
+
+
+def gains_over(results: pd.DataFrame, model: str, references: Sequence[str]) -> pd.DataFrame:
+    """`paired_comparison` of `model` against each of `references` that was scored, on
+    one frame of score rows with a `model` column; `vs` names the reference."""
+    mine = results[results["model"] == model]
+    tables = []
+    for name in references:
+        other = results[results["model"] == name]
+        if other.empty:
+            continue
+        table = paired_comparison(other, mine)
+        table.insert(0, "vs", name)
+        tables.append(table)
+    return pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
+
+
 def _dedupe_overlap(windows: Sequence[ForecastWindow]) -> list[ForecastWindow]:
     """One window per start date, keeping the crop that is actually standing.
 

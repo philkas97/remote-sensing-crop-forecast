@@ -87,8 +87,9 @@ MATURITY_CROPS = frozenset(
 PEAK_ONLY_CROPS = frozenset({"sugar_beet", "potato"})
 #: Per date, the upper quantile level of the fan's edge pair its range is read from
 #: (0.9: the 10 % and 90 % edges; 0.7: the 30 % and 70 % edges). Set on the fit
-#: seasons (module docstring).
-RANGE_LEVELS: Mapping[str, float] = {"peak": 0.7, "maturity": 0.8, "harvest": 0.7}
+#: seasons (module docstring), the harvest's on forecasts made out of fold: on those the
+#: 30/70 % edges chosen first held 67 % of the harvests, the 20/80 % edges 81 % (v3 T16).
+RANGE_LEVELS: Mapping[str, float] = {"peak": 0.7, "maturity": 0.8, "harvest": 0.8}
 
 
 @dataclass(frozen=True)
