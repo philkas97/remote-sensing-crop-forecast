@@ -12,6 +12,7 @@ a forecast for one window takes a couple of seconds cold and well under one warm
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -58,6 +59,13 @@ class TiRexForecaster:
             logger.info("loading %s on %s", self.checkpoint, self.device)
             self._model = load_model(self.checkpoint, device=self.device)
         return self._model
+
+    def adapted(self, payload: Mapping[str, Any], crop: str) -> Any:
+        """This model with a crop adapter on its head (`forecast.adapter`, v3 T15), for
+        one crop: what a season model with an adapter forecasts the departure with."""
+        from remote_sensing_crop_forecast.forecast.adapter import AdaptedTiRex, CropAdapter
+
+        return AdaptedTiRex(self, CropAdapter.from_dict(payload), crop)
 
     def predict(self, window: ForecastWindow) -> np.ndarray:
         """Quantile forecast of shape `(n_targets, n_levels, horizon)`."""
