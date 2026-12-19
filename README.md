@@ -76,7 +76,9 @@ The season forecaster was scored on **3416 forecasts**: every site-year of 13 cr
 in the 2024, 2025 and 2026 seasons (479 fields across Austria), from three fixed
 forecast dates per crop to that crop's season end. Everything the scored model was
 fitted on comes from 2019–2023, 2022 included; the shipped model is refitted on all
-seasons.
+seasons. The series run on a 5-day grid, so a forecast date is in effect rounded up to
+the field's next grid step, at most 4 days later. The last step before it can hold
+scenes from up to 3 days after the named date; no scored day is among them.
 
 | model, all 13 crops pooled | MAE (LAI) | CRPS | 80 % band covers |
 |---|---|---|---|

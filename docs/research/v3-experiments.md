@@ -16,6 +16,11 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 - **Merkmale und Methoden** (Fine-Tune, gelernter Detektor, neue Bandmethode):
   gesicherter Gewinn gepoolt und keine Kultur gesichert schlechter.
 - **Daten**: nicht gesichert schlechter.
+- **Termine auf dem Raster**: Ein benannter Termin ist in der Sache auf den nächsten
+  5-Tage-Schritt der Site aufgerundet (höchstens 4 Tage). Der letzte Kontextschritt
+  mittelt die fünf Tage davor und kann Szenen bis 3 Tage nach dem benannten Datum
+  enthalten; bewertet wird erst ab dem nächsten Schritt, kein bewerteter Schritt ist im
+  Kontext.
 
 ## Saisonprognose (LAI bis Saisonende)
 
