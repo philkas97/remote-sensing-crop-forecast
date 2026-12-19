@@ -143,11 +143,16 @@ def detection_scores(
     detections: pd.DataFrame,
     seasons: Mapping[str, str],
     *,
+    confidences: Sequence[str] | None = None,
     n_resamples: int = 2000,
     seed: int = 0,
 ) -> pd.DataFrame:
     """Per labelled type: the share of labels found, the false detections per
     field-season, and the date error.
+
+    `confidences` keeps only labels of these confidences in the share found and the
+    date error. False detections are unchanged by it: a detection that found an
+    uncertain label is still not a false one.
 
     `labels` and `detections` are `match_events`' two frames; `seasons` maps every
     scored field-season (those labelled `none` too) to its crop key. A cut can only
@@ -163,6 +168,8 @@ def detection_scores(
     """
     from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
 
+    if confidences is not None:
+        labels = labels[labels["confidence"].isin(list(confidences))]
     rng = np.random.default_rng(seed)
     rows = []
     for kind in SCORED_TYPES:

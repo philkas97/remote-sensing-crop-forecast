@@ -8,6 +8,11 @@
     # 2. dates and their errors (light)
     uv run python scripts/experiments/v3_crop_dates.py dates --seasons fit
     uv run python scripts/experiments/v3_crop_dates.py dates --seasons test
+    # 3. T16: the harvest range on out-of-fold fans of the fit seasons (light)
+    uv run python scripts/experiments/v3_crop_dates.py choose --seasons fit
+    # 4. T16: the batch against the field outlook itself on drawn windows (~3 min)
+    uv run --extra forecast python scripts/experiments/v3_crop_dates.py check \\
+        --seasons test --device mps
 
 **fans** forecasts every all-origin window (`--all-origins` in `crop_backtest.py`, the
 same windows as the T2 run `v3_anyday`) of the fit seasons 2019-2023 or the test
@@ -26,6 +31,17 @@ date and lead (`evaluate.crop_date_errors`). `--levels` reads every date's range
 each candidate edge pair (0.9: the 10 % and 90 % edges, 0.7: the 30 % and 70 %): on the
 fit seasons only, to choose `crop_dates.RANGE_LEVELS` before the test seasons are
 read.
+
+**choose** (T16) reads the dates off fans of the fit seasons that are out of fold: T3's
+rows (`v3_band.py`, `data/experiments/v3_band/fit.npz`), each season forecast with
+calendars and trees fitted without it, the band scaled as v2 ships it. It takes the
+narrowest edge pair that holds 80 % of the harvests still ahead
+(`docs/research/v3-experiments.md`, T16, fixed before the run).
+
+**check** (T16) draws `--n` windows per seed and runs `field_outlook` itself on each, to
+show that the dates read off the batched fans are the ones the outlook gives. A cut is
+the only event that restarts a forecast since T17, and grassland has no crop dates, so
+the two should agree on every window.
 """
 
 from __future__ import annotations
@@ -41,16 +57,28 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from remote_sensing_crop_forecast.forecast.correction import window_covariates
+from remote_sensing_crop_forecast.forecast.correction import (
+    apply_correction,
+    step_band_scale,
+    window_covariates,
+)
 from remote_sensing_crop_forecast.forecast.crop_dates import (
     RANGE_LEVELS,
     crop_dates_as_of,
+    date_names,
     observed_crop_dates,
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
+from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.evaluate import crop_date_errors, load_origin_windows
 from remote_sensing_crop_forecast.forecast.events import season_start
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
+from remote_sensing_crop_forecast.forecast.field_outlook import (
+    AlertRule,
+    FieldSeries,
+    OutlookSettings,
+    field_outlook,
+)
 from remote_sensing_crop_forecast.forecast.metrics import QUANTILE_LEVELS
 from remote_sensing_crop_forecast.forecast.season_model import (
     CropSeasonForecaster,
@@ -73,7 +101,7 @@ OUT = Path("data/experiments/v3_crop_dates")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["fans", "dates"])
+    parser.add_argument("phase", choices=["fans", "dates", "choose", "check"])
     parser.add_argument("--seasons", choices=list(SEASONS), required=True)
     parser.add_argument("--sites", nargs="+", default=DEFAULT_SITES)
     parser.add_argument("--crops", nargs="+", default=list(CROP_CALENDARS))
@@ -83,13 +111,13 @@ def main() -> None:
     parser.add_argument("--levels", type=float, nargs="*", default=[])
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--out-dir", default=str(OUT))
+    parser.add_argument("--band-dir", default="data/experiments/v3_band", help="choose: T3's rows")
+    parser.add_argument("--n", type=int, default=300, help="check: windows drawn")
+    parser.add_argument("--seed", type=int, default=20261219)
     args = parser.parse_args()
     out = Path(args.out_dir) / args.seasons
     out.mkdir(parents=True, exist_ok=True)
-    if args.phase == "fans":
-        fans(args, out)
-    else:
-        dates(args, out)
+    {"fans": fans, "dates": dates, "choose": choose, "check": check}[args.phase](args, out)
 
 
 # -- fans -------------------------------------------------------------------------------
@@ -101,34 +129,12 @@ def fans(args: argparse.Namespace, out: Path) -> None:
     model = CropSeasonModel.load(args.model)
     forecaster = CropSeasonForecaster(model, TiRexForecaster(device=args.device))
     calendar = CropSeasonForecaster(model, None)
-    spec = FeatureSpec(
-        targets=("lai",),
-        past_covariates=window_covariates(()),
-        future_covariates=(),
-        freq="5D",
-        context_length=460,
-        horizon=1,
-        interpolate_targets=True,
-        min_observed_fraction=0.15,
-    )
     datasets = [(Path(d) / "series", _sites(Path(d))) for d in args.sites]
     for key in args.crops:
         if key not in model.profiles or (out / f"{key}.npz").exists():
             continue
         started = time.time()
-        cal = CROP_CALENDARS[key]
-        windows = []
-        for series_dir, sites in datasets:
-            windows += load_origin_windows(
-                series_dir,
-                sites,
-                spec,
-                years=SEASONS[args.seasons],
-                origins=cal.origins,
-                horizon_end=cal.horizon_end,
-                snar_codes=cal.snar_codes,
-                every_step=True,
-            )
+        windows = _windows(datasets, key, SEASONS[args.seasons])
         if not windows:
             continue
         order = sorted(range(len(windows)), key=lambda i: windows[i].horizon)
@@ -146,12 +152,42 @@ def fans(args: argparse.Namespace, out: Path) -> None:
                     model_fans[i, :, :h] = fan_m[0]
                 if fan_c is not None:
                     calendar_fans[i, :, :h] = fan_c[0]
-        meta, seasons = _meta_and_seasons(windows, cal.autumn_sown)
+        meta, seasons = _meta_and_seasons(windows, CROP_CALENDARS[key].autumn_sown)
         np.savez_compressed(out / f"{key}.npz", model=model_fans, calendar=calendar_fans)
         meta.to_csv(out / f"{key}_windows.csv", index=False)
         with (out / f"{key}_seasons.pkl").open("wb") as handle:
             pickle.dump(seasons, handle)
         print(f"{key}: {len(windows)} windows in {time.time() - started:.0f} s", flush=True)
+
+
+def _windows(
+    datasets: list[tuple[Path, list[SampleSite]]], key: str, years: list[int]
+) -> list[ForecastWindow]:
+    """The crop's windows of `years` on every grid origin, as `crop_backtest.py` has them."""
+    spec = FeatureSpec(
+        targets=("lai",),
+        past_covariates=window_covariates(()),
+        future_covariates=(),
+        freq="5D",
+        context_length=460,
+        horizon=1,
+        interpolate_targets=True,
+        min_observed_fraction=0.15,
+    )
+    cal = CROP_CALENDARS[key]
+    windows: list[ForecastWindow] = []
+    for series_dir, sites in datasets:
+        windows += load_origin_windows(
+            series_dir,
+            sites,
+            spec,
+            years=years,
+            origins=cal.origins,
+            horizon_end=cal.horizon_end,
+            snar_codes=cal.snar_codes,
+            every_step=True,
+        )
+    return windows
 
 
 def _meta_and_seasons(
@@ -274,6 +310,168 @@ def _crop_rows(job: tuple[str, str, str, dict[str, float] | None]) -> pd.DataFra
         frame[column] = pd.to_datetime(frame[column])
     print(f"{key} (levels {level}): {len(meta)} windows in {time.time() - started:.0f} s")
     return frame
+
+
+# -- choose (T16) -----------------------------------------------------------------------
+
+#: The harvest range's candidate edge pairs, narrowest first (upper quantile level).
+HARVEST_LEVELS = (0.7, 0.8, 0.9)
+#: The share of true harvests the range is meant to hold.
+INTENDED = 0.8
+
+
+def choose(args: argparse.Namespace, out: Path) -> None:
+    if args.seasons != "fit":
+        raise SystemExit("the range is chosen on the fit seasons only")
+    model = CropSeasonModel.load(args.model)
+    band = Path(args.band_dir)
+    stored = np.load(band / "fit.npz")
+    window, lead, fan = stored["window"], stored["lead"], stored["fan"]
+    shift = np.load(band / "fit_shift.npy")
+    meta = pd.read_csv(band / "fit_windows.csv", parse_dates=["origin"])
+    starts = np.searchsorted(window, meta["window"].to_numpy())
+    rows = []
+    for key, part in meta.groupby("crop_key"):
+        if key not in args.crops or "harvest" not in date_names(model.profiles[str(key)]):
+            continue
+        with (out / f"{key}_seasons.pkl").open("rb") as handle:
+            seasons = pickle.load(handle)
+        profile = model.profiles[str(key)]
+        unknown = 0
+        for w in part.itertuples(index=False):
+            unit = f"{w.lat:.5f},{w.lon:.5f}/{w.origin.year}"
+            if unit not in seasons:
+                unknown += 1
+                continue
+            days, values = seasons[unit]
+            steps = slice(starts[w.window], starts[w.window] + w.horizon_steps)
+            scale = step_band_scale(model.band_scales.get(str(key), 1.0), lead[steps])
+            own = np.maximum(apply_correction(fan[steps].T, shift[steps], scale), 0.0)
+            origin = w.origin.date()
+            k = sum(day < origin for day in days)
+            ahead = days[k : k + w.horizon_steps]
+            truth = {d.name: d.expected for d in observed_crop_dates(days, values, profile)}
+            for level in HARVEST_LEVELS:
+                found = {
+                    d.name: d
+                    for d in crop_dates_as_of(
+                        days[:k],
+                        values[:k],
+                        profile,
+                        ahead,
+                        own[:, : len(ahead)],
+                        range_levels=dict.fromkeys(RANGE_LEVELS, level),
+                    )
+                }
+                for name, day in truth.items():
+                    if name in found and day >= origin:
+                        rows.append(
+                            {
+                                "crop_key": key,
+                                "season": w.origin.year,
+                                "unit": unit,
+                                "date": name,
+                                "level": level,
+                                "held": found[name].earliest <= day <= found[name].latest,
+                                "width_days": (found[name].latest - found[name].earliest).days,
+                                "error_days": (found[name].expected - day).days,
+                            }
+                        )
+        print(f"{key}: {len(part)} windows, {unknown} without a stored season", flush=True)
+    frame = pd.DataFrame(rows)
+    for name, by in (("pooled", []), ("season", ["season"]), ("crop", ["crop_key"])):
+        table = (
+            frame.groupby(["date", "level", *by])
+            .agg(
+                n=("held", "size"),
+                field_seasons=("unit", "nunique"),
+                coverage=("held", "mean"),
+                width_days=("width_days", "mean"),
+                bias_days=("error_days", "mean"),
+            )
+            .reset_index()
+        )
+        table.to_csv(out / f"range_choice_{name}.csv", index=False)
+        print("\n" + table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    harvest = frame[frame["date"] == "harvest"].groupby("level")["held"].mean()
+    holding = [level for level in HARVEST_LEVELS if harvest[level] >= INTENDED]
+    chosen = holding[0] if holding else HARVEST_LEVELS[-1]
+    print(f"\nchosen on the fit seasons, out of fold: harvest {chosen}")
+
+
+# -- check (T16) ------------------------------------------------------------------------
+
+
+def check(args: argparse.Namespace, out: Path) -> None:
+    """The field outlook itself on drawn windows, against the batch's stored fans."""
+    from remote_sensing_crop_forecast.forecast.tirex import TiRexForecaster
+
+    model = CropSeasonModel.load(args.model)
+    tirex = TiRexForecaster(device=args.device)
+    datasets = [(Path(d) / "series", _sites(Path(d))) for d in args.sites]
+    # The alert asks for a forecast as of every earlier scene and has no bearing on the
+    # dates: a count no season reaches leaves it off.
+    settings = OutlookSettings(alert=AlertRule(count=10_000))
+    metas = {
+        key: pd.read_csv(out / f"{key}_windows.csv")
+        for key in args.crops
+        if (out / f"{key}.npz").exists() and date_names(model.profiles[key])
+    }
+    pool = [(key, i) for key, meta in metas.items() for i in range(len(meta))]
+    rng = np.random.default_rng(args.seed)
+    drawn = [pool[i] for i in sorted(rng.choice(len(pool), min(args.n, len(pool)), False))]
+    started = time.time()
+    rows = []
+    for key in sorted({key for key, _ in drawn}):
+        windows = _windows(datasets, key, SEASONS[args.seasons])
+        if len(windows) != len(metas[key]):
+            raise SystemExit(f"{key}: {len(windows)} windows, the stored fans have other ones")
+        with np.load(out / f"{key}.npz") as stored:
+            fans_of = stored["model"]
+        profile = model.profiles[key]
+        for i in (i for k, i in drawn if k == key):
+            window = windows[i]
+            n, h = window.context_length, window.horizon
+            days = [stamp.date() for stamp in window.timestamps]
+            values = np.where(window.observed_context > 0, window.target_context[0], np.nan)
+            outlook = field_outlook(
+                FieldSeries(
+                    dates=days[:n],
+                    values=values.tolist(),
+                    covariates=window.past_context,
+                    covariate_names=window.past_covariate_names,
+                    latitude=window.latitude,
+                    longitude=window.longitude,
+                ),
+                window.snar_code,
+                model,
+                days[n - 1],
+                crop_history=window.crop_history,
+                settings=settings,
+                tirex=tirex,
+            )
+            stored_fan = fans_of[i, :, :h].astype(float)
+            batch = crop_dates_as_of(days[:n], values, profile, days[n:], stored_fan)
+            same_steps = min(h, outlook.fan.shape[1])
+            gap = np.abs(outlook.fan[:, :same_steps] - stored_fan[:, :same_steps])
+            rows.append(
+                {
+                    "crop_key": key,
+                    "origin": days[n],
+                    "events": "+".join(event.type for event in outlook.events),
+                    "same_dates": batch == outlook.crop_dates,
+                    "steps_outlook": outlook.fan.shape[1],
+                    "steps_batch": h,
+                    "largest_fan_gap": float(gap.max()) if gap.size else 0.0,
+                }
+            )
+    frame = pd.DataFrame(rows)
+    frame.to_csv(out / "outlook_check.csv", index=False)
+    print(frame.groupby("events").agg(n=("same_dates", "size"), same=("same_dates", "sum")))
+    print(
+        f"{int(frame['same_dates'].sum())} of {len(frame)} windows give the same dates; "
+        f"largest fan gap {frame['largest_fan_gap'].max():.2g} LAI ({time.time() - started:.0f} s)"
+    )
 
 
 if __name__ == "__main__":

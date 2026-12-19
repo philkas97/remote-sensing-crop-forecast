@@ -12,6 +12,8 @@ labelled field-season's clear scenes up to its crop's season end, with the crop
 calendars of v2's scored model (fitted on 2019-2023, `--model`), and are matched to
 the labels by `forecast/event_scoring.py`: same type, date within the label's
 confidence tolerance (high 10, medium 20, low 30 days, fixed before the first score).
+The detection table is written twice: on every label and on the high- and
+medium-confidence ones only (v3 T16).
 
 The rules were set without labels (T4), so every label is held out for them. The
 labels are still split into two seeded halves per crop (`--seed`), `tuning` and
@@ -78,6 +80,9 @@ DATASETS = (
     "data/extra_spring_cereal",
 )
 SEED = 20261213
+#: The labels whose event and date the labeller could read; `low` is an event dated in
+#: the middle of a cloud gap, or a curve that does not say what happened.
+CONFIDENT = ("high", "medium")
 
 
 def main() -> None:
@@ -127,15 +132,18 @@ def main() -> None:
     detection_frame.to_csv(args.out / "detections.csv", index=False)
 
     tables = []
-    for half in ("all", "held_out", "tuning"):
-        keys = set(crops) if half == "all" else {k for k, h in halves.items() if h == half}
-        scores = detection_scores(
-            label_frame[label_frame["key"].isin(keys)],
-            detection_frame[detection_frame["key"].isin(keys)],
-            {k: v for k, v in crops.items() if k in keys},
-        )
-        scores.insert(0, "half", half)
-        tables.append(scores.reset_index())
+    for confidences in (None, CONFIDENT):
+        for half in ("all", "held_out", "tuning"):
+            keys = set(crops) if half == "all" else {k for k, h in halves.items() if h == half}
+            scores = detection_scores(
+                label_frame[label_frame["key"].isin(keys)],
+                detection_frame[detection_frame["key"].isin(keys)],
+                {k: v for k, v in crops.items() if k in keys},
+                confidences=confidences,
+            )
+            scores.insert(0, "half", half)
+            scores.insert(0, "confidences", "+".join(confidences or ("all",)))
+            tables.append(scores.reset_index())
     detection = pd.concat(tables, ignore_index=True)
     detection.to_csv(args.out / "detection_scores.csv", index=False)
     print("\nDetection per type (tolerance by confidence:", dict(DATE_TOLERANCE_DAYS), ")")

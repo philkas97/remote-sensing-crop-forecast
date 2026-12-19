@@ -14,9 +14,15 @@ from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
-from remote_sensing_crop_forecast.forecast.field_outlook import FieldSeries, field_outlook
+from remote_sensing_crop_forecast.forecast.crop_dates import crop_dates_as_of
+from remote_sensing_crop_forecast.forecast.field_outlook import (
+    FieldSeries,
+    OutlookSettings,
+    field_outlook,
+)
 from remote_sensing_crop_forecast.forecast.season_model import CropProfile, CropSeasonModel
 
 SOYBEAN = "308"
@@ -157,3 +163,36 @@ def test_a_winter_crops_autumn_canopy_is_not_its_peak():
     outlook = field_outlook(series, WHEAT, _model("winter_wheat", _wheat_shape), date(2024, 4, 19))
 
     assert _near(_dates(outlook)["peak"].expected, "2024-05-10", days=7)
+
+
+@pytest.mark.parametrize(
+    ("as_of", "overrides", "events"),
+    [
+        ("2024-07-04", {}, []),
+        # A failed stand that comes up again: flagged, and nothing restarts (T17).
+        (
+            "2024-07-14",
+            {"2024-06-24": 0.3, "2024-06-29": 0.3, "2024-07-04": 0.4},
+            ["resowing"],
+        ),
+        ("2024-09-07", {"2024-09-02": 0.4, "2024-09-07": 0.4}, ["harvest"]),
+    ],
+)
+def test_a_backtest_holding_the_fan_reads_the_dates_the_outlook_gives(as_of, overrides, events):
+    """The crop dates of 25 000 windows are read off fans forecast in batches (T16). That
+    stands for the outlook only if the two read the same dates, events included."""
+    series = _field(_soy_shape, "2024-03-01", as_of, overrides)
+    model = _model("soybean", _soy_shape)
+    day = date.fromisoformat(as_of)
+
+    outlook = field_outlook(series, SOYBEAN, model, day)
+    as_v2 = field_outlook(
+        series, SOYBEAN, model, day, settings=OutlookSettings(act_on_events=False)
+    )
+    values = np.array([np.nan if v is None else v for v in series.values])
+
+    assert [event.type for event in outlook.events] == events
+    assert outlook.crop_dates == crop_dates_as_of(
+        series.dates, values, model.profiles["soybean"], as_v2.dates, as_v2.fan
+    )
+    assert len(outlook.crop_dates) == 3

@@ -733,3 +733,22 @@ uv run python scripts/validate_yield.py \
             data/extra_root_crop data/extra_spring_cereal \
     --out data/experiments/v3_yield_validation/cells.csv
 ```
+
+## T16 — Letzte Läufe und Auslieferung
+
+### Erntespanne: Wahl (festgelegt vor der Rechnung, 2026-12-19)
+
+T8 ließ offen, ob die Spanne des Erntedatums breiter werden soll: Auf den Testsaisonen
+hält sie 0,68 statt der gemeinten 0,80. Gewählt wird nur auf den Fit-Saisonen 2019–2023,
+und nur für die Ernte; Höhepunkt (0,85) und Reife (0,86) bleiben, wie sie sind.
+
+- **Fächer out of fold.** T8 wählte auf Fächern, deren Bäume und Kalender die Saison
+  schon kannten. Jetzt zählen die Fächer aus T3: jede Fit-Saison prognostiziert mit
+  Kalendern und Bäumen der anderen vier, das Band mit v2s Skalen.
+- **Kandidaten**: die drei Kantenpaare des Fächers ab dem ausgelieferten, 30/70 %,
+  20/80 % und 10/90 %.
+- **Regel**: das schmalste Paar, das über alle Kulturen gepoolt mindestens 80 % der
+  wahren Erntedaten hält, die am Prognosetermin noch voraus liegen. Hält keines 80 %,
+  gilt 10/90 %.
+- Die Testsaisonen werden danach einmal mit dem gewählten Paar bewertet. Was dabei
+  herauskommt, ändert die Wahl nicht.

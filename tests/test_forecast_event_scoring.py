@@ -127,6 +127,19 @@ def test_scores_per_type_count_found_labels_and_false_detections_per_field_seaso
     assert scores.loc["cut", "verdict"] == "undecided"
 
 
+def test_scores_on_confident_labels_leave_the_uncertain_ones_out_but_call_nothing_false():
+    """The low-confidence cut does not count towards the share found or the date error.
+    The detection that found it is still not a false one: there was an event there."""
+    matched = match_events(LABELS, DETECTIONS)
+
+    scores = detection_scores(*matched, SEASONS, confidences=("high", "medium"))
+
+    assert scores.loc["cut", ["labels", "found"]].tolist() == [1, 1]
+    assert scores.loc["cut", "error_mae"] == 5.0
+    assert scores.loc["cut", ["seasons", "false"]].tolist() == [1, 1]
+    assert scores.loc["harvest", ["labels", "found", "false"]].tolist() == [1, 0, 1]
+
+
 def _many(found: int, total: int) -> tuple[list[EventLabel], dict[str, list[Event]]]:
     labels, detections = [], {}
     for i in range(total):
