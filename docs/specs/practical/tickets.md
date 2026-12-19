@@ -20,7 +20,7 @@ Integration branch: `v3/practical`.
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done (explorer drawing not yet checked in a browser) |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
-| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | doing |
+| T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | done (2026-12-19: no significant gain, +0.2 % [−0.2; 0.6]; not shipped, v2 without the adapter stays) |
 | T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (64 top-up pulse fields collected; gaps being filled, see T16) |
 | T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | doing |
 
