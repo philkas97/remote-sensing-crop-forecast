@@ -97,6 +97,10 @@ Modell seine Felder gelernt und nicht ein Muster; das wird dann so geschrieben.
 
 ## Ergebnisse
 
+> **Vorläufig.** Alle Zahlen in diesem Abschnitt stammen aus P8, dessen Kurven Werte von
+> nach dem Prognosetermin enthielten. Der Fehler ist behoben, die Läufe sind noch nicht
+> wiederholt (Ticket P8c, siehe Nachtrag unten).
+
 Läufe vom 2026-12-19: 117 Felder, 918 Testfälle (Feld × Saison × Prognosetermin), davon
 447 mit Winterweizen. Das Abweichungsmodell sah 608 509 Zeilen aus 498 Feld-Saisons.
 Gewinn = weniger Fehler als die Referenz, in Klammern das 95-%-Intervall über Felder.
@@ -221,28 +225,30 @@ schlechter als v2.
 
 ### Nachtrag: Werte von nach dem Prognosetermin
 
-Gefunden beim Umsetzen von P8b, nach den Läufen. Die Zahlen oben sind unverändert.
+**Die Zahlen oben sind vorläufig.** Gefunden beim Umsetzen von P8b, nach den Läufen; die
+Kurven sind korrigiert (P8c), die Wiederholung der beiden Läufe steht aus.
 
-`pixel_series._on_point_grid` interpoliert jede Kurve über die ganze Aufzeichnung, bevor
+`pixel_series._on_point_grid` interpolierte jede Kurve über die ganze Aufzeichnung, bevor
 sie am Prognosetermin abgeschnitten wird. Die Schritte zwischen der letzten klaren Szene
-und dem Termin neigen sich dadurch zur nächsten Szene danach, und TiRex-2 liest sie. Dazu
-kommt, dass ein 5-Tage-Schritt des Rasters über den Termin reichen kann. Das betrifft
-`v2_pixel` und die Feldprognose (Feldmittelkurven). Das Abweichungsmodell liest nur
-Schritte, die am Termin abgeschlossen sind. Der Vergleich im Feld kann also v2 je Pixel
-begünstigen. Die Punktreihen, auf denen das ausgelieferte v2 gefittet ist, sind nicht
-interpoliert.
+und dem Termin neigten sich dadurch zur nächsten Szene danach, und TiRex-2 las sie. Das
+betrifft 393 der 918 Testfälle, außerdem den Fit der Feldprognose auf den 117
+Weizen-Sites. Betroffen sind `v2_pixel` und die Feldprognose. Das Abweichungsmodell liest
+nur Schritte, die am Termin abgeschlossen sind, und keine aufgefüllten Werte. In welche
+Richtung sich die Vergleiche verschieben, ist nicht bekannt. Die Punktreihen, auf denen das
+ausgelieferte v2 gefittet ist, sind nicht aufgefüllt; dessen Zahlen gelten weiter.
+
+Reicht ein 5-Tage-Schritt über den Termin, ist das kein Leck: Gewertet wird erst ab dem
+nächsten Schritt, der Termin ist also um 0 bis 4 Tage aufgerundet.
 
 Nachgerechnet ist nur ein Feld (`9317c59e60bf`, 50 Pixel, 15. Mai 2026, ausgeliefertes
 Modell, das 2026 im Fit gesehen hat):
 
 | | MAE | Muster-MAE |
 |---|---:|---:|
-| wie im Backtest | 0,534 | 0,302 |
+| wie im Backtest P8 | 0,534 | 0,302 |
 | ohne Werte ab dem Termin | 0,520 | 0,306 |
 
-Die Prognosen ändern sich dabei im Mittel um 0,078 LAI. Ein Feld entscheidet nichts; wie
-groß der Effekt über alle 117 Sites ist, zeigt erst eine Wiederholung des Laufs mit
-korrigierten Kurven.
+Die Prognosen ändern sich dabei im Mittel um 0,078 LAI. Ein Feld entscheidet nichts.
 
 ### Was die Karte rechnet
 
@@ -251,6 +257,10 @@ Paket bekommt keinen Abweichungsteil. `scripts/fit_deviation.py` bleibt als Code
 Experiments; erprobt ist es auf vier Feldern, der volle Fit ist nicht gelaufen.
 
 ## Reproduzieren
+
+Die Befehle von P8. Der Code lässt Lücken inzwischen leer (P8c), die Zahlen oben kommen
+damit also nicht mehr heraus. Für die Wiederholung eigene Ausgabeordner angeben
+(`data/pixel_fields_p8c/wheat`, `data/experiments/p8c_field_model`, `p8c_pixel`).
 
 ```bash
 uv run python scripts/build_field_means.py --pixels data/pixels/wheat \

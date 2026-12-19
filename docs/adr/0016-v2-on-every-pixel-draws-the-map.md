@@ -53,22 +53,17 @@ do not differ significantly.
 - **The choice was made after seeing the test seasons 2024–2026**, on a comparison that
   was not a condition of P8's rule. It is not a held-out result. The season 2027 is its
   test: the same comparison, v2 per pixel against the split.
-- **P8's pixel curves carry readings from after the forecast date.** They are
-  interpolated over the whole record before they are cut at the forecast date
-  (`pixel_series._on_point_grid`), so the steps after the last clear scene lean towards
-  the next one, and TiRex-2 reads them. The backtest's 5-day grid can also have a bin that
-  straddles the forecast date. The field-mean curves are built the same way. The split's
-  deviation model reads only bins closed by the forecast date, so the comparison above
-  may favour v2 per pixel. By how much over all fields was not measured. On one field
-  (`9317c59e60bf`, 50 pixels, 15 May 2026) removing those readings moved the pixel
-  forecasts by 0.078 LAI on average, the MAE from 0.534 to 0.520 and the pattern MAE from
-  0.302 to 0.306.
-- **The live map reads nothing after the forecast date, but holds the last clear value up
-  to it.** Same function, shorter record. The shipped model was fitted on point series
-  whose gap after the last clear scene stays empty. Leaving it empty on the same 50 pixels
-  moves the forecasts by 0.092 LAI on average. Both points have one fix, not interpolating
-  in `_on_point_grid` (the window builder fills gaps inside the context itself). It changes
-  what P8 scored, so it belongs with a rerun of P8 and is not made here.
+- **P8's figures above are provisional.** Its pixel and field-mean curves were interpolated
+  over the whole record before they were cut at the forecast date, so the steps after the
+  last clear scene leaned towards the next one, and TiRex-2 read them. 393 of the 918 test
+  cases had such steps. The split's deviation model did not read them, so the comparison
+  may favour v2 per pixel; by how much is not known until P8 is rerun on the corrected
+  curves (ticket P8c). On one field (`9317c59e60bf`, 50 pixels, 15 May 2026) removing those
+  readings moved the pixel forecasts by 0.078 LAI on average, the MAE from 0.534 to 0.520
+  and the pattern MAE from 0.302 to 0.306.
+- **The live map leaves the steps after the last clear scene empty**, as in the point series
+  the shipped model was fitted on. Until P8c it held the last clear value there; it never
+  read anything from after the forecast date.
 - The map costs TiRex-2 twice per pixel instead of once per field. Timings are in
   `docs/specs/pixel/tickets.md` (P8b); a finished map is kept on disk.
 - Measured on wheat sites and the crops in their rotation only.

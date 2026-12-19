@@ -183,13 +183,14 @@ scratch and its finished map would have been missed; the click now sends the par
 API delivered it (`lib/parcels.ts`). A pixel with too little history was not seen in the
 browser: this field has none (covered by tests).
 
-Open: P8's pixel curves, and so its scores, contain readings from after the forecast date;
-the live map does not, but holds the last clear value where the v2 fit had a gap. Numbers
-and the one fix for both are in ADR-0016; it needs a rerun of P8.
+Open: P8's pixel curves, and so its scores, contain readings from after the forecast date.
+Fixed in P8c, which also changes the live map; the timing and the map figures above are from
+before that fix.
 
 ## P8c — P8 again, on curves without readings from after the forecast date
 
-Status: doing (2026-12-19).
+Status: doing (2026-12-19). Fix, tests, field means and the live map are done; the two runs
+have not been started.
 
 Found in P8b. `pixel_series._on_point_grid` interpolated every pixel and field-mean curve
 over the whole record, before the window is cut at the forecast date. The steps after the
@@ -216,6 +217,29 @@ Steps: tests, then the fix; every consumer of these curves checked, the live map
 (its stored maps are not served any more); field means rebuilt into
 `data/pixel_fields_p8c/wheat`; runs into `data/experiments/p8c_field_model` and
 `p8c_pixel`. Nothing of P8 is overwritten.
+
+Done so far:
+
+- Tests: a reading after the forecast date changes no context value and no forecast, for a
+  pixel and for the field mean, and no deviation feature (that one passed before the fix).
+- Consumers read: the climatology fit keeps observed steps only, P8's scoring truth comes
+  from the raw pixel readings, the crop-cycle functions skip empty steps. `crop_backtest.py`
+  also scored the field-mean sites on filled horizon steps; those are empty now, so P8's
+  field model scores on them are not comparable with the new ones.
+- Field means rebuilt: 117 sites, the observed values and all other columns equal P8's, the
+  32251 unobserved steps are empty. `pixel_backtest._test_cases` gives the same 918 cases.
+  In 393 of them the context now ends in one or more empty steps (at most 9).
+- Smoke run of both scripts on four fields with test seasons 2022 and 2023, fit seasons
+  2019-2021: both exit 0. No test season scored.
+- Live map: `MAP_VERSION` 2, so maps stored before the fix are not served. On `9317c59e60bf`
+  (as timed in P8b, load average 1.1 at the start, 3.8 at the end): first request 106.5 s, of
+  that 102.6 s for the pixel forecasts; repeat 0.1 s. Against the map of P8b the pixel
+  forecasts move by 0.086 LAI on average (at most 0.70). 50 pixels equal
+  `pixel_backtest._v2_on_pixels` to the fourth decimal. The browser check passed
+  (`data/experiments/p8c/map.png`, `map_pixel.png`).
+
+Open: the two runs (`data/experiments/p8c/p8c_driver.sh`, written and not started), then the
+write-up with old against new in `docs/research/pixel-forecast.md` and ADR-0016.
 
 ## P9 — Forecast map endpoint
 
