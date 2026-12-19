@@ -15,13 +15,13 @@ first where there is code.
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
-| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; v2 on each pixel's own curve gets the pattern better, open: which one draws the map) |
-| P8b | Write the deviation part into the shipped model (`scripts/fit_deviation.py`) | P8, the user's choice of map method | todo |
+| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; v2 on each pixel's own curve gets the pattern better, the user chose v2 per pixel for the map, P8b) |
+| P8b | The map is drawn by v2 on each pixel's own curve (user, 2026-12-19) | P8 | doing |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
 | P10 | Forecast map in the frontend | P9 | done |
 | P9c | Forecast map: a timeout in the mirror's URL signing must fall back to Collection 1, not end the map with a 500 | P9 | done |
-| P11 | Docs: README at pixel level, research doc, CHANGELOG | P8, P10 | todo |
+| P11 | Docs: README at pixel level, research doc, CHANGELOG | P8b, P10 | todo |
 
 ## P1 — Pixel store and collector, pilot
 
@@ -118,6 +118,31 @@ median, screened on earlier seasons only (`pixel_eval.prior_contrast`).
 2. Field + deviation vs v2 at level; vs uniform field and zone map within the field.
 3. Overfitting checks: leave-field-out, 1 vs 50 pixels per field, fit-test gap.
 4. Results in `docs/research/pixel-forecast.md`; ship per the rule.
+
+## P8b — v2 on every pixel draws the map
+
+User decision of 2026-12-19, after P8: v2 run on each pixel's own curve gets the pattern
+inside the field better than field x (1 + deviation) and needs no second model. This
+replaces the split of ADR-0013 for the shipped map; P8's ship rule and its result stay
+as written.
+
+- `/api/forecast-map` forecasts every interior pixel from its own history with the
+  shipped season model, as `pixel_backtest.py`'s `v2_pixel` does: same features, same
+  cleaning, same calendar. A test holds the map and the backtest to the same numbers.
+- Pixels go through TiRex-2 and the trees in batches, with progress in the stream. A
+  finished map is cached per field, crop, forecast date and model.
+- Each pixel has its own fan; the map and the click use it. Pixels with too little
+  history get no forecast and say so. No silent fallback to the zone map.
+- The field forecast above the map stays the field-mean one. Its level can differ from
+  the mean of the pixel fans; report by how much on the timed field. The map keeps
+  colouring the departure from the mean of the pixel forecasts.
+- The packaged model gets no deviation part. Deviation model, its backtest and
+  `fit_deviation.py` stay as the experiment's code; what only served the old map goes.
+- New ADR (what was chosen, against what, with P8's numbers, and that the choice was made
+  after seeing 2024-2026, so 2027 is its test); ADR-0013 points to it.
+- Timed on wheat site `9317c59e60bf` (1946 interior pixels, window cache warm): total and
+  the share of the pixel forecasts, first and repeat. Drawn once in headless Chrome
+  against the real API, not a stub.
 
 ## P9 — Forecast map endpoint
 
