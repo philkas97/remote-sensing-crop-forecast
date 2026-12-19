@@ -148,10 +148,10 @@ export function TimeSeriesChart({
             width={Math.max(2, model.alertSpan.x1 - model.alertSpan.x0)}
             y={PADDING.top}
             height={height - PADDING.top - PADDING.bottom}
-            fill="var(--status-critical)"
-            fillOpacity={0.08}
+            fill="var(--text-muted)"
+            fillOpacity={0.12}
           >
-            <title>Departure alert since {longDate(model.alertSpan.since)}</title>
+            <title>Hint: below its forecast since {longDate(model.alertSpan.since)}</title>
           </rect>
         )}
 
@@ -373,8 +373,8 @@ export function TimeSeriesChart({
         )}
         {model.cropDateMarks.length > 0 && <span>◆ crop date, bar: 10–90 % range</span>}
         {model.alertSpan && (
-          <span style={{ color: 'var(--status-critical)' }}>
-            Shaded: below its band since {longDate(model.alertSpan.since)}
+          <span>
+            Shaded (a hint): below its band since {longDate(model.alertSpan.since)}
           </span>
         )}
         {calendarPath && (

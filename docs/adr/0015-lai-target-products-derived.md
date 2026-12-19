@@ -1,6 +1,7 @@
 # ADR-0015: LAI stays the target; what people decide with is derived and scored on its own
 
-Status: accepted — 2026-12-13 (v3 practical package, Q1)
+Status: accepted — 2026-12-13 (v3 practical package, Q1). The productivity index failed
+its test and is not shipped (`docs/research/v3-experiments.md`, T10).
 
 ## Context
 

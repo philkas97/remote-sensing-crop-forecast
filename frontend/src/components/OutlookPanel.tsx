@@ -42,11 +42,15 @@ export function OutlookPanel({ forecast }: { forecast: Forecast }) {
 
       {alert && (
         <Block
-          title={alert.active ? "Departure alert" : "No departure alert"}
-          accent={alert.active ? "var(--status-critical)" : undefined}
+          title={
+            alert.active
+              ? "Hint: running below its forecast"
+              : "No sign of running below its forecast"
+          }
         >
           {/* The server writes the note, with the rule's precision and recall on
-              the test seasons: the alert is a hint with known precision. */}
+              the test seasons. One alert in five is right, so it is worded and coloured
+              as a hint, not as a warning. */}
           <div style={{ maxWidth: 460 }}>{alert.note}</div>
         </Block>
       )}
@@ -107,24 +111,22 @@ export function OutlookPanel({ forecast }: { forecast: Forecast }) {
 
 function Block({
   title,
-  accent,
   children,
 }: {
   title: string;
-  accent?: string;
   children: ReactNode;
 }) {
   return (
     <section
       style={{
-        borderLeft: `3px solid ${accent ?? "var(--border)"}`,
+        borderLeft: "3px solid var(--border)",
         paddingLeft: 8,
       }}
     >
       <div
         style={{
           fontWeight: 600,
-          color: accent ?? "var(--text-primary)",
+          color: "var(--text-primary)",
           marginBottom: 2,
         }}
       >

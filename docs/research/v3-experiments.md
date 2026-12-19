@@ -652,7 +652,7 @@ Feld, das niedriger startet und sich fängt. Das in-sample-Band der Fit-Saisonen
 **Nach T17 (Neuansaat nur gemeldet), nachgerechnet 2026-12-14 auf denselben Fächern**
 (`after_t17/`): dieselbe Wahl (30 %, 3; F1 0,208), auf den Testsaisonen eine Warnung
 mehr (399): **Präzision 0,185** [0,148; 0,225], **Trefferquote 0,451** [0,374; 0,528],
-**Vorlauf 79 Tage** [74; 83]. Das ist der Stand der ausgelieferten Regel; die Tabellen
+**Vorlauf 79 Tage** [74; 83], Lift 1,26 [1,06; 1,45]. Das ist der Stand der ausgelieferten Regel; die Tabellen
 oben weichen davon um höchstens 0,6 Prozentpunkte ab.
 
 **Nachrechnen** (Prognosen ~65 min auf MPS, Bewertung ~13 min auf der CPU):
@@ -849,6 +849,15 @@ Ergebnisse: `data/experiments/v3_adapter/compare_{all,named}.csv` (gegen v2),
 `compare_control_{all,named}.csv` (gegen die Kontrolle), `adapter_selection.json` (Wahl).
 
 ## T16 — Letzte Läufe und Auslieferung
+
+### Abweichungswarnung: als Hinweis ausgeliefert
+
+Entscheidung des Nutzers vom 2026-12-19: Die Warnung (T9) wird in v3 ausgeliefert,
+überall als Hinweis benannt und mit ihren Zahlen daneben: Präzision 0,19 [0,15; 0,23],
+Trefferquote 0,45 [0,37; 0,53], Vorlauf im Median 79 Tage, Lift gegen den Zufall 1,26
+[1,06; 1,45] (Stand nach T17; vor T17 war der Lift 1,24). API und Feldansicht wurden
+daran angepasst: Der Hinweistext beginnt mit „A hint, not a finding“ und nennt den Lift,
+und die Ansicht zeichnet ihn grau statt in der Farbe für Kritisches.
 
 ### Erntespanne: Wahl (festgelegt vor der Rechnung, 2026-12-19)
 

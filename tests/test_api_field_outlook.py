@@ -59,8 +59,9 @@ def _post(request: ForecastRequest) -> dict:
 
 
 #: The shipped alert rule's test-season scores, `docs/research/v3-experiments.md`, T9
-#: (after T17): precision 0.185, recall 0.451, lead 79 days.
-PRECISION, RECALL, LEAD_DAYS = 0.185, 0.451, 79
+#: (after T17): precision 0.185, recall 0.451, lead 79 days, 1.26 times as often right
+#: as fields picked at random.
+PRECISION, RECALL, LEAD_DAYS, LIFT = 0.185, 0.451, 79, 1.26
 
 
 def test_a_usual_field_gets_its_crop_dates_an_inactive_alert_and_no_events(soybean):
@@ -79,10 +80,11 @@ def test_a_usual_field_gets_its_crop_dates_an_inactive_alert_and_no_events(soybe
     assert alert["active"] is False
     assert alert["since"] is None and alert["below_edge"] is None
     # The alert's known precision travels with it, active or not.
-    assert (alert["precision"], alert["recall"], alert["lead_days"]) == (
+    assert (alert["precision"], alert["recall"], alert["lead_days"], alert["lift"]) == (
         PRECISION,
         RECALL,
         LEAD_DAYS,
+        LIFT,
     )
     assert "hint" in alert["note"]
 
@@ -96,7 +98,9 @@ def test_a_field_below_its_band_raises_the_alert_with_since_when(soybean):
     assert alert["since"] == "2024-07-04"
     assert alert["below_edge"] > 0
     assert "4 July" in alert["note"]
-    assert "hint" in alert["note"]
+    # It reads as a hint first, with what it is worth against chance (user, 2026-12-19).
+    assert alert["note"].startswith("A hint, not a finding")
+    assert "1.26 times" in alert["note"]
 
 
 def test_after_a_harvest_the_api_says_the_season_has_ended(soybean):

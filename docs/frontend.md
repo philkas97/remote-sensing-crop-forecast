@@ -116,9 +116,9 @@ under the chart. Management events the rules read in the curve so far stand as m
 rules on it; after a cut the forecast has restarted from the new level, after a harvest
 there is none and the note says the season has ended; a re-sowing or an unexplained drop
 is only flagged, with the advice to check the field. Expected dates for peak, maturity
-and harvest are drawn as bars over their range. A departure alert tints the chart from
-the day the field fell below its forecast, with the server's note on how often such an
-alert is right. How good each of these is:
+and harvest are drawn as bars over their range. A grey tint marks the chart from
+the day the field fell below its forecast (the departure alert). It is a hint where to
+look first, not a warning, and the server's note says how often such a hint is right. How good each of these is:
 [README, the field outlook](../README.md#the-field-outlook).
 
 **The table view** is the accessible twin of the grid — a continuous colour encoding

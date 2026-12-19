@@ -136,6 +136,8 @@ export interface DepartureAlert {
   precision: number;
   recall: number;
   lead_days: number;
+  /** Precision against picking fields at random (1 = no better). */
+  lift: number;
   /** Plain-language note, saying that the alert is a hint with known precision. */
   note: string;
 }

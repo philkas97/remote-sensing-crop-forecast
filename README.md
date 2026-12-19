@@ -213,16 +213,19 @@ images; the project owner looked through a sample and accepted the labels as a w
 without a verdict per case. Nearly half are marked low-confidence, because the curve
 does not say what happened.
 
-<!-- DEPARTURE ALERT: whether it ships is the project owner's decision and still open.
-     This paragraph is the only place in the README that describes it; the numbers also
-     live in departure.SHIPPED_SKILL, which the API sends with every alert. -->
-**Departure alert: a hint, not a finding.** It comes on when three clear observations
-in a row lie below the 30 % edge of the forecast made before them. Over 1110
-field-seasons of 2024–2026 its precision is 0.19 [0.15, 0.23] and its recall 0.45
-[0.37, 0.53]: it caught a little under half of the seasons that ended in the lowest
-tenth of their crop, 79 days before the season end (median), and four of five alerts
-were for a season that did not. Picking fields at random would have had a precision of
-0.15. Use it to choose where to look first.
+<!-- The README describes the departure alert here only. The numbers also live in
+     departure.SHIPPED_SKILL, which the API sends with every alert. -->
+**Departure alert: a hint, not a warning to act on.** It comes on when three clear
+observations in a row lie below the 30 % edge of the forecast made before them. On 1110
+field-seasons of 2024–2026:
+
+| precision | recall | median lead | against fields picked at random |
+|---|---|---|---|
+| 0.19 [0.15, 0.23] | 0.45 [0.37, 0.53] | 79 days [74, 83] before the season end | 1.26 times as often right [1.06, 1.45] |
+
+It caught a little under half of the seasons that ended in the lowest tenth of their
+crop, but four of five alerts were for a season that did not. Use it to choose where to
+look first. The web app and the API show it as a hint, with these numbers.
 
 ### Where it fails
 
@@ -359,6 +362,7 @@ a new *capability* ships if nothing gets significantly worse.
 | **Restart after a cut** | **+1.6 % [0.4, 2.9]** on 1063 forecasts after a cut | shipped |
 | Restart after a re-sowing | −85 % [−197, −5] on 86 forecasts | off, flagged only |
 | **Harvest range from the 20/80 % edges**, chosen out of fold on the fit seasons | holds 84 % instead of 68 % | shipped |
+| A TiRex-2 fine-tune: one small adapter shared by all crops | +0.2 % [−0.2, 0.6]; 2024 +1.4 %, 2025 −0.9 % | off (`--adapter`) |
 | A productivity index (absorbed radiation) against the official yields | year-to-year r = 0.35 for winter wheat, 0.45 for grain maize; 0.5 was the bar set beforehand | dropped |
 | Sentinel-1 radar for event detection | not built: clouds cause 44 % of the delay, the bar was half | — |
 
@@ -405,7 +409,7 @@ findings that shaped the design:
 Fine-tuning was explored too: a homemade head-only TiRex-2 fine-tune
 ([ADR-0008](docs/adr/0008-homemade-tirex2-finetuning.md)), and Chronos-2 with LoRA on
 the residual — the best single result on winter wheat, MAE 0.65 against 0.72 for the
-anchored calendar on 30 test fields. Neither is in the shipped model yet: Chronos-2
+anchored calendar on 30 test fields. Neither is in the shipped model: Chronos-2
 beat the calendar only in May, with intervals barely clear of zero, and its 80 % band
 covered 44–68 %.
 
@@ -428,9 +432,10 @@ return for the effort; contributions welcome.
 4. **See re-sown and bare fields.** The emergence threshold sits in the noise of bare
    soil, and winter crops are not checked at all; both are cheap to fix on the tuning
    half of the labels. A learned detector needs more than the 17 and 15 labels there are.
-5. **A fine-tuned residual model per crop.** Chronos-2 with LoRA was the best single
-   result on winter wheat (see above); per crop, inside the correction, it was not
-   tried for v2.
+5. **Another look at fine-tuning, on 2027.** The shared adapter made TiRex-2's own
+   forecast of the departure 14 % better on held-out fit seasons, and almost none of it
+   reached the season forecast. Chronos-2 with LoRA, the best single result on winter
+   wheat (see above), was not tried inside the correction.
 
 ## Weekly weather outlook (research)
 

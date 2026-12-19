@@ -182,7 +182,7 @@ class CropDateResponse(BaseModel):
 
 
 class AlertResponse(BaseModel):
-    """The departure alert, with what it is worth."""
+    """The departure alert: a hint where to look first, with what it is worth."""
 
     active: bool
     since: date | None = Field(
@@ -200,6 +200,10 @@ class AlertResponse(BaseModel):
     )
     lead_days: int = Field(
         description="Median days from the first alert to the season end, test seasons."
+    )
+    lift: float = Field(
+        description="Precision over the share of all field-seasons that ended in the "
+        "lowest tenth: 1 is as good as picking fields at random."
     )
     note: str
 
@@ -253,8 +257,9 @@ class ForecastResponse(BaseModel):
     )
     alert: AlertResponse | None = Field(
         default=None,
-        description="The departure alert (season forecast of LAI), with its precision "
-        "and recall on the test seasons; `null` where there is none.",
+        description="The departure alert (season forecast of LAI): a hint that the field "
+        "runs below its forecast, not a warning to act on. Comes with its precision, "
+        "recall and lift on the test seasons; `null` where there is none.",
     )
     season_ended: date | None = Field(
         default=None,

@@ -14,7 +14,7 @@ Integration branch: `v3/practical`.
 | T6 | User spot-check of 30 labels | T5 | done (labels accepted as a whole; no per-case verdicts; some fields unreadable) |
 | T7 | Event scoring: detection per type vs labels, restart gain, delay and its cloud share | T2, T4, T5 | done |
 | T8 | Crop dates in the field outlook + date error metric | T1, T2 | done |
-| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | done (precision 0.19, recall 0.45, lift 1.24: ship decision in T16) |
+| T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | done (precision 0.19, recall 0.45, lift 1.26 after T17: ships as a hint, user 2026-12-19) |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | done (39 + 60 + 40 fields collected; gaps being filled, see T16) |
 | T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done (explorer drawing not yet checked in a browser) |
@@ -296,7 +296,7 @@ its verdict.
 
 Data gaps (found 2026-12-19): of the 203 new fields 6 have no series (Sentinel-2 search failed) and about 45 lack Open-Meteo weather (HTTP 429); about 20 lack SoilGrids. `data/extra_v3_fill.sh` (log `extra_v3_fill.log`) refetches them with one worker and an hour between rounds; the series before the fill are in each dataset's `before_fill/`. The runs with the new fields start only after the log says "all complete" or the remaining gaps are named in the report.
 
-From T9: the departure alert has precision 0.19 [0.15; 0.23], recall 0.45, lead 79 days, lift over chance 1.24 [1.05; 1.43]. Whether it ships, and with what wording, is the user's call. Its chosen rule (30 % edge, 3 scenes) sits at the edge of the search grid.
+From T9, decided by the user on 2026-12-19: the departure alert ships, worded as a hint everywhere, with its numbers next to it (precision 0.19 [0.15; 0.23], recall 0.45 [0.37; 0.53], lead 79 days, lift 1.26 after T17). Its chosen rule (30 % edge, 3 scenes) sits at the edge of the search grid.
 
 From T6: the user accepted the labels as a whole but gave no per-case verdicts; some fields cannot be read from the curve at all. Report detection also on high- and medium-confidence labels only, and say that one labeller made them.
 

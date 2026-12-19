@@ -93,19 +93,24 @@ class AlertSkill:
 
     `precision`: the share of alerted field-seasons that ended in the lowest tenth of
     their crop; `recall`: the share of those that were alerted; `lead_days`: the median
-    days from the first alert to the season end.
+    days from the first alert to the season end; `lift`: the precision over the share of
+    all field-seasons that ended so, which is what picking fields at random would get.
     """
 
     precision: float
     recall: float
     lead_days: int
+    lift: float
     seasons: str
 
 
 #: The skill of the shipped rule (`AlertRule()`): `docs/research/v3-experiments.md`,
 #: T9, rescored after T17 on the test seasons. The one place these numbers live in
 #: code; the API sends them with every alert and the explorer reads them from there.
-SHIPPED_SKILL = AlertSkill(precision=0.185, recall=0.451, lead_days=79, seasons="2024-2026")
+#: It ships as a hint with these numbers next to it (user, 2026-12-19).
+SHIPPED_SKILL = AlertSkill(
+    precision=0.185, recall=0.451, lead_days=79, lift=1.26, seasons="2024-2026"
+)
 
 
 def read_departure(

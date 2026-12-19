@@ -867,23 +867,25 @@ def _event_note(outlook: FieldOutlook) -> str:
 
 
 def _alert_response(alert: DepartureAlert) -> AlertResponse:
-    """The alert with the shipped rule's test-season skill and a plain note."""
+    """The alert as a hint, with the shipped rule's test-season skill in a plain note."""
     skill = SHIPPED_SKILL
     worth = (
-        f"The alert is a hint where to look first, not a finding: on the test seasons "
-        f"{skill.seasons}, {skill.precision:.1%} of alerted fields ended the season in "
-        f"the lowest tenth of their crop (its precision), and the alert "
-        f"caught {skill.recall:.1%} of those fields (its recall), on median "
-        f"{skill.lead_days} days before the season end."
+        f"On the test seasons {skill.seasons}, {skill.precision:.1%} of the fields with "
+        f"this alert ended the season in the lowest tenth of their crop (its precision), "
+        f"{skill.lift:g} times as many as among fields picked at random. It caught "
+        f"{skill.recall:.1%} of such fields (its recall), on median {skill.lead_days} days "
+        f"before the season end."
     )
     if alert.active and alert.since is not None and alert.below_edge is not None:
         note = (
-            f"Since {_day(alert.since)} the field has run below the band the forecast "
-            f"gave it before; the last clear scene lies {alert.below_edge:.1f} LAI below "
-            f"its {AlertRule().edge:.0%} edge. " + worth
+            f"A hint, not a finding: since {_day(alert.since)} the field has run below "
+            f"the band the forecast gave it before; the last clear scene lies "
+            f"{alert.below_edge:.1f} LAI below its {AlertRule().edge:.0%} edge. " + worth
         )
     else:
-        note = "The field runs inside its band. " + worth
+        note = "The field runs inside its band. The alert is only a hint: " + (
+            worth[0].lower() + worth[1:]
+        )
     return AlertResponse(
         active=alert.active,
         since=alert.since,
@@ -891,6 +893,7 @@ def _alert_response(alert: DepartureAlert) -> AlertResponse:
         precision=skill.precision,
         recall=skill.recall,
         lead_days=skill.lead_days,
+        lift=skill.lift,
         note=note,
     )
 
