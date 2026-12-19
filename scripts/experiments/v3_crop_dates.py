@@ -47,6 +47,7 @@ the two should agree on every window.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import pickle
 import time
@@ -442,44 +443,55 @@ def check(args: argparse.Namespace, out: Path) -> None:
             n, h = window.context_length, window.horizon
             days = [stamp.date() for stamp in window.timestamps]
             values = np.where(window.observed_context > 0, window.target_context[0], np.nan)
-            outlook = field_outlook(
-                FieldSeries(
-                    dates=days[:n],
-                    values=values.tolist(),
-                    covariates=window.past_context,
-                    covariate_names=window.past_covariate_names,
-                    latitude=window.latitude,
-                    longitude=window.longitude,
-                ),
-                window.snar_code,
-                model,
-                days[n - 1],
-                crop_history=window.crop_history,
-                settings=settings,
-                tirex=tirex,
+            series = FieldSeries(
+                dates=days[:n],
+                values=values.tolist(),
+                covariates=window.past_context,
+                covariate_names=window.past_covariate_names,
+                latitude=window.latitude,
+                longitude=window.longitude,
             )
             stored_fan = fans_of[i, :, :h].astype(float)
             batch = crop_dates_as_of(days[:n], values, profile, days[n:], stored_fan)
-            same_steps = min(h, outlook.fan.shape[1])
-            gap = np.abs(outlook.fan[:, :same_steps] - stored_fan[:, :same_steps])
-            rows.append(
-                {
-                    "crop_key": key,
-                    "origin": days[n],
-                    "events": "+".join(event.type for event in outlook.events),
-                    "same_dates": batch == outlook.crop_dates,
-                    "steps_outlook": outlook.fan.shape[1],
-                    "steps_batch": h,
-                    "largest_fan_gap": float(gap.max()) if gap.size else 0.0,
-                }
-            )
+            # On the backtest's steps, and on the outlook's own: it rounds up to the
+            # season end where the windows stop at the last grid step before it.
+            for steps, horizon in (("backtest", h), ("own", None)):
+                outlook = field_outlook(
+                    series,
+                    window.snar_code,
+                    model,
+                    days[n - 1],
+                    crop_history=window.crop_history,
+                    settings=dataclasses.replace(settings, horizon=horizon),
+                    tirex=tirex,
+                )
+                shared = min(h, outlook.fan.shape[1])
+                gap = np.abs(outlook.fan[:, :shared] - stored_fan[:, :shared])
+                expected = {d.name: d.expected for d in batch}
+                rows.append(
+                    {
+                        "crop_key": key,
+                        "unit": at["unit"],
+                        "origin": days[n],
+                        "steps": steps,
+                        "events": "+".join(event.type for event in outlook.events) or "none",
+                        "same_dates": batch == outlook.crop_dates,
+                        "same_expected": expected
+                        == {d.name: d.expected for d in outlook.crop_dates},
+                        "extra_steps": outlook.fan.shape[1] - h,
+                        "largest_fan_gap": float(gap.max()) if gap.size else 0.0,
+                    }
+                )
     frame = pd.DataFrame(rows)
     frame.to_csv(out / "outlook_check.csv", index=False)
-    print(frame.groupby("events").agg(n=("same_dates", "size"), same=("same_dates", "sum")))
-    print(
-        f"{int(frame['same_dates'].sum())} of {len(frame)} windows give the same dates; "
-        f"largest fan gap {frame['largest_fan_gap'].max():.2g} LAI ({time.time() - started:.0f} s)"
+    table = frame.groupby(["steps", "events"]).agg(
+        n=("same_dates", "size"),
+        same_dates=("same_dates", "sum"),
+        same_expected=("same_expected", "sum"),
+        largest_fan_gap=("largest_fan_gap", "max"),
     )
+    print(table.to_string(float_format=lambda v: f"{v:.2g}"))
+    print(f"{len(drawn)} windows in {time.time() - started:.0f} s")
 
 
 if __name__ == "__main__":
