@@ -187,6 +187,35 @@ Open: P8's pixel curves, and so its scores, contain readings from after the fore
 the live map does not, but holds the last clear value where the v2 fit had a gap. Numbers
 and the one fix for both are in ADR-0016; it needs a rerun of P8.
 
+## P8c — P8 again, on curves without readings from after the forecast date
+
+Status: doing (2026-12-19).
+
+Found in P8b. `pixel_series._on_point_grid` interpolated every pixel and field-mean curve
+over the whole record, before the window is cut at the forecast date. The steps after the
+last clear scene then leaned towards the next scene, after the forecast date, and TiRex-2
+read them. Affected in P8: the curves `v2_pixel` runs on, the field-mean curves the field
+forecast runs on, and the 117 wheat sites in the fit of P8's field model
+(`data/pixel_fields/wheat`: all 16904 unobserved steps filled). Not affected: the ten
+point-series datasets (no unobserved step filled), so v2's own numbers stand.
+
+Fixed before the run, and not changed after it:
+
+- P8's rule (da3a75c, `docs/research/pixel-forecast.md`) is applied unchanged: the same
+  three conditions, sites, fit seasons 2019–2023, test seasons 2024–2026, settings and
+  seeds.
+- The only change is that an unobserved step stays empty, as in a point series. The
+  test seasons 2024–2026 are scored a second time only because of this bug.
+- All results are reported whichever way they go, old beside new: the three conditions,
+  the verdict per crop, `v2_pixel` against `pixel_sub`, leave-field-out.
+- The map keeps running v2 on every pixel (ADR-0016) whatever comes out. If v2 per pixel is
+  no longer better inside the field, the user decides again.
+
+Steps: tests, then the fix; every consumer of these curves checked, the live map included
+(its stored maps are not served any more); field means rebuilt into
+`data/pixel_fields_p8c/wheat`; runs into `data/experiments/p8c_field_model` and
+`p8c_pixel`. Nothing of P8 is overwritten.
+
 ## P9 — Forecast map endpoint
 
 `POST /api/forecast-map`: field geometry and forecast date; the 10 m grid, each interior
