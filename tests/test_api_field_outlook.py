@@ -58,10 +58,10 @@ def _post(request: ForecastRequest) -> dict:
     return response.json()
 
 
-#: The shipped alert rule's test-season scores, `docs/research/v3-experiments.md`, T9
-#: (after T17): precision 0.185, recall 0.451, lead 79 days, 1.26 times as often right
+#: The shipped alert rule's test-season scores, `docs/research/v3-experiments.md`, T16
+#: (the shipped fit): precision 0.174, recall 0.476, lead 81 days, 1.19 times as often right
 #: as fields picked at random.
-PRECISION, RECALL, LEAD_DAYS, LIFT = 0.185, 0.451, 79, 1.26
+PRECISION, RECALL, LEAD_DAYS, LIFT = 0.174, 0.476, 81, 1.19
 
 
 def test_a_usual_field_gets_its_crop_dates_an_inactive_alert_and_no_events(soybean):
@@ -100,7 +100,7 @@ def test_a_field_below_its_band_raises_the_alert_with_since_when(soybean):
     assert "4 July" in alert["note"]
     # It reads as a hint first, with what it is worth against chance (user, 2026-12-19).
     assert alert["note"].startswith("A hint, not a finding")
-    assert "1.26 times" in alert["note"]
+    assert "1.19 times" in alert["note"]
 
 
 def test_after_a_harvest_the_api_says_the_season_has_ended(soybean):

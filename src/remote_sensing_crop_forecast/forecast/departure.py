@@ -105,11 +105,12 @@ class AlertSkill:
 
 
 #: The skill of the shipped rule (`AlertRule()`): `docs/research/v3-experiments.md`,
-#: T9, rescored after T17 on the test seasons. The one place these numbers live in
-#: code; the API sends them with every alert and the explorer reads them from there.
-#: It ships as a hint with these numbers next to it (user, 2026-12-19).
+#: T16, the rule chosen in T9 scored on the test seasons with the shipped fit. The one
+#: place these numbers live in code; the API sends them with every alert and the explorer
+#: reads them from there. It ships as a hint with these numbers next to it (user,
+#: 2026-12-19).
 SHIPPED_SKILL = AlertSkill(
-    precision=0.185, recall=0.451, lead_days=79, lift=1.26, seasons="2024-2026"
+    precision=0.174, recall=0.476, lead_days=81, lift=1.19, seasons="2024-2026"
 )
 
 
