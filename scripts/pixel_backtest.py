@@ -29,6 +29,12 @@
    * the gap between fit and test: the deviation error (`dev_mae`, relative to the
      field mean) on the rows each model was fitted on against the test seasons.
 
+Curves are read as the season model was fitted on: despiked per pixel, contexts with
+scenes up to the forecast date and truths with the whole record (`quality.as_of`), and a
+reading counts for the season of the crop in the ground (`pixel_series.season_of`). Both
+models passed in must have been fitted on series with `*_as_of` columns, and the field
+means built by the same code.
+
 Writes `pixels.csv` (one row per field, season, date and method), `summary.csv`
 (gains with bootstrap intervals over fields), `levels.csv` (each method's mean error,
 every field weighing the same) and `gap.csv` (fit against test).

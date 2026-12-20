@@ -67,3 +67,18 @@ points they contribute −5.2 % on LAI and −3.9 % on NDVI, consistently. The s
 sample also made the model look 2x worse than the Swiss benchmark when the real gap
 is 14 %, and made calibration look poor (0.59) when it is fine (0.81). Nothing below
 roughly a hundred windows across several regions should be treated as a result here.
+
+## Amendment, 2026-12-20: contexts as of the forecast date, and what the headline includes
+
+**Contexts hold what was known on the forecast date**, truths the whole record
+([ADR-0005](0005-reject-atmospheric-spikes-preserve-management-steps.md), amendment). A
+test changes and removes every scene after an origin and requires the same context
+(`tests/test_forecast_dataset.py`).
+
+**The headline backtest calls the forecaster without the events.** It scores every date of
+the season to the calendar's season end, so it includes forecasts the app does not make:
+of the 25,151 test forecasts on the fields v2 was scored on, 15.3 % were made after a
+detected harvest, for which the app serves no forecast, and 4.2 % after a detected cut,
+from which the app restarts and the backtest does not (56 % of the grassland forecasts).
+On the three named dates it is 3.8 % and 2.4 % (42 % of grassland). The events are scored
+apart, the restart against no restart (ADR-0014, ADR-0016).

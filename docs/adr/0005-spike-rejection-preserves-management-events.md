@@ -56,3 +56,17 @@ Setting the threshold at retrieval noise means small contaminations pass. That i
 deliberate: with LAI retrieval RMSE around 1.0, a smaller threshold cannot separate
 contamination from ordinary scatter and would start deleting real observations, which
 are already scarce.
+
+## Amendment, 2026-12-20: what a forecaster may know
+
+A scene is judged by its successor too, so a series filtered over its whole record has
+used, for the last scene before a forecast date, a scene from after it. Until v3 the fit
+and the scores of every model were made that way, v1's and v2's published ones included;
+the app did not filter the running season at all.
+
+One rule now holds for the fit, the backtests and the app (`quality.as_of`): **a context is
+filtered with scenes up to the forecast date only**, so its last scene has no successor
+and stays. A stored series carries beside each filtered value the one known at the end of
+its step (`*_as_of`). **Truths stay filtered with the whole record**, the same for every
+model and baseline, and so do the calendars' curves, which come from finished fit seasons.
+The alert, crop dates and events of a date are read from the series as known on it.

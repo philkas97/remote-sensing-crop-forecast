@@ -47,6 +47,7 @@ uv run python scripts/build_sites.py sample      # v3: draw sites + their crop r
 uv run python scripts/build_sites.py collect     # v3: fetch each site's whole span
 uv run python scripts/build_sites.py --out-dir data/wheat sample --groups winter_cereal \
     --snar-codes 138 --stratum wheat --reference-years 2025 2026   # v4: one Kulturart
+uv run python scripts/rebuild_series.py rebuild sites wheat   # series again from the pixel cache, with the as-of columns, into data/asof
 uv run python scripts/drought_index.py weather   # water balance per point, 2018-2026
 uv run python scripts/drought_index.py vegetation  # NDMI/NDVI anomaly (Sentinel-2)
 uv run python scripts/backtest.py         # TiRex-2 vs baselines
@@ -155,6 +156,10 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 - **Never evaluate a forecaster without baselines.** Vegetation curves are smooth and
   autocorrelated, so persistence is strong. A model reported alone can look good while
   adding nothing. `backtest()` includes them by default; do not turn that off.
+- **A context knows only its own past.** A stored series is despiked with the whole
+  record, which lets the scene after a forecast date judge the last one before it. Contexts
+  are read through `quality.as_of` (`*_as_of` columns); truths keep the whole record
+  (ADR-0005, amendment).
 - **Fit scalers on the context, never the horizon.** Anything else leaks the answer
   and produces a backtest that looks excellent and predicts nothing.
 - **Split by season and point, never at random.** Sliding windows overlap, so a

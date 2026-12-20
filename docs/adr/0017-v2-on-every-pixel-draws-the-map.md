@@ -71,3 +71,16 @@ do not differ significantly.
   the figures above were measured with the v2 fit. A refit changes the model's fingerprint,
   which is part of a stored map's key, so an older model's maps are never served on.
 - Measured on wheat sites and the crops in their rotation only.
+
+## Amendment, 2026-12-20: which season, which scenes, and when there is no map
+
+- **A date belongs to the season of the crop in the ground.** Until then every date from
+  1 August on counted as the next season's, so maize, soybean, beet, potato and grassland
+  were mapped for a season that had not begun, and their August readings were taken from
+  next year's parcel. Now this year's season lasts to the end of its crop's calendar; a
+  winter crop sown in autumn belongs to the next.
+- **A scene of the forecast date is in the context**, as in the field forecast, and every
+  pixel's curve is filtered like the point series the model was fitted on (ADR-0005).
+- **No map after a cut or a harvest** read on the mean of the interior pixels. After a cut
+  the field forecast restarts; pixel forecasts that did have not been scored, so the map is
+  refused with the reason rather than drawn from the uncut sward.

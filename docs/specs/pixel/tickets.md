@@ -238,6 +238,32 @@ Done so far:
   `pixel_backtest._v2_on_pixels` to the fourth decimal. The browser check passed
   (`data/experiments/p8c/map.png`, `map_pixel.png`).
 
+Changed on 2026-12-20, before any run (review of v3):
+
+- **August readings.** Readings from 1 August on were taken from the next season's parcel,
+  so the truths of maize, soybean, beet, potato and grassland in August and September came
+  from the wrong interior pixels, or from none. `pixel_series.season_of` now asks the crop's
+  calendar; `pixel_backtest.py` takes its truths, standings and curves from it.
+- **Despiking.** Pixel and field-mean curves were not despiked at all, unlike the point
+  series v2 was fitted on. They are now, per curve: contexts with scenes up to the forecast
+  date, truths with the whole record (ADR-0005, amendment).
+- **Context.** The deviation features stopped one 5-day step before the windows of the field
+  forecast and of `v2_pixel` did when the forecast date lay off the grid. Both now end with
+  the step before the first grid step on or after the date.
+
+So before the runs the field means must be built again with this code into a new folder
+(`build_field_means.py --pixels data/pixels/wheat --sites data/asof/wheat --out
+data/pixel_fields_asof/wheat`; `data/pixel_fields_p8c` has neither change), and the driver's
+arguments change:
+
+- field model: `--sites data/asof/sites data/pixel_fields_asof/wheat data/asof/extra_legume
+  data/asof/extra_oilseed data/asof/extra_root_crop data/asof/extra_spring_cereal`
+  (`crop_backtest.py` refuses series without the `*_as_of` columns), into new `--out-dir`
+  and `--results-dir`;
+- pixel run: `--sites data/asof/wheat`, the new field model, and `--v2-model
+  data/experiments/v3_final_asof/base/scored_model.json`, v2's method fitted on as-of
+  contexts, instead of `p8/v2_scored_model.json`.
+
 Open: the two runs (`data/experiments/p8c/p8c_driver.sh`, written and not started), then the
 write-up with old against new in `docs/research/pixel-forecast.md` and ADR-0017.
 
