@@ -25,8 +25,8 @@ Model changes, gain in MAE over the model before [95 %]:
 Products:
 
 - Restart after a cut: +1.6 % [0.4, 2.9]. Restart after a re-sowing: −85 %.
-- Crop dates with a range, and a departure alert that is right 1.26 times as often as
-  chance.
+- Crop dates with a range, and a departure alert that is right 1.19 times [1.01, 1.36] as
+  often as chance with the shipped fit (1.26 with v2's).
 
 ## Decision
 

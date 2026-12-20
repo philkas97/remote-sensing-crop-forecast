@@ -22,7 +22,7 @@ Integration branch: `v3/practical`.
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | done (2026-12-19: no significant gain, +0.2 % [−0.2; 0.6]; not shipped, v2 without the adapter stays) |
 | T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (64 top-up pulse fields collected; gaps being filled, see T16) |
-| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | doing |
+| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | done (2026-12-20: 203 new fields ship, +0.7 % [0.1; 1.2]; spring cereals −2.2 %) |
 
 Rules for every ticket:
 
@@ -252,7 +252,7 @@ latest), `alert` (active, since, below_edge, precision, recall, lead_days, note)
 `season_ended` (the harvest date; the fan is then empty and the note says the season
 has ended). Re-sowing and unexplained drop come as events with reaction `flag` and a
 "check the field" sentence in the note. The alert's test-season skill lives once in
-code, `departure.SHIPPED_SKILL` (T9 after T17: 0.185, 0.451, 79 days); the API sends
+code, `departure.SHIPPED_SKILL` (T9 after T17: 0.185, 0.451, 79 days; with T16's fit 0.174, 0.476, 81 days); the API sends
 it with every alert and the explorer shows the server's note. The precompute file
 needed no change (format 1 already held the fields); a served outlook carries the
 same fields as a live one. The explorer sends `parcel_id` for the field mean (not
@@ -296,7 +296,7 @@ its verdict.
 
 Data gaps (found 2026-12-19): of the 203 new fields 6 have no series (Sentinel-2 search failed) and about 45 lack Open-Meteo weather (HTTP 429); about 20 lack SoilGrids. `data/extra_v3_fill.sh` (log `extra_v3_fill.log`) refetches them with one worker and an hour between rounds; the series before the fill are in each dataset's `before_fill/`. The runs with the new fields start only after the log says "all complete" or the remaining gaps are named in the report.
 
-From T9, decided by the user on 2026-12-19: the departure alert ships, worded as a hint everywhere, with its numbers next to it (precision 0.19 [0.15; 0.23], recall 0.45 [0.37; 0.53], lead 79 days, lift 1.26 after T17). Its chosen rule (30 % edge, 3 scenes) sits at the edge of the search grid.
+From T9, decided by the user on 2026-12-19: the departure alert ships, worded as a hint everywhere, with its numbers next to it (precision 0.19 [0.15; 0.23], recall 0.45 [0.37; 0.53], lead 79 days, lift 1.26 after T17, the figures the decision was made on; with the shipped fit 0.17, 0.48, 81 days, 1.19 [1.01; 1.36]). Its chosen rule (30 % edge, 3 scenes) sits at the edge of the search grid.
 
 From T6: the user accepted the labels as a whole but gave no per-case verdicts; some fields cannot be read from the curve at all. Report detection also on high- and medium-confidence labels only, and say that one labeller made them.
 
@@ -306,10 +306,12 @@ From T11: since 2023 peas are SNAR 213/214 and field beans 211, and no crop grou
 
 From T7: restart after re-sowing is significantly worse (−85 %, 8 field-seasons) and its detection finds 0 of 17; it must not ship as a restart. Unexplained drops: 2 of 15 detected. A learned detector for these two types is due under Q14, but 17 and 15 labels cannot train one; decide with the user.
 
-The shipped model: fitted on all origins with the extra fields (data rule), the band
-method from T3, the fine-tune only if T15 passed, the productivity index only if T10
-passed. README results at all origins and old origins, the products and their metrics,
-"Where it fails" updated; CHANGELOG; `v3-experiments.md` complete; ADR statuses.
+The shipped model, as the tickets came out: v2's method with the new pulse codes and the
+203 new fields in the fit (data rule). It is fitted on v2's three named origins per crop,
+because T2 failed, with v2's band, because T3 failed, without the adapter (T15) and
+without the productivity index (T10). README results on all and on the old origins, the
+products and their metrics, "Where it fails" updated; CHANGELOG; `v3-experiments.md`
+complete; ADR statuses, ADR-0016. The forecast map is documented on the pixel branch (P11).
 
 Done when: all of the above is committed and the user has the summary. No push.
 

@@ -5,7 +5,7 @@ Given **any point in Austria and any date**, the project assembles satellite spe
 weather, soil and crop-type data into a time series, and forecasts that series forward
 with TiRex-2.
 
-## Project state (v2.0.0)
+## Project state (v2.0.0, v3 in progress)
 
 1. Data collection — point and whole-field queries over all four data domains. ✅
 2. Time-series assembly + vegetation indices and LAI/FAPAR/FCOVER. ✅
@@ -19,9 +19,10 @@ with TiRex-2.
    season model (ADR-0009, ADR-0011). 🔬
 
 v2 fitted the same model on more data (2022, extra sites, 13 crops); every new
-feature tried for it ships switched off as a feature group (ADR-0010, ADR-0012).
-`docs/research/v2-experiments.md` is the record; a new input ships only by the rule
-there.
+feature tried for it ships switched off as a feature group (ADR-0010, ADR-0012). v3
+refits it on 203 more fields and puts the field outlook around it: events, crop dates,
+the departure alert as a hint (ADR-0015, ADR-0016). `docs/research/v2-experiments.md`
+and `v3-experiments.md` are the record; a new input ships only by the rules in ADR-0014.
 
 The shipped season model is `src/remote_sensing_crop_forecast/forecast/crop_season_model.json`,
 written by `scripts/crop_backtest.py`; regenerate it there, never by hand. Its scores
@@ -49,7 +50,7 @@ uv run python scripts/build_sites.py --out-dir data/wheat sample --groups winter
 uv run python scripts/drought_index.py weather   # water balance per point, 2018-2026
 uv run python scripts/drought_index.py vegetation  # NDMI/NDVI anomaly (Sentinel-2)
 uv run python scripts/backtest.py         # TiRex-2 vs baselines
-uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps  # every crop: fit, score, ship
+uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps  # every crop: fit, score, ship; the shipped run's flags: README, "Reproducing the results"
 uv run --extra notebooks python scripts/make_figures.py   # README figures (architecture.svg is hand-drawn)
 uv run --extra notebooks python scripts/make_showcase.py   # the README top figure (picked examples) + limitations.png
 uv run rscf season --lat .. --lon .. --date 2025-05-15   # season forecast at a point
@@ -166,10 +167,12 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 - **Every crop gets its own calendar, grouped by timing, not by `CROP_GROUPS`.**
   `oilseed` pools winter rapeseed (harvested July) with soybean (sown May); one
   climatology over both is the average of two crops never green at the same time.
-  Measured over 13 crops and 3416 held-out forecasts (`scripts/crop_backtest.py`,
-  seasons 2024-2026), the season forecaster beats the anchored calendar by 16 %
-  [15, 17] (each test season significant on its own), zero-shot TiRex-2 by 36 % and
-  persistence by 61 %; its 80 % band covers 87 %. A fixed TiRex-2 blend weight per
+  Measured over 13 crops and 25 151 held-out forecasts, one per 5-day step
+  (`scripts/crop_backtest.py --score-all-origins`, seasons 2024-2026), the season
+  forecaster is 14 % [12, 16] better than the anchored calendar (each test season
+  significant on its own), 32 % better than zero-shot TiRex-2 and 61 % better than
+  persistence; its 80 % band covers 85 %. On the 3428 forecasts from the three named
+  dates per crop: 15 % [13, 17]. A fixed TiRex-2 blend weight per
   date had gained only 1.6 %: the gain is in the *correction* (`forecast/correction.py`),
   which reads TiRex-2's two forecasts, the field's earlier seasons against their own
   crops' calendars and its last scenes. Its training rows must stay out of fold (each

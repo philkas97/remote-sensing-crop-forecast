@@ -30,6 +30,8 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | 2 | Neustart nach Ereignissen ([T7](#t7--ereignisse-gegen-die-handlabels)) | Prognose nach Schnitt oder Neuansaat neu gestartet: besser als v2 auf den Fenstern danach? | nach Schnitt **+1,6 %** [0,4; 2,9] (1063 Fenster); nach Neuansaat **−85 %** [−197; −5] (86 Fenster, Soja, Wintergerste, Silomais gesichert schlechter) | Schnitt erfüllt die Fähigkeitsregel; Neuansaat verfehlt sie (Entscheidung in T16) |
 | 3 | Band je Kultur und Vorlauf, auf allen Rasterterminen gefittet ([T3](#t3--ein-band-das-hält)) | Hält das 80-%-Band je Kultur 75–85 % der Wahrheiten? | CRPS alle Termine +0,76 % [0,66; 0,86], alte Termine +0,60 % [0,51; 0,70]; **Silomais gesichert schlechter** (−0,34 %); 4 von 13 Kulturen im Bereich (v2: 4) | **verfehlt** (Methodenregel und Bandkriterium); ausgeliefert bleibt v2s Band |
 | 4 | TiRex-2-Adapter, über die Kulturen geteilt ([T15](#t15--tirex-2-adapter-über-die-kulturen-geteilt)) | Macht ein auf den Fit-Saisonen trainierter Adapter die Saisonprognose besser als v2? | alle Termine +0,2 % [−0,2; 0,6], alte Termine +0,1 % [−0,4; 0,5]; 2024 **+1,4 %**, 2025 **−0,9 %** gesichert schlechter; keine Kultur gesichert schlechter | **verfehlt** (Merkmalsregel: kein gesicherter Gewinn); ausgeliefert bleibt TiRex-2 ohne Adapter |
+| 5 | Ackerbohnen und Erbsen unter den Codes ab 2023 ([T16](#endläufe-neue-codes-und-neue-felder)) | v2 neu gefittet auf der neuen Zuordnung (T17): wie v2? | alle Termine −0,00 % [−0,01; 0,00], alte Termine 0,00 % [−0,01; 0,01]; 12 Testprognosen der Hülsenfrüchte mehr | **erfüllt** (Datenregel); Basis für Zeile 6 |
+| 6 | 203 neue Felder im Fit ([T16](#endläufe-neue-codes-und-neue-felder)) | Hülsenfrüchte, Kartoffel und Raps nachgesammelt: nicht schlechter auf den alten Feldern? | alle Termine **+0,7 %** [0,1; 1,2], alte Termine **+0,6 %** [0,0; 1,1]; 2025 −0,7 % [−1,5; 0,2] (alte Termine **−0,9 %** gesichert schlechter); **Sommergetreide −2,2 %** [−4,7; −0,3] gesichert schlechter | **erfüllt** (Datenregel); **ausgeliefert** |
 
 ## T2 — Prognose von jedem Tag
 
@@ -657,7 +659,7 @@ Feld, das niedriger startet und sich fängt. Das in-sample-Band der Fit-Saisonen
 **Nach T17 (Neuansaat nur gemeldet), nachgerechnet 2026-12-14 auf denselben Fächern**
 (`after_t17/`): dieselbe Wahl (30 %, 3; F1 0,208), auf den Testsaisonen eine Warnung
 mehr (399): **Präzision 0,185** [0,148; 0,225], **Trefferquote 0,451** [0,374; 0,528],
-**Vorlauf 79 Tage** [74; 83], Lift 1,26 [1,06; 1,45]. Das ist der Stand der ausgelieferten Regel; die Tabellen
+**Vorlauf 79 Tage** [74; 83], Lift 1,26 [1,06; 1,45]. Das ist der Stand der Regel mit v2s Fit (mit dem ausgelieferten: [T16](#produkte-mit-dem-ausgelieferten-fit)); die Tabellen
 oben weichen davon um höchstens 0,6 Prozentpunkte ab.
 
 **Nachrechnen** (Prognosen ~65 min auf MPS, Bewertung ~13 min auf der CPU):
@@ -855,12 +857,147 @@ Ergebnisse: `data/experiments/v3_adapter/compare_{all,named}.csv` (gegen v2),
 
 ## T16 — Letzte Läufe und Auslieferung
 
+### Endläufe: neue Codes und neue Felder
+
+Zwei Läufe, beide mit v2s Methode: gefittet auf den drei benannten Terminen je Kultur
+(T2 verfehlt), Band je Kultur (T3 verfehlt), ohne Adapter (T15 verfehlt), ohne
+Produktivitätsindex (T10 verfehlt). Bewertet auf jedem Rastertermin
+(`--score-all-origins`).
+
+- **Basis**: v2s sechs Datensätze, Ackerbohnen und Erbsen auch unter SNAR 211, 213, 214
+  (T17).
+- **Neue Felder**: dasselbe, dazu die 203 Felder aus T11 und T17 **im Fit**
+  (`--extra-sites`). Verglichen wird auf denselben Testfenstern der 479 alten Felder;
+  die Testfenster der neuen Felder stehen getrennt. Alle 203 Felder sind vollständig, die
+  Lücken in Wetter, Boden und Sentinel-2 wurden vor dem Lauf gefüllt.
+
+**Basis gegen v2.** Auf allen Terminen (25 151 Prognosen, 1143 Feld-Saisonen) −0,004 %
+[−0,010; 0,001], auf den alten (3428) +0,001 % [−0,008; 0,013]: dasselbe Modell.
+Silomais und auf den alten Terminen 2024 liegen mit 0,01 % formal gesichert darunter,
+ohne Bedeutung.
+
+**Neue Felder gegen die Basis**, MAE-Gewinn auf den alten Feldern:
+
+| | alle Termine (n) | Gewinn [95 %] | alte Termine (n) | Gewinn [95 %] |
+|---|---:|---|---:|---|
+| **alle** | 25 151 | **+0,7 %** [0,1; 1,2] | 3428 | **+0,6 %** [0,0; 1,1] |
+| 2024 | 10 026 | **+1,5 %** [0,6; 2,3] | 1361 | **+1,2 %** [0,4; 2,1] |
+| 2025 | 9952 | −0,7 % [−1,5; 0,2] | 1350 | **−0,9 %** [−1,8; −0,1] |
+| 2026 | 5173 | **+1,9 %** [0,7; 3,1] | 717 | **+2,2 %** [0,9; 3,5] |
+| Winterweizen | 7511 | +0,8 % [−0,2; 1,6] | 1077 | +0,7 % [−0,4; 1,7] |
+| Wintergerste | 1291 | **+1,7 %** [0,0; 3,4] | 222 | +2,1 % [−0,3; 4,4] |
+| Roggen-Triticale | 1024 | **+4,0 %** [1,2; 6,7] | 150 | +1,8 % [−1,6; 5,0] |
+| Raps | 701 | +2,2 % [−0,3; 4,7] | 87 | +2,7 % [−0,6; 6,1] |
+| **Sommergetreide** | 850 | **−2,2 %** [−4,7; −0,3] | 120 | −1,2 % [−3,8; 0,8] |
+| Körnermais | 5043 | +0,8 % [−0,2; 1,8] | 651 | +0,5 % [−0,6; 1,6] |
+| Silomais | 1775 | −0,3 % [−1,8; 1,2] | 261 | −0,5 % [−2,2; 1,2] |
+| Soja | 2253 | +1,0 % [−0,9; 2,8] | 291 | −0,3 % [−2,3; 1,5] |
+| Sonnenblume-Kürbis | 1059 | −0,2 % [−2,4; 1,6] | 156 | −0,2 % [−1,9; 1,2] |
+| Zuckerrübe | 1142 | +2,8 % [−1,1; 6,4] | 132 | +3,5 % [−0,1; 6,7] |
+| Kartoffel | 370 | −1,0 % [−5,1; 2,5] | 54 | −0,9 % [−6,3; 2,8] |
+| Hülsenfrüchte | 237 | −1,2 % [−5,9; 1,7] | 33 | −1,5 % [−5,2; 1,8] |
+| Grünland | 1895 | −0,6 % [−2,7; 1,7] | 194 | 0,0 % [−2,2; 2,4] |
+
+CRPS +1,1 % [0,7; 1,6] auf allen, +1,1 % [0,7; 1,6] auf den alten Terminen; keine Kultur
+gesichert schlechter. Abdeckung des 80-%-Bands 0,861 → 0,846 (alte Termine 0,869 →
+0,848): Das Band wird schmaler und rückt an die gemeinten 80 %. Über die Wahrheiten
+gezählt (T3) halten auf allen Terminen 6 von 13 Kulturen 75–85 % (v2: 4).
+
+**Auf den neuen Feldern selbst** (12 041 Prognosen, 554 Feld-Saisonen, 197 Felder) ist
+das Modell 1,9 % [1,0; 2,8] besser als die Basis, die diese Felder nie gesehen hat.
+Winterweizen +4,0 %, Wintergerste +3,4 % und Körnermais +2,1 % gewinnen gesichert,
+keine Kultur verliert gesichert. Gegen den verankerten Kalender +18,2 % [15,7; 20,7].
+
+**Urteil.** Die Datenregel ist erfüllt: gepoolt nicht schlechter, sogar gesichert
+besser. Wie bei 2022 in v2 (Soja −6,4 %, ADR-0012) zählt für Daten das gepoolte
+Ergebnis; Sommergetreide und 2025 sind die Verlierer und stehen in der README. Der
+Zweck der Sammlung, bessere Prognosen für die kleinen Kulturen, ist auf den alten
+Feldern **nicht** belegt: Kartoffel hat statt 26 nun 86 Fit-Kurven, Hülsenfrüchte 150
+statt 68, Raps 117 statt 68, und keine der drei gewinnt gesichert.
+
+**Neue Kopfzahlen** gegen den verankerten Kalender: alle Termine **+14,0 %** [12,3;
+15,5] (2024 +13,8, 2025 +10,2, 2026 +22,9), alte Termine **+15,0 %** [13,4; 16,6]. Die
+Basis kommt auf +14,6 % [12,9; 16,1] und +15,8 % [14,1; 17,4]. Der Abstand schrumpft,
+obwohl die Prognose genauer wird (MAE 0,576 → 0,572), weil der Kalender auf denselben
+neuen Feldern gefittet wird und mehr gewinnt (0,674 → 0,665).
+
+**Ein Fehler in der Auswertung, vor der Entscheidung behoben.** Der Lauf erkannte die
+neuen Felder an ihren auf fünf Stellen gerundeten Koordinaten. `round` und pandas'
+`.round` runden eine 5 an der sechsten Stelle nicht immer gleich, deshalb zählten 14
+neue Felder als alte. `evaluate.at_sites` vergleicht jetzt Abstände. Die Tabellen hier
+sind aus den gespeicherten Fenstern neu gerechnet, die alten Felder haben genau die
+Fenster des Basislaufs. Mit dem Fehler lauteten die Gewinne +0,7 % und +0,6 %, die
+Entscheidung hing nicht daran.
+
+**Nachrechnen** (schwer, je ~2 h auf MPS):
+
+```bash
+OLD="data/sites data/wheat data/extra_legume data/extra_oilseed data/extra_root_crop data/extra_spring_cereal"
+NEW="data/extra_v3_pulses data/extra_v3_pulses_topup data/extra_v3_potato data/extra_v3_rapeseed"
+uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps \
+    --fit-years 2019 2020 2021 2022 2023 --score-all-origins --sites $OLD \
+    --reference-model data/experiments/crop_season_extra/scored_model.json \
+    --out-dir data/experiments/v3_final/base --results-dir data/experiments/v3_final/base/results
+uv run --extra train --extra forecast python scripts/crop_backtest.py --device mps \
+    --fit-years 2019 2020 2021 2022 2023 --score-all-origins --sites $OLD --extra-sites $NEW \
+    --reference-model data/experiments/v3_final/base/scored_model.json \
+    --out-dir data/experiments/v3_final/fields --results-dir docs/results
+```
+
+### Produkte mit dem ausgelieferten Fit
+
+Alle Schwellen bleiben, wie sie auf den Fit-Saisonen gewählt wurden; neu ist nur das
+Modell (Lauf „neue Felder“, gefittet auf 2019–2023). Nicht wiederholt ist der Gewinn nach
+einem Schnitt (T7, +1,6 % mit v2s Fit).
+
+| | v2s Fit | ausgelieferter Fit |
+|---|---|---|
+| Warnung: Präzision | 0,185 [0,148; 0,225] | 0,174 [0,140; 0,211] |
+| Warnung: Trefferquote | 0,451 [0,374; 0,528] | 0,476 [0,402; 0,556] |
+| Warnung: Vorlauf (Median) | 79 Tage [74; 83] | 81 Tage [77; 83] |
+| **Warnung: Lift** | 1,26 [1,06; 1,45] | **1,19 [1,01; 1,36]** |
+| Ernte: MAE, Gewinn gegen den Kalender | 8,0 Tage, +1,0 [0,8; 1,2] | 8,1 Tage, +0,9 [0,7; 1,2] |
+| Ernte: Spanne hält | 0,84 | 0,82 |
+| Reife: MAE, Gewinn | 8,5 Tage, +0,6 [0,3; 0,8] | 8,4 Tage, +0,6 [0,4; 0,9] |
+| Höhepunkt: MAE, Gewinn | 14,3 Tage, +0,4 [0,0; 0,8] | 14,2 Tage, +0,6 [0,3; 1,0] |
+| Schnitt gefunden | 28/36 | 28/36 |
+| Ernte gefunden | 208/248 | 207/248 |
+| Meldeverzug (Median), davon Wolken | 11 Tage, 44 % | 11 Tage, 45 % |
+
+**Die Warnung wird schwächer.** Das Band ist enger, also fallen mehr Felder darunter:
+447 statt 399 Warnungen auf 1114 Feld-Saisonen, 78 davon zu Recht (74 vorher). Der Lift
+liegt noch über 1, aber nur knapp. Je Jahr: 2024 Präzision 0,22 bei 15,7 % schlechten
+Saisonen, 2025 0,05 bei 6,0 %, 2026 0,30 bei 29,3 %; nur 2024 trifft sie deutlich öfter
+als der Zufall. Auf den Fit-Saisonen wählt das Kriterium aus T9 wieder dieselbe Regel
+(30 %, 3; F1 0,221). Der Nutzer hat über die Auslieferung anhand der Zahlen mit v2s Fit
+entschieden.
+
+Bei Körnermais hält die Erntespanne jetzt 0,78 der Daten (0,71 mit v2s Fit), bei einem
+Bias von weiter elf Tagen. Wintergerste 0,77, alle anderen Kulturen mit mehr als fünf
+Prognosen ab 0,82.
+
+**Nachrechnen** (Fächer ~85 min auf MPS, Bewertung ~25 min auf der CPU):
+
+```bash
+M=data/experiments/v3_final/fields/scored_model.json
+OUT=data/experiments/v3_final
+uv run --extra train --extra forecast python scripts/experiments/v3_departure_alert.py \
+    predict --model $M --device mps --out-dir $OUT/alert_fields
+uv run python scripts/experiments/v3_departure_alert.py score --model $M --out-dir $OUT/alert_fields
+uv run --extra train --extra forecast python scripts/experiments/v3_crop_dates.py \
+    fans --seasons test --model $M --device mps --out-dir $OUT/crop_dates_fields
+uv run python scripts/experiments/v3_crop_dates.py dates --seasons test --model $M \
+    --out-dir $OUT/crop_dates_fields
+uv run python scripts/experiments/v3_event_scores.py --model $M --out $OUT/event_scores_fields
+```
+
 ### Abweichungswarnung: als Hinweis ausgeliefert
 
 Entscheidung des Nutzers vom 2026-12-19: Die Warnung (T9) wird in v3 ausgeliefert,
 überall als Hinweis benannt und mit ihren Zahlen daneben: Präzision 0,19 [0,15; 0,23],
 Trefferquote 0,45 [0,37; 0,53], Vorlauf im Median 79 Tage, Lift gegen den Zufall 1,26
-[1,06; 1,45] (Stand nach T17; vor T17 war der Lift 1,24). API und Feldansicht wurden
+[1,06; 1,45] (Stand nach T17; vor T17 war der Lift 1,24). Mit dem ausgelieferten Fit ist
+sie schwächer, siehe [Produkte mit dem ausgelieferten Fit](#produkte-mit-dem-ausgelieferten-fit). API und Feldansicht wurden
 daran angepasst: Der Hinweistext beginnt mit „A hint, not a finding“ und nennt den Lift,
 und die Ansicht zeichnet ihn grau statt in der Farbe für Kritisches.
 

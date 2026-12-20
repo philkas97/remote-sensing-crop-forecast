@@ -1,5 +1,62 @@
 # Changelog
 
+## Unreleased (v3)
+
+v3 makes the forecast usable on any day and derives from it what people decide with. The
+season forecaster keeps v2's method and is fitted on 203 more fields. On v2's test
+fields it is 0.7 % [0.1, 1.2] more accurate than v2 on every forecast date (25 151
+forecasts) and 0.6 % [0.0, 1.1] on v2's three dates per crop (3428). Against the
+anchored crop calendar it gains 14 % [12, 16] on every date and 15 % [13, 17] on the old
+ones. v2 measured the same way gains 15 % [13, 16] and 16 % [14, 17]: the calendar is
+fitted on the new fields too and improved more than the forecast.
+
+### Shipped
+
+- **Field outlook** (`forecast/field_outlook.py`, ADR-0015): one entry point for a field
+  on an as-of date, read by the API, the web app and the weekly precompute.
+  - *Management events*: cuts (found 28 of 36) and harvests (207 of 248) from the curve.
+    A cut restarts the forecast (+1.6 % [0.4, 2.9] MAE afterwards), a harvest ends it.
+    Re-sowings (0 of 17) and unexplained drops (2 of 15) are flagged only.
+  - *Crop dates* for peak, maturity and harvest, each with a range: 0.6 to 0.9 days
+    closer than the calendar (harvest 8.1 days off against 9.0). The harvest range holds
+    82 % of the dates after a wider choice on the fit seasons.
+  - *Departure alert*, **a hint, not a warning to act on**: precision 0.17 [0.14, 0.21],
+    recall 0.48 [0.40, 0.56], 81 days before the season end, 1.19 times as often right as
+    picking fields at random [1.01, 1.36].
+- **Scores on every forecast date**, not only three per crop
+  (`crop_backtest.py --score-all-origins`, `docs/results/crop_season_all_origins.csv`).
+- **203 more fields in the fit**, drawn for peas and field beans, potato and rapeseed.
+  Spring cereals get significantly worse for them (−2.2 % [−4.7, −0.3]) and so does 2025
+  on the old dates (−0.9 % [−1.8, −0.1]). The three crops they were drawn for do not gain
+  significantly. `--extra-sites` scores such fields apart
+  (`docs/results/crop_season_new_fields.csv`).
+- **Peas and field beans under the registry's codes since 2023** (SNAR 211, 213, 214).
+- **Weekly precompute** for known fields (`scripts/precompute_outlooks.py`,
+  `config/known_fields.json`), served by the forecast endpoint.
+- 300 field-seasons labelled for management events, by one labeller, an AI agent
+  (`docs/results/event_labels.csv`).
+
+### Opt-in, off in the shipped model
+
+Each failed its rule (ADR-0014, ADR-0016) and ships as code:
+
+- `--all-origins`: correction and band fitted on every 5-day step, −0.7 % [−1.3, −0.2]
+  on the old dates.
+- A band per crop and lead time fitted on every date: CRPS +0.8 %, but silage maize is
+  worse and no more crops hold their 80 %.
+- `--adapter`: a TiRex-2 fine-tune shared by all crops, +0.2 % [−0.2, 0.6].
+
+### Tried and rejected
+
+- Restarting the forecast after a re-sowing: 85 % worse [5, 197].
+- A productivity index from absorbed radiation: year-to-year r 0.35 for winter wheat and
+  0.45 for grain maize against the official yields; 0.5 was the bar.
+
+### Not done
+
+- Radar for event detection: 44 % of the delay was cloud, the bar was half.
+- A learned detector for re-sown and bare fields.
+
 ## 2.0.0 — 2026-12-14
 
 The season forecaster is 4.8 % [3.6, 5.9] more accurate than v1 on the same held-out
