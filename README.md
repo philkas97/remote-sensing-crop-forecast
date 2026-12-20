@@ -587,13 +587,13 @@ WINTERWEICHWEIZEN (SNAR 138) -> Winter wheat calendar, corrected by TiRex-2 and 
 forecast from 2025-05-15 to 2025-07-31, 115 clear scenes in the history
 
 date             p10     p50     p90   usual   truth
-2025-05-29    1.27    2.91    4.92    3.49    4.49
-2025-06-08    0.93    2.59    4.99    3.11    3.30
-2025-06-18    0.30    1.66    4.34    2.12    2.12
-2025-06-28    0.06    0.57    2.92    0.99    0.65
-2025-07-08    0.12    0.33    1.30    0.52       .
+2025-05-29    1.32    2.96    4.96    3.49    4.49
+2025-06-08    1.04    2.71    5.10    3.11    3.30
+2025-06-18    0.34    1.71    4.38    2.12    2.12
+2025-06-28    0.08    0.59    2.94    0.99    0.65
+2025-07-08    0.09    0.30    1.27    0.52       .
 ...                                            (every 10th day shown)
-season forecast     MAE 0.43  CRPS 0.38  80% coverage 100%
+season forecast     MAE 0.41  CRPS 0.37  80% coverage 100%
 calendar, anchored  MAE 0.28  CRPS 0.36  80% coverage 100%
 persistence         MAE 1.65  CRPS 1.65
 ```
