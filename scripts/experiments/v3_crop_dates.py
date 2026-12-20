@@ -71,7 +71,11 @@ from remote_sensing_crop_forecast.forecast.crop_dates import (
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
-from remote_sensing_crop_forecast.forecast.evaluate import crop_date_errors, load_origin_windows
+from remote_sensing_crop_forecast.forecast.evaluate import (
+    crop_date_errors,
+    load_origin_windows,
+    require_as_of,
+)
 from remote_sensing_crop_forecast.forecast.events import season_start
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.field_outlook import (
@@ -81,6 +85,7 @@ from remote_sensing_crop_forecast.forecast.field_outlook import (
     field_outlook,
 )
 from remote_sensing_crop_forecast.forecast.metrics import QUANTILE_LEVELS
+from remote_sensing_crop_forecast.forecast.quality import as_of as known_as_of
 from remote_sensing_crop_forecast.forecast.season_model import (
     CropSeasonForecaster,
     CropSeasonModel,
@@ -131,6 +136,8 @@ def fans(args: argparse.Namespace, out: Path) -> None:
     forecaster = CropSeasonForecaster(model, TiRexForecaster(device=args.device))
     calendar = CropSeasonForecaster(model, None)
     datasets = [(Path(d) / "series", _sites(Path(d))) for d in args.sites]
+    for series_dir, _ in datasets:
+        require_as_of(series_dir)
     for key in args.crops:
         if key not in model.profiles or (out / f"{key}.npz").exists():
             continue
@@ -191,13 +198,16 @@ def _windows(
     return windows
 
 
-def _meta_and_seasons(
-    windows: list, autumn_sown: bool
-) -> tuple[pd.DataFrame, dict[str, tuple[list[date], np.ndarray]]]:
+#: A field-season's grid, its LAI judged with the whole record (the truth), and as known at
+#: each step's end (what a forecast date read).
+Season = tuple[list[date], np.ndarray, np.ndarray]
+
+
+def _meta_and_seasons(windows: list, autumn_sown: bool) -> tuple[pd.DataFrame, dict[str, Season]]:
     """Per window its field-season and as-of date; per field-season its observed LAI
     from the season start to the horizon end (NaN where no clear scene)."""
     rows = []
-    seasons: dict[str, tuple[list[date], np.ndarray]] = {}
+    seasons: dict[str, Season] = {}
     for window in windows:
         n = window.context_length
         stamps = [t.date() for t in window.timestamps]
@@ -207,10 +217,10 @@ def _meta_and_seasons(
             # Every window of a field-season ends on the same horizon end and reaches
             # back past the season start: any one of them holds the whole season.
             first = season_start(as_of, autumn_sown)
-            context = np.where(window.observed_context > 0, window.target_context[0], np.nan)
-            values = np.concatenate([context, window.target_horizon[0]]).astype(float)
+            assert window.record is not None  # `require_as_of`
             keep = [i for i, day in enumerate(stamps) if day >= first]
-            seasons[unit] = ([stamps[i] for i in keep], values[keep])
+            values, known = window.record[:, keep]
+            seasons[unit] = ([stamps[i] for i in keep], values, known)
         rows.append(
             {
                 "unit": unit,
@@ -267,26 +277,27 @@ def _crop_rows(job: tuple[str, str, str, dict[str, float] | None]) -> pd.DataFra
     with np.load(out / f"{key}.npz") as stored:
         model_fans, calendar_fans = stored["model"], stored["calendar"]
     with (out / f"{key}_seasons.pkl").open("rb") as handle:
-        seasons: dict[str, tuple[list[date], np.ndarray]] = pickle.load(handle)
+        seasons: dict[str, Season] = pickle.load(handle)
 
     truths = {
         unit: {d.name: d.expected for d in observed_crop_dates(days, values, profile)}
-        for unit, (days, values) in seasons.items()
+        for unit, (days, values, _) in seasons.items()
     }
     rows = []
     for i, window in enumerate(meta.itertuples(index=False)):
-        days, values = seasons[window.unit]
+        days, values, known = seasons[window.unit]
         as_of = window.as_of.date()
         k = days.index(as_of) + 1 if as_of in days else sum(day <= as_of for day in days)
         h = int(window.horizon)
         ahead = days[k : k + h]
+        seen = known_as_of(values[:k], known[:k])
         read = {}
         for name, fans_of in (("model", model_fans), ("calendar", calendar_fans)):
             fan = fans_of[i, :, : len(ahead)].astype(float)
             if not np.isfinite(fan).all():
                 read[name] = {}
                 continue
-            found = crop_dates_as_of(days[:k], values[:k], profile, ahead, fan, range_levels=levels)
+            found = crop_dates_as_of(days[:k], seen, profile, ahead, fan, range_levels=levels)
             read[name] = {d.name: d for d in found}
         truth = truths[window.unit]
         for name in sorted(set(truth) | set(read["model"]) | set(read["calendar"])):
@@ -349,7 +360,7 @@ def choose(args: argparse.Namespace, out: Path) -> None:
             if unit not in seasons:
                 unknown += 1
                 continue
-            days, values = seasons[unit]
+            days, values, known = seasons[unit]
             steps = slice(starts[w.window], starts[w.window] + w.horizon_steps)
             scale = step_band_scale(model.band_scales.get(str(key), 1.0), lead[steps])
             own = np.maximum(apply_correction(fan[steps].T, shift[steps], scale), 0.0)
@@ -362,7 +373,7 @@ def choose(args: argparse.Namespace, out: Path) -> None:
                     d.name: d
                     for d in crop_dates_as_of(
                         days[:k],
-                        values[:k],
+                        known_as_of(values[:k], known[:k]),
                         profile,
                         ahead,
                         own[:, : len(ahead)],

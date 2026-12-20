@@ -47,6 +47,24 @@ def test_the_alert_is_replayed_on_stored_fans_and_dated_when_first_raised():
     assert first_alerts(dates, values, {}, _soy_profile(), [two]) == {two: None}
 
 
+def test_the_replay_reads_a_dip_before_the_scene_that_explains_it():
+    # One scene at LAI 1.5 between scenes at 4.0: the whole record strikes it as haze.
+    # On its own day nothing followed it yet, so a rule of one scene is raised then; on
+    # the day after it, the dip is gone.
+    dates = [date(2024, 1, 1) + timedelta(days=5 * i) for i in range(45)]
+    known = np.array([4.0 if d >= date(2024, 6, 1) else np.nan for d in dates])
+    dip = next(i for i, d in enumerate(dates) if d >= date(2024, 7, 1))
+    known[dip] = 1.5
+    record = known.copy()
+    record[dip] = np.nan
+    edges = {t: {0.1: {d: 3.0 for d in dates if d > t}} for t in dates if t >= date(2024, 5, 27)}
+    one, two = AlertRule(edge=0.1, count=1), AlertRule(edge=0.1, count=2)
+
+    raised = first_alerts(dates, record, edges, _soy_profile(), [one, two], known=known)
+
+    assert raised == {one: dates[dip], two: None}
+
+
 def test_the_truth_is_the_lowest_tenth_of_the_crops_fit_seasons():
     # Wheat's fit seasons sum to 1 ... 10: the 10th percentile is 1.9. Maize's to
     # 11 ... 20: 11.9. The cut is set on the fit seasons and applied to the test ones.

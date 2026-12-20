@@ -225,6 +225,20 @@ def test_a_harvest_behind_clouds_is_detected_late_and_the_clouds_are_most_of_the
     )
 
 
+def test_an_event_is_detected_on_the_series_as_it_was_known_that_day():
+    # Bare on 23 and 28 August, then a scene at 3.0 on 2 September: the whole record
+    # strikes 28 August as haze, but on that day it confirmed the harvest.
+    after = {"2024-08-23": 0.4, "2024-08-28": 0.4, "2024-09-02": 3.0, "2024-09-07": 0.4}
+    dates, known = _soy_field("2024-09-12", after | {"2024-09-12": 0.4})
+    record = known.copy()
+    record[dates.index(date(2024, 8, 28))] = np.nan
+    profile = _soy_model().profiles["soybean"]
+
+    online = first_detection(dates, record, profile, "harvest", date(2024, 8, 23), 10, known=known)
+
+    assert online == date(2024, 8, 28)
+
+
 def _delays(rows: list[tuple[str, int, int]]) -> pd.DataFrame:
     return pd.DataFrame(
         [(f"sites/f{i}/2024", kind, d, g) for i, (kind, d, g) in enumerate(rows)],

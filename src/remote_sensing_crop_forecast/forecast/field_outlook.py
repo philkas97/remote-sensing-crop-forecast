@@ -31,6 +31,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from remote_sensing_crop_forecast.forecast import quality
 from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
 from remote_sensing_crop_forecast.forecast.correction import field_memory
 from remote_sensing_crop_forecast.forecast.crop_dates import CropDate, read_crop_dates
@@ -72,7 +73,10 @@ class FieldSeries:
     """A field's observed series on a regular grid of `OutlookSettings.step_days`.
 
     `values` is `None` or NaN where no clear scene fell into the step: that is the
-    observation mask. `covariates` are `(len(covariate_names), len(dates))` on the
+    observation mask. `known` is each step's value as known at its own end, for a series
+    whose haze spikes were struck with later scenes (`quality.as_of`): an outlook as of an
+    earlier step then sees what was known on that step. Without it `values` are taken as
+    they are on every date. `covariates` are `(len(covariate_names), len(dates))` on the
     same grid (weather and soil, `correction.SITE_COVARIATES` and the feature groups'
     columns), or `None`.
     """
@@ -83,6 +87,7 @@ class FieldSeries:
     covariate_names: tuple[str, ...] = ()
     latitude: float = 0.0
     longitude: float = 0.0
+    known: Sequence[float | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -294,11 +299,15 @@ def _as_of(
         raise ValueError(f"as-of date {as_of} lies before the series starts")
     if any(later - earlier != step for earlier, later in pairwise(dates)):
         raise ValueError(f"the series is not on a regular {step.days}-day grid")
-    values = np.array([np.nan if v is None else v for v in series.values], dtype=float)
+    values = _floats(series.values)
     covariates = series.covariates
 
     keep = sum(1 for day in dates if day <= as_of)
     dates, values = dates[:keep], values[:keep]
+    if series.known is not None:
+        if len(series.known) != len(series.values):
+            raise ValueError("known and values must have equal length")
+        values = quality.as_of(values, _floats(series.known)[:keep])
     covariates = None if covariates is None else covariates[:, :keep]
     extra = (as_of - dates[-1]).days // step.days
     if extra:
@@ -307,6 +316,10 @@ def _as_of(
         if covariates is not None:
             covariates = np.hstack([covariates, np.full((covariates.shape[0], extra), np.nan)])
     return dates, values, covariates
+
+
+def _floats(values: Sequence[float | None]) -> np.ndarray:
+    return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
 def _steps_to_season_end(

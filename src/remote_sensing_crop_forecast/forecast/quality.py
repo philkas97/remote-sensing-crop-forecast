@@ -27,6 +27,14 @@ relation to how much the surrounding points differ among themselves*. A textbook
 Hampel filter on the raw values cannot make this call, and on a steeply growing
 canopy it also suffers masking — the outlier inflates the very deviation estimate
 meant to catch it.
+
+**What a forecaster may know.** The shape test needs the scene *after* a point, so a
+series despiked over its whole record has used, for the last scene before any date, a
+scene from after that date. On that date the last scene has no successor and stays.
+Every judgement depends on the two neighbours only, so a record needs one number more
+per grid step to be read as of any date: the step's value as known at its own end
+(`known_at_step_end`). `as_of` puts the two together. Contexts are read that way in the
+fit, the backtests and the app; truths keep the whole record, the same for every model.
 """
 
 from __future__ import annotations
@@ -157,4 +165,45 @@ DEFAULT_MIN_DEVIATION = {
     "ndmi": 0.08,
 }
 
-__all__ = ["DEFAULT_MIN_DEVIATION", "despike", "despike_frame", "spike_mask"]
+#: A despiked column's twin in a feature frame: the step's value as known at its end.
+AS_OF_SUFFIX = "_as_of"
+
+
+def known_at_step_end(values: np.ndarray, cleaned: np.ndarray, steps: np.ndarray) -> np.ndarray:
+    """`cleaned` (the despiked scenes) with each grid step's last scene put back.
+
+    `steps` is each scene's grid step, non-decreasing. At the end of a step its last scene
+    has no successor yet, so nothing has been able to call it a spike.
+    """
+    known = np.array(cleaned, dtype=float, copy=True)
+    finite = np.flatnonzero(np.isfinite(values))
+    if finite.size:
+        own = np.asarray(steps)[finite]
+        last = finite[np.append(own[1:] != own[:-1], True)]
+        known[last] = np.asarray(values, dtype=float)[last]
+    return known
+
+
+def as_of(values: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """A series on its grid as it was known at the end of its last step.
+
+    `values` holds the steps judged with every scene of the record, `known` each step's
+    value at its own end. They can differ in the last step with a scene only: every
+    earlier scene has its successor by then.
+    """
+    out = np.array(values, dtype=float, copy=True)
+    seen = np.flatnonzero(np.isfinite(known))
+    if seen.size:
+        out[seen[-1]] = known[seen[-1]]
+    return out
+
+
+__all__ = [
+    "AS_OF_SUFFIX",
+    "DEFAULT_MIN_DEVIATION",
+    "as_of",
+    "despike",
+    "despike_frame",
+    "known_at_step_end",
+    "spike_mask",
+]

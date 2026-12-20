@@ -12,8 +12,9 @@ the fit seasons 2019-2023 and the test seasons 2024-2026, forecasts each with v2
 scored model (`crop_season_extra/scored_model.json`, fitted on 2019-2023) and keeps
 the fans, one file per crop, under `data/experiments/v3_departure_alert/fans/`. With
 each field-season goes its observed LAI series from the crop season's start
-(`events.season_start`) to the season end, read off its earliest window: the
-context where it was observed, then the horizon truth.
+(`events.season_start`) to the season end, read off its earliest window: judged with
+the whole record, and as known at each step's end (`ForecastWindow.record`). The truth is
+read from the first, the replayed rule from both, as each as-of date knew the series.
 
 `score` replays the alert on every as-of grid step of every field-season through
 `departure.first_alert` (the field outlook's rule, `read_departure`, on the stored
@@ -50,6 +51,7 @@ from remote_sensing_crop_forecast.forecast.evaluate import (
     alert_scores,
     departure_truth,
     first_alerts,
+    require_as_of,
 )
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import QUANTILE_LEVELS
@@ -101,6 +103,8 @@ def _predict(args: argparse.Namespace) -> None:
     model = CropSeasonModel.load(args.model)
     forecaster = CropSeasonForecaster(model, TiRexForecaster(device=args.device))
     datasets = [(Path(d) / "series", cb._sites(Path(d))) for d in args.sites]
+    for series_dir, _ in datasets:
+        require_as_of(series_dir)
     spec = FeatureSpec(
         targets=("lai",),
         past_covariates=window_covariates(()),
@@ -169,11 +173,10 @@ def _forecast(
             or window.timestamps[window.context_length] < held.timestamps[held.context_length]
         ):
             earliest[unit] = window
-    units, starts, values = [], [], []
+    units, starts, values, knowns = [], [], [], []
     for unit, window in earliest.items():
-        context = np.where(window.observed_context > 0, window.target_context[0], np.nan)
-        horizon = np.where(window.observed_horizon > 0, window.target_horizon[0], np.nan)
-        full = np.concatenate([context, horizon])
+        assert window.record is not None  # `require_as_of`
+        full, known = window.record
         stamps = window.timestamps
         origin = stamps[window.context_length].date()
         first = date(origin.year - 1, 10, 1) if calendar.autumn_sown else date(origin.year, 1, 1)
@@ -181,16 +184,22 @@ def _forecast(
         units.append(unit)
         starts.append(str(stamps[keep][0].date()))
         values.append(full[keep].astype(np.float32))
+        knowns.append(known[keep].astype(np.float32))
     longest_series = max(len(v) for v in values)
-    padded = np.full((len(values), longest_series), np.nan, dtype=np.float32)
     lengths = np.array([len(v) for v in values])
-    for i, v in enumerate(values):
-        padded[i, : len(v)] = v
+
+    def padded(rows: list[np.ndarray]) -> np.ndarray:
+        out = np.full((len(rows), longest_series), np.nan, dtype=np.float32)
+        for i, v in enumerate(rows):
+            out[i, : len(v)] = v
+        return out
+
     series = {
         "series_unit": np.array(units),
         "series_start": np.array(starts),
         "series_length": lengths,
-        "series_values": padded,
+        "series_values": padded(values),
+        "series_known": padded(knowns),
     }
     return rows, series
 
@@ -203,7 +212,7 @@ SPEC_RULE = AlertRule(0.1, 2)
 #: end for its LAI sum to be a truth.
 MIN_OBSERVED_SHARE = 0.25
 #: Columns of the field-season frame that are not written out.
-_HEAVY = ["edges", "dates", "values"]
+_HEAVY = ["edges", "dates", "values", "known"]
 
 
 def _score(out_dir: Path, model: CropSeasonModel) -> None:
@@ -252,7 +261,7 @@ def _first_alerts(
     row: Any, model: CropSeasonModel, rules: tuple[AlertRule, ...]
 ) -> dict[AlertRule, date | None]:
     profile = model.profiles[row.crop]
-    return first_alerts(row.dates, row.values, row.edges, profile, list(rules))
+    return first_alerts(row.dates, row.values, row.edges, profile, list(rules), known=row.known)
 
 
 def _field_seasons(out_dir: Path) -> pd.DataFrame:
@@ -269,6 +278,7 @@ def _field_seasons(out_dir: Path) -> pd.DataFrame:
         for j, unit in enumerate(stored["series_unit"].tolist()):
             start = date.fromisoformat(str(stored["series_start"][j]))
             values = stored["series_values"][j, : stored["series_length"][j]].astype(float)
+            known = stored["series_known"][j, : stored["series_length"][j]].astype(float)
             dates = [start + STEP * i for i in range(len(values))]
             season = int(unit.rsplit("/", 1)[1])
             end = date(season, *calendar.horizon_end)
@@ -301,6 +311,7 @@ def _field_seasons(out_dir: Path) -> pd.DataFrame:
                     "forecasts": len(edges),
                     "dates": dates,
                     "values": values,
+                    "known": known,
                     "edges": edges,
                 }
             )

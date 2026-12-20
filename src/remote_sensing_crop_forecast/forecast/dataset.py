@@ -22,7 +22,13 @@ import pandas as pd
 from remote_sensing_crop_forecast.collect import observations_to_frame, weather_to_frame
 from remote_sensing_crop_forecast.drought import hargreaves_et0, penman_monteith_et0, wind_at_2m
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
-from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, despike_frame
+from remote_sensing_crop_forecast.forecast.quality import (
+    AS_OF_SUFFIX,
+    DEFAULT_MIN_DEVIATION,
+    as_of,
+    despike_frame,
+    known_at_step_end,
+)
 from remote_sensing_crop_forecast.models import PointBundle
 from remote_sensing_crop_forecast.sampling import DROUGHT_CROP_GROUPS
 from remote_sensing_crop_forecast.sources.crop import crop_group
@@ -93,6 +99,12 @@ class ForecastWindow:
     #: (`correction.field_memory`) — a rotation field's maize year says nothing
     #: against the wheat calendar.
     crop_history: Mapping[int, str] | None = None
+
+    #: The first target over context and horizon, not interpolated, `(2, context_length +
+    #: horizon)`: judged with every scene of the record, and as known at each step's end
+    #: (`quality.as_of` reads the two as of any step). `None` for a frame without as-of
+    #: columns. For replaying what was known on later dates; never a model input.
+    record: np.ndarray | None = None
 
     #: Free-form tag carried through to the score rows. Empty for a sliding window,
     #: which has nothing to say about itself beyond its start date; set by
@@ -284,6 +296,11 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     Canopy variables are binned onto the grid and weather is aggregated onto the same
     bins, mirroring `collect.build_growth_series` but keeping every column rather
     than a single index, because which column is a target is the caller's choice.
+
+    The canopy variables are despiked over the whole record, which is what a truth is
+    read from. Beside each stands its `*_as_of` twin, the step's value as known at its
+    end (`quality.known_at_step_end`), and `observed_as_of`: a context takes its last
+    scene from there (`context_as_of`).
     """
     observations = observations_to_frame(bundle, usable_only=True)
     if observations.empty:
@@ -292,6 +309,7 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     numeric = observations.select_dtypes(include=[np.number])
     numeric.index = pd.DatetimeIndex(numeric.index).tz_localize(None)
 
+    raw = numeric
     if spec.despike:
         # Before binning: at native acquisition spacing a spike sits between two good
         # observations, whereas after binning it can be the only value in its bin and
@@ -308,6 +326,16 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     # real cloud-free acquisition existed rather than where a value happens to be.
     reference = spec.targets[0] if spec.targets[0] in binned else binned.columns[0]
     binned["observed"] = binned[reference].notna().astype(float)
+    if spec.despike:
+        steps = binned.index.searchsorted(raw.index, side="right")
+        known = numeric.copy()
+        for column in (c for c in DEFAULT_MIN_DEVIATION if c in numeric.columns):
+            known[column] = known_at_step_end(
+                raw[column].to_numpy(float), numeric[column].to_numpy(float), steps
+            )
+            binned[f"{column}{AS_OF_SUFFIX}"] = known[column].resample(spec.freq).mean()
+        seen = known[reference].resample(spec.freq).mean()
+        binned[f"observed{AS_OF_SUFFIX}"] = seen.notna().astype(float)
 
     crop = bundle.crops[-1] if bundle.crops else None
     crop_grp = crop_group(crop.snar_code) if crop else None
@@ -509,6 +537,25 @@ def _block_with_partial_context(
     if "doy_sin" in block.columns:
         block["doy_sin"], block["doy_cos"] = _calendar_terms(index)
     return block
+
+
+def context_as_of(context: pd.DataFrame) -> pd.DataFrame:
+    """A context block as it was known at the end of its last step.
+
+    Every column with an `*_as_of` twin takes its last scene's step from the twin: a
+    despiked record has judged that scene by the one after it, which lies in the
+    horizon. A frame without twins (one that was never despiked) is returned as it is.
+    """
+    twins = [c for c in context.columns if f"{c}{AS_OF_SUFFIX}" in context.columns]
+    if not twins:
+        return context
+    out = context.copy()
+    for column in twins:
+        known = context[f"{column}{AS_OF_SUFFIX}"].to_numpy(dtype=float)
+        if column == "observed":  # a flag: the last *seen* step, not the last step
+            known = np.where(known > 0, known, np.nan)
+        out[column] = as_of(context[column].to_numpy(dtype=float), known)
+    return out
 
 
 def _clip_to_cycle(series: pd.Series, crop_group: str | None, snar_code: str | None) -> pd.Series:
@@ -934,7 +981,7 @@ def _assemble_window(
     block = _block_with_partial_context(frame, start, spec.window_length)
     if len(block) < spec.window_length:
         return None
-    context = block.iloc[: spec.context_length]
+    context = context_as_of(block.iloc[: spec.context_length])
     horizon = block.iloc[spec.context_length :]
 
     observed_context = context["observed"].to_numpy(dtype=float)
@@ -978,6 +1025,7 @@ def _assemble_window(
         snar_code=snar_code,
         past_covariate_names=spec.past_covariates,
         future_covariate_names=spec.future_covariates,
+        record=_record(block, spec.targets[0]),
     )
 
     horizon_start = block.index[spec.context_length]
@@ -1002,6 +1050,14 @@ def _assemble_window(
     ):
         return None
     return window
+
+
+def _record(block: pd.DataFrame, target: str) -> np.ndarray | None:
+    """`ForecastWindow.record` of one window's rows."""
+    if f"{target}{AS_OF_SUFFIX}" not in block.columns:
+        return None
+    record: np.ndarray = block[[target, f"{target}{AS_OF_SUFFIX}"]].to_numpy(dtype=float).T
+    return record
 
 
 def split_by_season(
@@ -1166,6 +1222,7 @@ __all__ = [
     "ForecastWindow",
     "build_feature_frame",
     "build_windows",
+    "context_as_of",
     "group_windows_by_crop",
     "is_named_origin",
     "split_by_point",

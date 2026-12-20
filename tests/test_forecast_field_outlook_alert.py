@@ -168,3 +168,23 @@ def test_the_default_rule_is_the_one_chosen_on_the_fit_seasons():
     assert two.alert is not None and not two.alert.active
     assert three.alert is not None and three.alert.active
     assert three.alert.since == date(2024, 7, 4)
+
+
+def test_the_alert_compares_with_forecasts_made_on_what_was_known_then():
+    # The scene on 4 July dips and the next is back on the curve, so as of 9 July the
+    # dip is haze and gone. The forecast made on 4 July was still anchored at it: the
+    # outlook as of then must be the one a series ending on 4 July gives.
+    dipped = _field(_soy_shape, "2024-07-09", {"2024-07-04": 1.0})
+    struck = _field(_soy_shape, "2024-07-09", {"2024-07-04": None})
+    model = _model("soybean", _soy_shape)
+    series = FieldSeries(dates=dipped.dates, values=struck.values, known=dipped.values)
+
+    then = _outlook(series, SOYBEAN, model, date(2024, 7, 4))
+    now = _outlook(series, SOYBEAN, model, date(2024, 7, 9))
+
+    ended = _outlook(
+        _field(_soy_shape, "2024-07-04", {"2024-07-04": 1.0}), SOYBEAN, model, date(2024, 7, 4)
+    )
+    without = _outlook(struck, SOYBEAN, model, date(2024, 7, 9))
+    assert np.array_equal(then.fan, ended.fan)
+    assert np.array_equal(now.fan, without.fan)

@@ -1066,3 +1066,104 @@ def test_double_logistic_fits_the_current_season_not_the_whole_record():
     long_forecast = DoubleLogisticPhenology(fit_steps=36).predict(long_window)
     short_forecast = DoubleLogisticPhenology(fit_steps=None).predict(season_only)
     assert np.allclose(long_forecast, short_forecast, equal_nan=True)
+
+
+# --- what a forecast may know: scenes up to its date -------------------------------
+
+
+def _scenes(values: dict[date, float]) -> PointBundle:
+    """A point whose clear scenes have exactly these LAI values."""
+    bundle = _bundle(n_observations=1, start=min(values))
+    template = bundle.observations[0]
+    bundle.observations = [
+        template.model_copy(
+            update={
+                "datetime": datetime(day.year, day.month, day.day, 10),
+                "biophysical": {"lai": value},
+                "indices": {"ndvi": 0.1 * value, "cire": value},
+            }
+        )
+        for day, value in sorted(values.items())
+    ]
+    return bundle
+
+
+LAI_ONLY = FeatureSpec(
+    targets=("lai",),
+    past_covariates=("observed",),
+    future_covariates=(),
+    context_length=12,
+    horizon=4,
+    min_observed_fraction=0.0,
+)
+
+#: One clear scene per 5-day step; the last one before 30 May dips.
+_BEFORE = {date(2024, 4, 1) + timedelta(days=5 * i): 2.0 + 0.2 * i for i in range(12)}
+_ORIGIN = date(2024, 5, 31)
+_DIP = date(2024, 5, 26)
+_BEFORE[_DIP] = 1.0
+
+
+def _context_after(after: list[float]) -> ForecastWindow:
+    """The window forecast from `_ORIGIN` when these scenes follow it."""
+    later = {_ORIGIN + timedelta(days=5 * i): value for i, value in enumerate(after)}
+    frame = build_feature_frame(_scenes({**_BEFORE, **later}), LAI_ONLY)
+    (window,) = windows_at_origins(
+        frame,
+        LAI_ONLY,
+        origins=[("x", _ORIGIN)],
+        horizon_end=date(2024, 6, 20),
+        latitude=48.2,
+        longitude=16.7,
+    )
+    return window
+
+
+def test_scenes_after_the_origin_cannot_change_a_context():
+    """The last scene before the origin dips. If the field recovers, the whole record
+    calls the dip haze; if it stays low, a cut. A forecaster on the origin knows neither."""
+    recovers = _context_after([4.4, 4.5, 4.6, 4.7, 4.8])
+    stays_low = _context_after([1.0, 1.1, 1.2, 1.3, 1.4])
+
+    assert np.array_equal(recovers.target_context, stays_low.target_context, equal_nan=True)
+    assert np.array_equal(recovers.observed_context, stays_low.observed_context)
+    assert recovers.target_context[0, -1] == pytest.approx(1.0)
+    assert recovers.observed_context[-1] == 1.0
+    assert recovers.past_context is not None and recovers.past_context[0, -1] == 1.0
+
+
+def test_a_context_is_the_record_that_ended_on_its_date():
+    """Against an independent source: the same point collected only up to the origin."""
+    rng = np.random.default_rng(3)
+    days = sorted(rng.choice(200, 90, replace=False).tolist())
+    start = date(2024, 3, 1)
+    values = {
+        start + timedelta(days=int(d)): float(v)
+        for d, v in zip([0, *days], 3.0 + rng.normal(0, 1.3, 91), strict=True)
+    }
+    full = build_feature_frame(_scenes(values), LAI_ONLY)
+    struck = 0
+    for k in range(13, len(full) - 4):
+        origin = full.index[k].date()
+        until = {day: v for day, v in values.items() if day < origin}
+        ended = build_feature_frame(_scenes(until), LAI_ONLY)["lai"].reindex(full.index[:k])
+        (window,) = windows_at_origins(
+            full,
+            LAI_ONLY.variant(context_length=k, interpolate_targets=False),
+            origins=[("x", origin)],
+            horizon_end=full.index[k + 3].date(),
+            latitude=48.2,
+            longitude=16.7,
+            require_scorable=False,
+        )
+        assert np.allclose(window.target_context[0], ended, equal_nan=True)
+        struck += int(not np.array_equal(full["lai"].iloc[:k], ended, equal_nan=True))
+    assert struck > 0  # the whole record alone would have failed
+
+
+def test_the_truth_keeps_the_whole_records_judgement():
+    """A dip inside the horizon that recovers is haze, not a truth to score against."""
+    window = _context_after([4.4, 4.5, 1.0, 4.6, 4.7])
+    assert np.isnan(window.target_horizon[0, 2])
+    assert window.record is not None
+    assert np.isnan(window.record[0, 14]) and window.record[1, 14] == pytest.approx(1.0)

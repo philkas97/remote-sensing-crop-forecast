@@ -80,6 +80,7 @@ from remote_sensing_crop_forecast.forecast.evaluate import (
     named_origins,
     paired_bootstrap,
     paired_comparison,
+    require_as_of,
 )
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
@@ -195,6 +196,8 @@ def main() -> None:
         raise SystemExit(f"--fit-years overlaps --test-years: {sorted(overlap)}")
 
     datasets = [(Path(d) / "series", _sites(Path(d))) for d in (*args.sites, *args.extra_sites)]
+    for series_dir, _ in datasets:
+        require_as_of(series_dir)
     extra_places = [(s.lat, s.lon) for d in args.extra_sites for s in _sites(Path(d))]
     spec = FeatureSpec(
         targets=(args.target,),

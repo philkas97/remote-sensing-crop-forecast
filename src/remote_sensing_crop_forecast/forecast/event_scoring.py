@@ -29,6 +29,7 @@ import pandas as pd
 from remote_sensing_crop_forecast.forecast.event_labels import EventLabel
 from remote_sensing_crop_forecast.forecast.events import Event, EventRules, read_events
 from remote_sensing_crop_forecast.forecast.metrics import evaluate_forecast
+from remote_sensing_crop_forecast.forecast.quality import as_of
 
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
@@ -220,6 +221,8 @@ def first_detection(
     label_date: date,
     tolerance_days: int,
     rules: EventRules | None = None,
+    *,
+    known: np.ndarray | None = None,
 ) -> date | None:
     """The first grid step on which the outlook, reading the series only up to that
     step, reports an event of `label_type` within `tolerance_days` of `label_date`;
@@ -227,13 +230,16 @@ def first_detection(
 
     Read online, step by step, as the outlook would have run every week: an event the
     rules name differently until later (a drop that only becomes a re-sowing once the
-    crop comes up again) is detected when its name is right.
+    crop comes up again) is detected when its name is right. `known` holds each step's
+    value as known at its end (`quality.as_of`); without it the series is taken as never
+    despiked.
     """
     earliest = label_date - timedelta(days=tolerance_days)
     for stop in range(1, len(dates) + 1):
         if dates[stop - 1] < earliest:
             continue
-        reading = read_events(dates[:stop], values[:stop], profile, rules)
+        seen = values[:stop] if known is None else as_of(values[:stop], known[:stop])
+        reading = read_events(dates[:stop], seen, profile, rules)
         if any(
             LABEL_TYPE[event.type] == label_type
             and abs((event.occurred - label_date).days) <= tolerance_days
@@ -321,6 +327,7 @@ def restart_scores(
     and its `event_date`.
     """
     from remote_sensing_crop_forecast.forecast.field_outlook import (
+        AlertRule,
         FieldSeries,
         OutlookSettings,
         field_outlook,
@@ -359,6 +366,9 @@ def restart_scores(
                     horizon=window.horizon,
                     max_horizon=window.horizon,
                     act_on_events=act,
+                    # The alert asks for a forecast as of every earlier scene and has no
+                    # bearing on the fan: a count no season reaches leaves it off.
+                    alert=AlertRule(count=10_000),
                 ),
                 tirex=tirex,
             )

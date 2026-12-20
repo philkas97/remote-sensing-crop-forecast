@@ -68,6 +68,7 @@ from remote_sensing_crop_forecast.forecast.event_scoring import (
 )
 from remote_sensing_crop_forecast.forecast.events import Event, read_events
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
+from remote_sensing_crop_forecast.forecast.quality import AS_OF_SUFFIX, as_of
 from remote_sensing_crop_forecast.forecast.season_model import CropSeasonModel
 from remote_sensing_crop_forecast.sampling import SampleSite
 
@@ -112,13 +113,14 @@ def main() -> None:
     print(f"{len(labels)} labels on {len(seasons)} field-seasons")
 
     detections: dict[str, list[Event]] = {}
-    series: dict[str, tuple[list[date], np.ndarray]] = {}
+    series: dict[str, tuple[list[date], np.ndarray, np.ndarray]] = {}
     for key, season in seasons.items():
         profile = model.profile_for(season.snar_code)
         assert profile is not None, season.snar_code
-        dates, values = _season_series(season)
-        series[key] = (dates, values)
-        detections[key] = list(read_events(dates, values, profile).events)
+        dates, values, known = _season_series(season, args.sites)
+        series[key] = (dates, values, known)
+        # As of the season end: the scenes after it belong to no forecast of this season.
+        detections[key] = list(read_events(dates, as_of(values, known), profile).events)
 
     label_frame, detection_frame = match_events(labels, detections)
     crops = {key: season.crop_key for key, season in seasons.items()}
@@ -182,9 +184,9 @@ def main() -> None:
         season = seasons[row.key]
         profile = model.profile_for(season.snar_code)
         assert profile is not None
-        dates, values = series[row.key]
+        dates, values, known = series[row.key]
         detected = first_detection(
-            dates, values, profile, row.type, row.date, int(row.tolerance_days)
+            dates, values, profile, row.type, row.date, int(row.tolerance_days), known=known
         )
         if detected is None:  # only possible if the rules disagree online and at the end
             detected = row.detected_on
@@ -199,7 +201,7 @@ def main() -> None:
                 "occurred": row.found_on,
                 "detected": detected,
                 "delay_days": (detected - row.date).days,
-                "gap_days": cloud_gap_days(row.date, detected, dates, np.isfinite(values)),
+                "gap_days": cloud_gap_days(row.date, detected, dates, np.isfinite(known)),
             }
         )
     delays = pd.DataFrame(delay_rows)
@@ -322,20 +324,22 @@ def _check_against_v2_run(scores: pd.DataFrame) -> None:
     )
 
 
-def _season_series(season: FieldSeason) -> tuple[list[date], np.ndarray]:
+def _season_series(
+    season: FieldSeason, sites: list[str]
+) -> tuple[list[date], np.ndarray, np.ndarray]:
     """The field-season's grid from its crop's season start to its end, LAI on clear
-    scenes and NaN elsewhere."""
-    directory = next(Path(d) for d in DATASETS if Path(d).name == season.dataset)
+    scenes and NaN elsewhere: judged with the whole record, and as known at each step."""
+    directory = next(Path(d) for d in sites if Path(d).name == season.dataset)
     frame = pd.read_csv(
         directory / "series" / f"{season.site_id}.csv.gz",
         index_col="date",
         parse_dates=True,
-        usecols=["date", "lai", "observed"],
+        usecols=["date", "lai", f"lai{AS_OF_SUFFIX}"],
     )
     start, end = season_span(season)
     rows = frame.loc[start:end]
-    values = rows["lai"].where(rows["observed"] > 0).to_numpy(dtype=float)
-    return [stamp.date() for stamp in rows.index], values
+    values, known = rows[["lai", f"lai{AS_OF_SUFFIX}"]].to_numpy(dtype=float).T
+    return [stamp.date() for stamp in rows.index], values, known
 
 
 def _nearest_other(row: object, events: list[Event]) -> str | None:

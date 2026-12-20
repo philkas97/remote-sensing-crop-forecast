@@ -39,6 +39,7 @@ from remote_sensing_crop_forecast.forecast.departure import (
 from remote_sensing_crop_forecast.forecast.events import read_events, season_start
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import evaluate_forecast
+from remote_sensing_crop_forecast.forecast.quality import AS_OF_SUFFIX, as_of
 from remote_sensing_crop_forecast.models import PointQuery
 
 if TYPE_CHECKING:
@@ -135,6 +136,20 @@ def collect_windows(
         green_up_focus_days=green_up_focus_days,
         restrict_to_cycle=restrict_to_cycle,
     )
+
+
+def require_as_of(series_dir: Path | str) -> None:
+    """Refuse stored series written before the as-of rule (`quality.as_of`).
+
+    They were despiked over the whole record and do not say what was struck, so the last
+    scene of a context read from them was judged by the scene after the forecast date.
+    """
+    for path in sorted(Path(series_dir).glob("*.csv.gz")):
+        if f"lai{AS_OF_SUFFIX}" not in pd.read_csv(path, nrows=0).columns:
+            raise ValueError(
+                f"{path} has no as-of columns: its contexts would carry readings from after "
+                "the forecast date. Rebuild it with scripts/rebuild_series.py."
+            )
 
 
 def load_site_windows(
@@ -854,6 +869,8 @@ def first_alerts(
     edges: Mapping[date, Mapping[float, EdgeForecast]],
     profile: CropProfile,
     rules: Sequence[AlertRule],
+    *,
+    known: np.ndarray | None = None,
 ) -> dict[AlertRule, date | None]:
     """When the departure alert of each rule is first raised in one field-season.
 
@@ -861,7 +878,9 @@ def first_alerts(
     of the field's LAI series (NaN where cloudy) after the first stored forecast:
     `edges[t][level]` is the band edge at quantile `level` of the forecast made as of
     `t`, per forecast date.
-    The events are read on the series up to each step, as the outlook reads them.
+    The events are read on the series up to each step, as the outlook reads them, and the
+    series as it was known on that step: `known` holds each step's value at its own end
+    (`quality.as_of`); without it the series is taken as never despiked.
     """
     values = np.asarray(values, dtype=float)
     start = season_start(dates[-1], profile.calendar.autumn_sown)
@@ -869,10 +888,11 @@ def first_alerts(
     if not edges:
         return raised
     first = min(edges)
-    for k, as_of in enumerate(dates):
-        if as_of <= first or all(raised[rule] is not None for rule in rules):
+    for k, day in enumerate(dates):
+        if day <= first or all(raised[rule] is not None for rule in rules):
             continue
-        reading = read_events(dates[: k + 1], values[: k + 1], profile)
+        seen = values[: k + 1] if known is None else as_of(values[: k + 1], known[: k + 1])
+        reading = read_events(dates[: k + 1], seen, profile)
         for rule in rules:
             if raised[rule] is not None:
                 continue
@@ -882,14 +902,14 @@ def first_alerts(
 
             alert = read_departure(
                 dates[: k + 1],
-                values[: k + 1],
+                seen,
                 edge_as_of,
                 reading,
                 season_start=start,
                 rule=rule,
             )
             if alert.active:
-                raised[rule] = as_of
+                raised[rule] = day
     return raised
 
 
