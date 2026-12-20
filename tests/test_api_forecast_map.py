@@ -13,7 +13,7 @@ each pixel's own last reading, so the west half must come out below the east hal
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -98,6 +98,34 @@ def _field_grid(start: date, end: date) -> FieldGrid:
         usable_scene_count=len(days),
         edge_buffer_m=10.0,
     )
+
+
+def _hump(day: date, start: int, length: int) -> float:
+    doy = day.timetuple().tm_yday
+    return 0.4 + 5.0 * max(0.0, float(np.sin(np.pi * (doy - start) / length))) * (
+        start < doy < start + length
+    )
+
+
+def _crop_model(crop: str, start: int, length: int) -> Any:
+    """A model of one crop whose canopy stands from day `start` for `length` days."""
+    from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
+    from remote_sensing_crop_forecast.forecast.season_model import CropProfile, CropSeasonModel
+
+    curves = []
+    for year in (2020, 2021, 2023):
+        index = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="5D")
+        for level in (0.9, 1.0, 1.1):
+            values = [_hump(d.date(), start, length) * level for d in index]
+            curves.append(pd.Series(values, index=index))
+    profile = CropProfile(
+        crop=crop,
+        climatology=SeasonalClimatology.fit({"lai": curves}),
+        timescale_days=20.0,
+        fit_years=(2020, 2023),
+        n_curves=9,
+    )
+    return CropSeasonModel({crop: profile})
 
 
 def _wheat_model(timescale_days: float = 20.0) -> Any:
@@ -421,3 +449,208 @@ def test_the_map_carries_the_crops_usual_peak_for_the_date_slider(
     assert len(body["calendar_median"]) == len(body["dates"])
     # The usual curve falls from the peak to the season end.
     assert body["calendar_median"][-1] < max(body["calendar_median"])
+
+
+# -- which season a forecast date belongs to ---------------------------------------
+
+
+@pytest.fixture
+def summer_crop(monkeypatch: pytest.MonkeyPatch, reads: list[dict[str, Any]]) -> Any:
+    """The same field in a summer crop: its curve, its model, its parcels."""
+
+    def plant(code: str, key: str, start: int = 120, length: int = 170) -> None:
+        monkeypatch.setitem(
+            globals(), "_wheat_lai", lambda day: _hump(day, start=start, length=length)
+        )
+        monkeypatch.setattr(app_module, "_season_model", lambda: _crop_model(key, start, length))
+        monkeypatch.setattr(
+            app_module,
+            "_season_parcels",
+            lambda lat, lon, years: {y: SeasonParcel(y, code, None, FIELD) for y in years},
+        )
+
+    return plant
+
+
+@pytest.mark.parametrize(
+    ("code", "key", "end"),
+    [
+        ("173", "grain_maize", "2025-09-30"),
+        ("308", "soybean", "2025-09-30"),
+        ("651", "sugar_beet", "2025-10-15"),
+        ("513", "potato", "2025-09-15"),
+        ("717", "grassland_forage", "2025-09-30"),
+    ],
+)
+def test_a_summer_crop_is_mapped_in_august_to_its_own_season_end(
+    client: TestClient, summer_crop: Any, code: str, key: str, end: str
+) -> None:
+    summer_crop(code, key)
+    for snar_code in (code, None):  # named by the client, or looked up in INVEKOS
+        body = _ask(client, forecast_date="2025-08-14", snar_code=snar_code)
+        assert (body["season"], body["crop_calendar"]) == (2025, key)
+        assert body["dates"][0] > "2025-08-14"
+        assert body["dates"][-1] <= end
+        assert body["n_forecast"] == 16
+
+
+def test_a_summer_crop_past_its_season_end_is_refused_in_that_season(
+    client: TestClient, summer_crop: Any
+) -> None:
+    summer_crop("173", "grain_maize")
+    payload = {"geometry": FIELD, "forecast_date": "2025-10-10", "snar_code": "173"}
+    last = _events(client.post("/api/forecast-map", json=payload))[-1]
+    assert (last["event"], last["status"]) == ("error", 422)
+    assert "season ends on 30 September 2025" in last["detail"]
+
+
+@pytest.mark.parametrize("snar_code", ["138", None])
+def test_a_winter_crop_sown_in_autumn_belongs_to_the_next_season(
+    client: TestClient, reads: list[dict[str, Any]], snar_code: str | None
+) -> None:
+    body = _ask(client, forecast_date="2024-11-10", snar_code=snar_code)
+    assert body["season"] == 2025
+    assert body["dates"][-1] <= "2025-07-31"
+
+
+# -- the same scenes as the field forecast -----------------------------------------
+
+
+def test_a_scene_on_the_forecast_date_is_used(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fixture's scenes fall every five days from 1 August 2018, 16 May 2025 included.
+    day = date(2025, 5, 16)
+    before = _ask(client, forecast_date=str(day - timedelta(days=1)))
+    whole = app_module.FieldExtractor.extract
+
+    def thinned(self: Any, *args: Any, **kwargs: Any) -> FieldGrid:
+        grid = whole(self, *args, **kwargs)
+        assert grid.dates[-1] == day
+        for cell in grid.cells:
+            cell.metrics["lai"][-1] -= 0.8  # no spike: the last scene has no successor
+        return grid
+
+    usual = _ask(client, forecast_date=str(day))
+    monkeypatch.setattr(app_module, "_map_cache", lambda: _NoCache())
+    monkeypatch.setattr(app_module.FieldExtractor, "extract", thinned)
+    lower = _ask(client, forecast_date=str(day))
+
+    assert before["dates"][0] == str(day)  # the step after the forecast date
+    assert lower["dates"][0] == str(day + timedelta(days=1))
+    assert lower["field"]["median"][0] < usual["field"]["median"][0] - 0.4
+    assert lower["pixel_mean"][0] < usual["pixel_mean"][0] - 0.4
+
+
+class _NoCache:
+    def get_range(self, *args: Any) -> None:
+        return None
+
+    def set_range(self, *args: Any) -> None:
+        return None
+
+
+def test_the_map_and_the_field_forecast_start_from_the_same_scene(
+    client: TestClient, reads: list[dict[str, Any]]
+) -> None:
+    day = date(2025, 5, 16)
+    body = _ask(client, forecast_date=str(day))
+    # What the explorer sends: the season's scenes of the mean of the interior pixels.
+    days = [date(2025, 3, 2) + timedelta(days=5 * i) for i in range(16)]
+    assert days[-1] == day
+    field = client.post(
+        "/api/forecast",
+        json={
+            "dates": [str(d) for d in days],
+            "values": [_wheat_lai(d) for d in days],
+            "snar_code": "138",
+            "horizon": 0,
+        },
+    ).json()
+    last = _wheat_lai(day)
+    for median, start in (
+        (body["field"]["median"], body["dates"][0]),
+        (field["median"], field["dates"][0]),
+    ):
+        # Anchored at the scene of 16 May: one to five days on, no further off than that.
+        assert abs(median[0] - last) < 0.45, start
+
+
+# -- after a cut or a harvest, and the sources -------------------------------------
+
+
+def test_a_map_is_refused_after_a_harvest(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        globals(),
+        "_wheat_lai",
+        lambda day: 0.4 if date(2025, 7, 1) <= day else _hump(day, 60, 140),
+    )
+    payload = {"geometry": FIELD, "forecast_date": "2025-07-20", "snar_code": "138"}
+    last = _events(client.post("/api/forecast-map", json=payload))[-1]
+    assert (last["event"], last["status"]) == ("error", 422)
+    assert "harvest" in last["detail"]
+    assert "July 2025" in last["detail"]
+
+
+def test_a_map_is_refused_after_a_cut(
+    client: TestClient, summer_crop: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summer_crop("717", "grassland_forage", start=60, length=240)
+    cut = date(2025, 6, 2)
+    monkeypatch.setitem(
+        globals(),
+        "_wheat_lai",
+        lambda day: 1.0 if cut <= day <= date(2025, 6, 20) else _hump(day, 60, 240),
+    )
+    payload = {"geometry": FIELD, "snar_code": "717"}
+    before = _events(
+        client.post("/api/forecast-map", json={**payload, "forecast_date": "2025-06-01"})
+    )[-1]
+    assert before["event"] == "result"
+    last = _events(
+        client.post("/api/forecast-map", json={**payload, "forecast_date": "2025-06-20"})
+    )[-1]
+    assert (last["event"], last["status"]) == ("error", 422)
+    assert "cut" in last["detail"] and "June 2025" in last["detail"]
+    assert "pixel" in last["detail"]
+
+
+def test_the_map_names_every_source_the_correction_reads(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from remote_sensing_crop_forecast.models import PointBundle, PointQuery, SoilProfile
+    from remote_sensing_crop_forecast.models import WeatherSeries as Weather
+
+    def site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any:
+        query = PointQuery(lat=lat, lon=lon, start=f"{first_year}-01-01", end=f"{last_year}-12-31")
+        return PointBundle(
+            query=query,
+            weather=[
+                Weather(
+                    source="geosphere",
+                    resource="spartacus",
+                    timestamps=[datetime(2025, 5, 1), datetime(2025, 5, 2)],
+                    variables={"RR": [1.0, 2.0]},
+                )
+            ],
+            soil=[SoilProfile(source="ebod", layers=[])],
+        )
+
+    monkeypatch.setattr(app_module, "_site_bundle", site_bundle)
+    body = _ask(client)
+    named = " | ".join(body["attributions"])
+    assert "GeoSphere Austria" in named
+    assert "BFW" in named and "CC BY 3.0" in named
+    assert "Copernicus Sentinel" in named and "AMA" in named
+    assert len(body["attributions"]) == len(set(body["attributions"]))
+
+
+def test_a_map_made_before_the_first_scored_date_says_so(
+    client: TestClient, reads: list[dict[str, Any]]
+) -> None:
+    early = _ask(client, forecast_date="2025-03-20")
+    assert early["scored_from"] == "2025-04-15"
+    assert "15 April 2025" in early["note"]
+    assert _ask(client, forecast_date="2025-04-20")["scored_from"] is None

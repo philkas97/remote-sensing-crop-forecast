@@ -36,7 +36,13 @@ import numpy as np
 import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
-from remote_sensing_crop_forecast.forecast.pixel_series import MIN_OBSERVED_FRACTION, season_of
+from remote_sensing_crop_forecast.forecast.pixel_series import (
+    MIN_OBSERVED_FRACTION,
+    despiked_steps,
+    reading_seasons,
+    readings_in_parcel,
+)
+from remote_sensing_crop_forecast.forecast.quality import as_of
 from remote_sensing_crop_forecast.pixels import PixelField
 from remote_sensing_crop_forecast.zones import prior_years, season_peak
 
@@ -90,27 +96,17 @@ class DeviationRows:
 
 
 def pixel_matrix(field: PixelField, grid: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
-    """Every pixel's LAI on the 5-day grid, `(n_pixels, n_steps)`, and each step's season.
+    """Every pixel's LAI on the 5-day grid, `(n_pixels, n_steps)`: the truth of a step, and
+    the step as known at its own end.
 
-    Readings are averaged per bin `[grid[i], grid[i+1])` as in a point series. A reading
-    from a season in which the pixel lay outside the site's parcel is a gap.
+    Readings are despiked per pixel and averaged per step as in a point series
+    (`pixel_series.despiked_steps`). A reading from a season in which the pixel lay outside
+    the site's parcel is a gap.
     """
-    seasons = np.array([season_of(d) for d in field.dates])
-    in_parcel = np.zeros(field.lai.shape, dtype=bool)
-    for year, mask in field.interior.items():
-        in_parcel[np.ix_(mask, seasons == year)] = True
-    values = np.where(in_parcel, field.lai, np.nan)
-
-    step = grid[1] - grid[0] if len(grid) > 1 else pd.Timedelta(days=5)
-    edges = grid.append(pd.DatetimeIndex([grid[-1] + step]))
-    bins = np.searchsorted(edges.values, pd.DatetimeIndex(field.dates).values, side="right") - 1
-    matrix = np.full((values.shape[0], len(grid)), np.nan)
-    for b in np.unique(bins):
-        if 0 <= b < len(grid):
-            with np.errstate(invalid="ignore"), _quiet():
-                matrix[:, b] = np.nanmean(values[:, bins == b], axis=1)
-    step_season = np.array([season_of(d.date()) for d in grid])
-    return matrix, step_season
+    steps = [despiked_steps(field.dates, row, grid) for row in readings_in_parcel(field)]
+    truth = np.array([whole for whole, _ in steps]).reshape(len(steps), len(grid))
+    known = np.array([own for _, own in steps]).reshape(len(steps), len(grid))
+    return truth, known
 
 
 def deviation_rows(
@@ -137,9 +133,16 @@ def deviation_rows(
     if interior is None or not interior.any():
         return empty
 
-    matrix, _ = pixel_matrix(field, grid)
+    matrix, known = pixel_matrix(field, grid)
     pixels = np.flatnonzero(interior)
+    # The last step the windows of `windows_at_origins` see from this origin: the one
+    # before the first grid step on or after it. Up to there a pixel is read as it was
+    # known then; from there on it is the truth.
+    first = int(grid.searchsorted(pd.Timestamp(origin), side="left"))
     block = matrix[pixels]
+    block[:, :first] = np.array(
+        [as_of(matrix[p, :first], known[p, :first]) for p in pixels]
+    ).reshape(len(pixels), first)
     covered = np.isfinite(block).mean(axis=0) >= MIN_OBSERVED_FRACTION
     with _quiet():
         field_mean = np.where(covered, np.nanmean(block, axis=0), np.nan)
@@ -147,9 +150,8 @@ def deviation_rows(
         relative = np.where(field_mean >= MIN_FIELD_LAI, block / field_mean - 1.0, np.nan)
     relative = np.clip(relative, *DEVIATION_CLIP)
 
-    step = grid[1] - grid[0] if len(grid) > 1 else pd.Timedelta(days=5)
     origin_ts = pd.Timestamp(origin)
-    past = (grid + step) <= origin_ts
+    past = np.arange(len(grid)) < first
     targets = (grid > origin_ts) & (grid <= pd.Timestamp(horizon_end))
     if not targets.any():
         return empty
@@ -225,7 +227,7 @@ def zone_map_forecast(rows: DeviationRows) -> np.ndarray:
 
 def _standing(field: PixelField, season: int) -> tuple[np.ndarray, np.ndarray]:
     """Each pixel's near-peak LAI relative to its field, averaged over earlier seasons."""
-    seasons = np.array([season_of(d) for d in field.dates])
+    seasons = reading_seasons(field)
     rows = []
     for year in prior_years(season, field.interior):
         mask = field.interior[year]

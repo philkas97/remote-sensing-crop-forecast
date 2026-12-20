@@ -385,8 +385,15 @@ class ForecastMapResult(BaseModel):
     timings_s: dict[str, float] = Field(
         description="Wall time per stage of this request, in seconds"
     )
+    scored_from: date | None = Field(
+        default=None,
+        description="Set when the map was made before the first date of this season that "
+        "forecasts were scored from: that date. How well such a forecast does is not known.",
+    )
     note: str
-    attributions: list[str]
+    attributions: list[str] = Field(
+        description="Every source the map reads, the weather and soil the correction uses included."
+    )
 
 
 class MapFailure(BaseModel):

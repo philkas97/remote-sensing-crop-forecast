@@ -22,7 +22,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -31,9 +31,12 @@ import pandas as pd
 from remote_sensing_crop_forecast.forecast.correction import window_covariates
 from remote_sensing_crop_forecast.forecast.crops import CropCalendar, calendar_for
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow, windows_at_origins
+from remote_sensing_crop_forecast.forecast.events import read_events
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.pixel_series import field_mean_frame, pixel_frames
+from remote_sensing_crop_forecast.forecast.quality import AS_OF_SUFFIX, as_of
 from remote_sensing_crop_forecast.forecast.season_model import (
+    CropProfile,
     CropSeasonForecaster,
     CropSeasonModel,
 )
@@ -57,7 +60,7 @@ class MapError(ValueError):
 class MapForecast:
     """The field forecast and every interior pixel's own."""
 
-    #: Forecast steps: after the forecast date, up to the crop's season end.
+    #: Forecast steps: from the day after the forecast date, up to the crop's season end.
     dates: list[date]
     #: The field forecast's quantiles on `dates`, `(n_quantiles, n_dates)`.
     field: np.ndarray
@@ -71,10 +74,13 @@ class MapForecast:
     calendar: CropCalendar
 
 
-def map_grid(first: date, origin: date, horizon_end: date) -> pd.DatetimeIndex:
-    """The 5-day grid with a step on `origin`, from `first` on to past `horizon_end`."""
+def map_grid(first: date, forecast_date: date, horizon_end: date) -> pd.DatetimeIndex:
+    """The 5-day grid from `first` on to past `horizon_end`, with a step on the day after
+    `forecast_date`: the step before it ends with the forecast date, so a scene of that
+    day is in the context, as it is in the field forecast's."""
+    origin = forecast_date + timedelta(days=1)
     back = (origin - first).days // STEP.days
-    ahead = -(-(horizon_end - origin).days // STEP.days) + 1
+    ahead = max(0, -(-(horizon_end - origin).days // STEP.days)) + 1
     start = pd.Timestamp(origin) - back * STEP
     return pd.date_range(start, periods=back + ahead + 1, freq=STEP)
 
@@ -83,14 +89,20 @@ def forecast_map(
     field: PixelField,
     covariates: pd.DataFrame,
     season: int,
-    origin: date,
+    forecast_date: date,
     model: CropSeasonModel,
     residual_model: Any | None = None,
     *,
     progress: Callable[[int, int], None] | None = None,
     batch_pixels: int = BATCH_PIXELS,
 ) -> MapForecast:
-    """Forecast the field and every interior pixel of `season` from `origin` to season end.
+    """Forecast the field and every interior pixel of `season` from the day after
+    `forecast_date` to season end, with the scenes up to and on that date.
+
+    The season's events are read on the field mean first. After a harvest there is nothing
+    to forecast, and after a cut no map either: the field forecast restarts from the cut
+    sward, the pixels' forecasts do not, and a map that did was never scored. Both raise a
+    `MapError` that says so.
 
     `covariates` holds the site's weather and soil on the grid the pixels are binned
     on (`map_grid`); a column the model reads and the frame lacks is a gap.
@@ -99,11 +111,12 @@ def forecast_map(
     """
     parcel = field.parcels.get(season)
     snar_code = parcel.snar_code if parcel is not None else None
-    calendar = calendar_for(snar_code)
-    if calendar is None or model.profile_for(snar_code) is None:
+    calendar, profile = calendar_for(snar_code), model.profile_for(snar_code)
+    if calendar is None or profile is None:
         raise MapError(f"crop {snar_code!r} has no crop calendar in the season model")
     horizon_end = date(season, *calendar.horizon_end)
-    if origin >= horizon_end:
+    origin = forecast_date + timedelta(days=1)
+    if origin > horizon_end:
         raise MapError(
             f"the {calendar.label.lower()} season ends on {horizon_end:%d %B %Y}; "
             "pick a forecast date before it"
@@ -141,12 +154,14 @@ def forecast_map(
         )
         return dataclasses.replace(found[0], crop_history=history) if found else None
 
-    field_window = window(field_mean_frame(field, site), field.lat, field.lon)
+    mean = field_mean_frame(field, site)
+    _refuse_after_an_event(mean, origin, profile)
+    field_window = window(mean, field.lat, field.lon)
     if field_window is None:
         raise MapError("too few clear scenes of this field before the forecast date")
     forecaster = CropSeasonForecaster(model, residual_model)
     steps = field_window.timestamps[-field_window.horizon :]
-    ahead = np.asarray(steps > pd.Timestamp(origin))
+    ahead = np.asarray(steps >= pd.Timestamp(origin))
     field_fan = np.asarray(forecaster.predict(field_window))[0][:, ahead]
     if not np.isfinite(field_fan).all():
         raise MapError(f"the {calendar.label.lower()} calendar has no value on some forecast dates")
@@ -184,3 +199,25 @@ def forecast_map(
         corrected=forecaster.corrects(field_window),
         calendar=calendar,
     )
+
+
+def _refuse_after_an_event(mean: pd.DataFrame, origin: date, profile: CropProfile) -> None:
+    """Raise when the field was cut or harvested this season, read on its mean curve as
+    it was known before `origin`."""
+    before = mean.loc[mean.index < pd.Timestamp(origin)]
+    if before.empty:
+        return
+    values = as_of(before["lai"].to_numpy(float), before[f"lai{AS_OF_SUFFIX}"].to_numpy(float))
+    reading = read_events([stamp.date() for stamp in before.index], values, profile)
+    for event in reversed(reading.events):
+        day = f"{event.occurred.day} {event.occurred:%B %Y}"
+        if event.reaction == "end":
+            raise MapError(
+                f"the field was harvested around {day}, so there is nothing left to forecast"
+            )
+        if event.reaction == "restart":
+            raise MapError(
+                f"the field was cut around {day}. The field forecast starts again from the "
+                "cut sward; a forecast of every pixel after a cut has not been tested, so "
+                "there is no map for the rest of the season"
+            )

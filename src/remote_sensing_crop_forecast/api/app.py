@@ -70,7 +70,7 @@ from remote_sensing_crop_forecast.forecast.departure import (
     AlertRule,
     DepartureAlert,
 )
-from remote_sensing_crop_forecast.models import PointQuery, SoilProfile, WeatherSeries
+from remote_sensing_crop_forecast.models import PointBundle, PointQuery, SoilProfile, WeatherSeries
 from remote_sensing_crop_forecast.sources import (
     EbodSource,
     GeoSphereSource,
@@ -1457,14 +1457,15 @@ MAP_READ_TIMEOUT_S = 300
 #: Finished maps on disk. Raise the version whenever a map's content or shape changes,
 #: or the old ones are served on.
 MAP_NAMESPACE = "forecast_map"
-MAP_VERSION = 2
+MAP_VERSION = 3
 
 
 class _MapPlan(BaseModel):
     """A validated forecast-map request."""
 
     request: ForecastMapRequest
-    season: int
+    #: None until the crop has been looked up in INVEKOS.
+    season: int | None
     lat: float
     lon: float
 
@@ -1474,7 +1475,6 @@ def _map_plan(request: ForecastMapRequest) -> _MapPlan:
     from shapely.geometry import shape
 
     from remote_sensing_crop_forecast.forecast.crops import calendar_for
-    from remote_sensing_crop_forecast.forecast.pixel_series import season_of
 
     try:
         outline = shape(request.geometry)
@@ -1482,14 +1482,14 @@ def _map_plan(request: ForecastMapRequest) -> _MapPlan:
         raise HTTPException(400, f"invalid geometry: {exc}") from exc
     if outline.geom_type not in ("Polygon", "MultiPolygon") or outline.is_empty:
         raise HTTPException(400, "geometry must be a non-empty Polygon or MultiPolygon")
-    season = season_of(request.forecast_date)
-    if season < FIRST_MAP_SEASON:
+    if request.forecast_date.year < FIRST_MAP_SEASON:
         raise HTTPException(
             400, f"the pixel seasons start in {FIRST_MAP_SEASON}; pick a later forecast date"
         )
     if request.forecast_date > date.today():
         raise HTTPException(400, "the forecast date lies in the future: no scenes yet")
-    if request.snar_code is not None and calendar_for(request.snar_code) is None:
+    calendar = calendar_for(request.snar_code)
+    if request.snar_code is not None and calendar is None:
         raise HTTPException(422, f"crop {request.snar_code!r} has no crop calendar")
     if _season_model() is None:
         raise HTTPException(503, "no season model is installed")
@@ -1498,6 +1498,7 @@ def _map_plan(request: ForecastMapRequest) -> _MapPlan:
     else:
         inside = outline.representative_point()
         lat, lon = inside.y, inside.x
+    season = None if calendar is None else calendar.harvest_year(request.forecast_date)
     return _MapPlan(request=request, season=season, lat=round(lat, 6), lon=round(lon, 6))
 
 
@@ -1536,7 +1537,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         union_geometry,
     )
 
-    request, season = plan.request, plan.season
+    request = plan.request
     timings: dict[str, float] = {}
     clock = time.monotonic()
 
@@ -1546,14 +1547,21 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         timings[stage] = round(timings.get(stage, 0.0) + now - clock, 3)
         clock = now
 
-    years = tuple(range(FIRST_MAP_SEASON, season + 1))
+    years = tuple(range(FIRST_MAP_SEASON, (plan.season or request.forecast_date.year) + 1))
     emit(MapProgress(stage="parcels", done=0, total=len(years), message="parcels per season"))
     parcels = dict(_season_parcels(plan.lat, plan.lon, years))
+    season = plan.season or _season_by_parcel(plan, parcels)
     current = parcels.get(season)
     snar_code = request.snar_code or (current.snar_code if current is not None else None)
     calendar = calendar_for(snar_code)
     if calendar is None:
         raise MapError(f"crop {snar_code!r} of the {season} season has no crop calendar")
+    season_end = date(season, *calendar.horizon_end)
+    if request.forecast_date >= season_end:  # before minutes of reading, not after
+        raise MapError(
+            f"the {calendar.label.lower()} season ends on {season_end:%d %B %Y}; "
+            "pick a forecast date before it"
+        )
     # The field this season is the one asked about, whatever INVEKOS has at the point.
     parcels[season] = SeasonParcel(
         year=season,
@@ -1622,6 +1630,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     except (SourceError, ValueError) as exc:
         covariates = pd.DataFrame(index=index)
         errors["site"] = str(exc)
+        bundle = None
     covariates = covariates.reindex(columns=list(window_covariates(groups)))
     lap("site")
 
@@ -1656,6 +1665,9 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
             f" {short} pixel{'s have' if short != 1 else ' has'} too little history for a "
             "forecast and none is shown."
         )
+    scored_from = calendar.not_scored_before(request.forecast_date + timedelta(days=1))
+    if scored_from is not None:
+        note += _early_note(label, scored_from)
     if grid.lost_reads:
         note += " Some Sentinel-2 scenes could not be read; ask again for the full map."
     if errors:
@@ -1688,13 +1700,50 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         seasons_read=[year for year, p in sorted(parcels.items()) if p is not None],
         timings_s=timings,
         note=note,
-        attributions=ATTRIBUTIONS,
+        attributions=_map_attributions(bundle),
+        scored_from=scored_from,
     )
     # A map that lacks data is not kept: a later request may get it.
     if not errors and not grid.lost_reads:
         cache.set_range(MAP_NAMESPACE, key, request.forecast_date, finished.model_dump(mode="json"))
     lap("response")
     return finished.model_copy(update={"timings_s": timings})
+
+
+def _season_by_parcel(plan: _MapPlan, parcels: dict[int, SeasonParcel | None]) -> int:
+    """The season a forecast date lies in when the client did not name the crop: this
+    year's, unless its crop is off the field and a winter crop is sown for the next. The
+    next year's parcel is then added to `parcels`."""
+    from remote_sensing_crop_forecast.forecast.crops import calendar_for
+    from remote_sensing_crop_forecast.forecast.pixel_series import season_of
+
+    year = plan.request.forecast_date.year
+    if season_of(plan.request.forecast_date, parcels) == year:
+        return year
+    try:
+        following = _season_parcels(plan.lat, plan.lon, (year + 1,)).get(year + 1)
+    except SourceError:  # not published yet
+        return year
+    calendar = None if following is None else calendar_for(following.snar_code)
+    if calendar is None or not calendar.autumn_sown:
+        return year
+    parcels[year + 1] = following
+    return year + 1
+
+
+def _map_attributions(bundle: PointBundle | None) -> list[str]:
+    """The map's own sources and those the correction read at the site."""
+    site = bundle.attributions() if bundle is not None else []
+    return list(dict.fromkeys([*ATTRIBUTIONS, *site]))
+
+
+def _early_note(label: str, scored_from: date) -> str:
+    """What a forecast made before the first scored date of its season must say."""
+    return (
+        f" This forecast was made earlier in the season than any that was tested: "
+        f"{label.lower()} forecasts were scored from {_day(scored_from)} on, so how well "
+        f"it does is not known."
+    )
 
 
 def _map_cache() -> JsonCache:

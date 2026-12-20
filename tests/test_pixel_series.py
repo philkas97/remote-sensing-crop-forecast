@@ -7,7 +7,7 @@ only interior pixels of the season the date belongs to in the mean.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -60,11 +60,64 @@ def _field(lai: np.ndarray, dates: list[date], interior: dict[int, list[bool]]) 
     )
 
 
-def test_a_date_belongs_to_the_season_harvested_next():
-    """A season's cut opens on 1 August of the year before (`load_origin_windows`)."""
-    assert season_of(date(2023, 7, 31)) == 2023
-    assert season_of(date(2023, 8, 1)) == 2024
-    assert season_of(date(2024, 5, 1)) == 2024
+def _crops(**codes: str) -> dict[int, SeasonParcel | None]:
+    return {
+        int(year[1:]): SeasonParcel(int(year[1:]), code, None, {}) for year, code in codes.items()
+    }
+
+
+def test_after_a_cereal_harvest_a_date_belongs_to_the_next_season():
+    parcels = _crops(y2023="138", y2024="138")
+    assert season_of(date(2023, 7, 31), parcels) == 2023
+    assert season_of(date(2023, 8, 1), parcels) == 2024
+    assert season_of(date(2023, 11, 1), parcels) == 2024  # sown in autumn
+    assert season_of(date(2024, 5, 1), parcels) == 2024
+    # A year without a parcel, or without a calendar, ends with the cereals.
+    assert season_of(date(2022, 8, 1), parcels) == 2023
+
+
+@pytest.mark.parametrize(
+    ("code", "last"),
+    [
+        ("171", date(2023, 7, 31)),  # no calendar of its own
+        ("173", date(2023, 9, 30)),  # grain maize
+        ("308", date(2023, 9, 30)),  # soybean
+        ("651", date(2023, 10, 15)),  # sugar beet
+        ("513", date(2023, 9, 15)),  # potato
+        ("717", date(2023, 9, 30)),  # grassland
+    ],
+)
+def test_a_summer_crop_keeps_its_dates_until_its_own_season_ends(code, last):
+    parcels = _crops(y2023=code, y2024="138")
+    assert season_of(last, parcels) == 2023
+    assert season_of(last + timedelta(days=1), parcels) == 2024
+
+
+def test_an_august_reading_of_maize_comes_from_this_years_parcel():
+    # The field had pixels 0 and 1 in maize in 2023; only pixel 1 is still in it in 2024.
+    field = _field(
+        np.array([[4.0], [2.0]]), [date(2023, 8, 12)], {2023: [True, True], 2024: [False, True]}
+    )
+    field.parcels.update(_crops(y2023="173", y2024="138"))
+    frame = field_mean_frame(field, _point_frame())
+    assert frame.loc["2023-08-11", "lai"] == pytest.approx(3.0)
+    own = dict(pixel_frames(field, _point_frame(), 2023))
+    assert own[0].loc["2023-08-11", "lai"] == pytest.approx(4.0)
+
+
+def test_curves_are_despiked_and_say_what_was_known_at_each_step():
+    """The rule of the point series the season model was fitted on (`quality.as_of`)."""
+    dates = [date(2024, 5, day) for day in (3, 8, 13, 18)]
+    lai = np.array([[4.0, 0.5, 4.2, 4.4]] * 2)
+    field = _field(lai, dates, {2024: [True, True]})
+    frames = [field_mean_frame(field, _point_frame())]
+    frames += [frame for _, frame in pixel_frames(field, _point_frame(), 2024)]
+    for frame in frames:
+        assert np.isnan(frame.loc["2024-05-07", "lai"])
+        assert frame.loc["2024-05-07", "observed"] == 0
+        assert frame.loc["2024-05-07", "lai_as_of"] == pytest.approx(0.5)
+        assert frame.loc["2024-05-07", "observed_as_of"] == 1
+        assert frame.loc["2024-05-12", "lai_as_of"] == pytest.approx(4.2)
 
 
 def test_the_field_mean_uses_only_that_seasons_interior_pixels():

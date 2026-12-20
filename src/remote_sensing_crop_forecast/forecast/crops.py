@@ -79,6 +79,17 @@ class CropCalendar:
         harvest_year = self.season_began(day).year + int(self.season_start_previous_year)
         return date(harvest_year, *self.origins[0][1])
 
+    def not_scored_before(self, first_step: date) -> date | None:
+        """The season's first scored origin if a forecast whose first step is `first_step`
+        was made before it, else `None`."""
+        first = self.first_scored_origin(first_step)
+        return first if first_step < first else None
+
+    def harvest_year(self, day: date) -> int:
+        """The harvest year of this crop a forecast made on `day` is for. From 1 August a
+        winter crop's is the next; a crop sown in spring is this year's until December."""
+        return day.year + int(self.autumn_sown and day.month >= 8)
+
     @property
     def season_end(self) -> tuple[int, int]:
         """Last (month, day) of a site-year's cut: a month past the horizon end, so

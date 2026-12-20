@@ -148,3 +148,29 @@ def test_dates_are_on_the_grid():
     rows = deviation_rows(_field(FACTORS), GRID, 2024, ORIGIN, END)
     assert set(pd.DatetimeIndex(rows.target_date)) <= set(GRID)
     assert (pd.DatetimeIndex(rows.target_date) - pd.Timestamp(ORIGIN)).min() <= timedelta(5)
+
+
+def test_a_scene_after_the_origin_does_not_judge_the_last_one_before_it():
+    field = _field(FACTORS)
+    last = max(i for i, d in enumerate(field.dates) if d < ORIGIN)
+    field.lai[0, last] += 3.0  # a spike only the next scene can call one
+    features = deviation_rows(field, GRID, 2024, ORIGIN, END).X
+    field.lai[:, last + 1 :] = np.nan
+    alone = deviation_rows(field, GRID, 2024, ORIGIN, END, with_target=False).X
+    recent = DEVIATION_FEATURES.index("dev_recent")
+    assert features[0, recent] == pytest.approx(alone[0, recent])
+    assert features[0, recent] > -0.1  # struck, the pixel would run at its usual -0.2
+
+
+def test_the_context_ends_with_the_step_before_the_windows_origin():
+    """`windows_at_origins` starts a forecast at the first grid step on or after the
+    origin; the deviation features must read the same last step as the pixel's window."""
+    field = _field(FACTORS)
+    origin = date(2024, 5, 1)
+    step = GRID[GRID.searchsorted(pd.Timestamp(origin)) - 1]
+    assert step + pd.Timedelta(days=5) > pd.Timestamp(origin)  # the origin is off the grid
+    level = DEVIATION_FEATURES.index("field_level")
+    rows = deviation_rows(field, GRID, 2024, origin, END)
+    matrix, _ = pixel_matrix(field, GRID)
+    expected = matrix[:, GRID.get_loc(step)].mean()
+    np.testing.assert_allclose(rows.X[:, level], expected, rtol=1e-5)
