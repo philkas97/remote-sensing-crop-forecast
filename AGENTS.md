@@ -21,8 +21,10 @@ with TiRex-2.
 v2 fitted the same model on more data (2022, extra sites, 13 crops); every new
 feature tried for it ships switched off as a feature group (ADR-0010, ADR-0012). v3
 refits it on 203 more fields and puts the field outlook around it: events, crop dates,
-the departure alert as a hint (ADR-0015, ADR-0016). `docs/research/v2-experiments.md`
-and `v3-experiments.md` are the record; a new input ships only by the rules in ADR-0014.
+the departure alert as a hint (ADR-0015, ADR-0016), and a forecast map of every interior
+10 m pixel (ADR-0017; which of two methods draws it is open with the user).
+`docs/research/v2-experiments.md`, `v3-experiments.md` and `pixel-forecast.md` are the
+record; a new input ships only by the rules in ADR-0014.
 
 The shipped season model is `src/remote_sensing_crop_forecast/forecast/crop_season_model.json`,
 written by `scripts/crop_backtest.py`; regenerate it there, never by hand. Its scores
@@ -58,6 +60,8 @@ uv run rscf season --lat .. --lon .. --date 2025-05-15   # season forecast at a 
 uv run python scripts/season_backtest.py --residual  # v4: mid-Apr/May/Jun -> 31 July, with climatology
 uv run python scripts/season_finetune.py --arm univariate --residual  # TiRex-2 head on the calendar residual
 uv run python scripts/build_zones.py screen && uv run python scripts/build_zones.py collect
+uv run python scripts/build_pixels.py      # v3: every site's parcel whole at 10 m (hours)
+uv run --extra train --extra forecast python scripts/pixel_backtest.py --device mps  # v3: pixel forecasts; inputs: docs/research/pixel-forecast.md
 uv run python scripts/zone_backtest.py    # within-field zones: relative, not absolute
 uv run python scripts/finetune.py --points data/dataset/points.jsonl  # global; --per-crop for one model per Kulturart
 uv run python scripts/validate_yield.py --points data/dataset/points.jsonl  # rank productivity metrics vs Eurostat
@@ -245,7 +249,9 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
   and each earlier year is measured in its own season and normalised within it
   (`zones.crop_robust_level`), because a rotation's maize year is bare soil in May.
   The bar is the farmer's existing zone map: on 23 field-years it beats the uniform
-  field by 17 / 26 % in April / May, and no per-zone model forecast beats it.
+  field by 17 / 26 % in April / May, and no per-zone model forecast beats it. Per pixel a
+  forecast does: field forecast x (1 + learned deviation) has 14.6 % [13.0, 16.2] less
+  pattern error than the zone map on 117 wheat sites (`docs/research/pixel-forecast.md`).
 - **A forecast is made on a date, not at a random offset.** A sliding window
   averaged over the season answers "how well do we do on an arbitrary fortnight",
   spends most of its windows outside the vegetation period, and hides the only

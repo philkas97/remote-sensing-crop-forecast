@@ -24,6 +24,21 @@ forecast.
   - *Departure alert*, **a hint, not a warning to act on**: precision 0.17 [0.14, 0.21],
     recall 0.49 [0.42, 0.57], 81 days before the season end, 1.17 times as often right as
     picking fields at random [1.00, 1.34].
+- **Forecast map** (`/api/forecast-map`, `forecast/pixel_map.py`, ADR-0013, ADR-0017): a
+  season forecast for every interior 10 m pixel of a field, from the pixel's own curve since
+  2018, coloured by its distance from the mean of the pixel forecasts. A click shows the
+  pixel's own band.
+  - *How good*: measured on 117 wheat sites and the crops of their rotation, 918 field
+    forecasts of 2024–2026. Splitting the forecast into field × learned deviation has
+    21.3 % [19.6, 23.0] less pattern error than a uniform field and 14.6 % [13.0, 16.2]
+    less than the zone map of earlier seasons. The map runs the season model on each pixel
+    instead; over all crops the two do not differ significantly (+2.1 % [−0.0, 4.2] for the
+    split). Which of them draws the map is being decided again.
+  - *Time*: about 20 minutes for a field never read before, one to two minutes for a new
+    forecast date on a 22 ha field, about a second for the same date again.
+  - *No map* after a detected cut or harvest; the API and the web app say why.
+- **Faster whole-field reads**: identical Sentinel-2 products come from a European mirror
+  (`sources/mirror.py`), and scene searches, weather and soil are kept on disk.
 - **Scores on every forecast date**, not only three per crop
   (`crop_backtest.py --score-all-origins`, `docs/results/crop_season_all_origins.csv`).
 - **203 more fields in the fit**, drawn for peas and field beans, potato and rapeseed.
@@ -45,11 +60,8 @@ forecast.
   v2 as well; the correction to 2.0.0's figures stands below that section's own. The app
   now strikes spikes in the running season by the same rule. `scripts/rebuild_series.py`
   rebuilds collected series from the pixel cache.
-- **The forecast map** takes its season from the crop's calendar, so maize, soybean,
-  beet, potato and grassland keep their map after 1 August. It starts from the same last
-  clear scene as the field forecast. After a detected cut or harvest there is no map, and
-  the API and the web app say why. It names every source it reads, and it stops reading
-  once its client has gone.
+- **The web app's colours** for the departure from the field mean were the wrong way round:
+  cells below the mean were blue, although the legend said red.
 - **The departure alert and the crop dates** no longer depend on the horizon shown: both
   are read to the season end. There is no alert before the crop's first scored forecast
   date, and a forecast made earlier than that says that none so early was tested.

@@ -1,7 +1,7 @@
 # Field explorer — running it
 
-A map of Austrian fields, a 10×10 evaluation grid over any one of them, and a
-forecast. Two processes: the FastAPI backend and the Vite dev server.
+A map of Austrian fields, an evaluation grid over any one of them, down to 10 m, and a
+forecast of the field and of every pixel inside it. Two processes: the FastAPI backend and the Vite dev server.
 
 ```bash
 # terminal 1 — backend
@@ -24,13 +24,13 @@ coloured squares only means something if you can see the field under it.
 
 **Parcel outlines are INVEKOS**, the Austrian subsidy registry, for the selected
 season. Clicking one evaluates it: one windowed Sentinel-2 read per band per scene
-across the whole growing season, aggregated onto a 10×10 grid clipped to the field
-boundary.
+across the whole growing season, on a grid clipped to the field boundary (10 m cells
+unless you choose coarser ones).
 
 **The colour mode matters more than the metric.** Two options:
 
 - *Deviation from field mean* (the default) — a diverging blue↔red scale over each
-  cell's departure from the field average on that date. This is the mode worth using.
+  cell's departure from the field average on that date; red is below it. This is the mode worth using.
   The seasonal signal cancels out, so what remains is soil, drainage and management.
 - *Absolute value* — a single-hue sequential scale over the value itself. On any one
   date the whole field is close to uniform, because the season dominates everything.
@@ -128,8 +128,11 @@ minus the mean of the pixel forecasts on the slider's date; red falls behind the
 the field. The panel also shows the field forecast, whose level can differ from that mean.
 Clicking a pixel draws its own fan in the chart. Grey is the edge strip, which is not
 forecast. Dark pixels have too little history of their own, as where the parcel grew this
-season: they get no forecast, and nothing stands in for it. After a detected harvest no map
-is asked for. The map reads no events: a cut restarts the field forecast, not the pixels'.
+season: they get no forecast, and nothing stands in for it. After a detected cut or harvest
+there is no map, and the panel says why: a harvest ends the season, and a forecast of every
+pixel after a cut has not been tested. How good the map is, and on which fields that was
+measured: [README, the forecast map](../README.md#the-forecast-map). Which method draws it
+is open again (ADR-0017).
 
 **On a narrow screen** (up to 800 px) the map, the panel and the chart stand in one column
 and the page scrolls; wider, the chart row takes at most 60 % of the height.
@@ -155,12 +158,13 @@ Each file carries the licence notices as `#` comment lines (read them with
 ## What it will not tell you
 
 Measured on held-out seasons, the season forecast has a mean absolute LAI error of
-0.5-1.0 for most crops (see the README's results). Its 80 % band covers about 87 % of
-what happened — wider than it should be for most crops. Sugar beet and grassland have
+0.5-1.0 for most crops (see the README's results). Its 80 % band covers about 85 % of
+what happened — a little wider than it should be. Sugar beet and grassland have
 the largest errors.
 
-Weather enters only on the raw-curve path, as **past** covariates, and is off by
-default: measured on 123 winter-wheat site-years it is worth between -1 and +0.3 % —
+The *Weather covariates* switch is for the raw-curve path only, where weather enters
+TiRex-2 as **past** covariates, and is off by default (the season forecast always reads the
+season's weather, through its correction): measured on 123 winter-wheat site-years it is worth between -1 and +0.3 % —
 inside the noise.
 
 Multi-cut grassland, forage and permanent crops get a warning: their traces are
@@ -178,8 +182,8 @@ A field over a full season takes about ninety seconds the first time and under a
 second afterwards. Everything is cached on disk under `data/cache/`.
 
 The forecast map reads eight seasons, about twenty minutes for a field never read before.
-After that a new forecast date took two minutes on a 22 ha field (1946 pixels, CPU), nearly
-all of it the pixel forecasts. The finished map is kept per field, crop, date and model, so
+After that a new forecast date took just under two minutes on a 22 ha field (1946 pixels,
+CPU), nearly all of it the pixel forecasts. The finished map is kept per field, crop, date and model, so
 the same date again comes in about a second.
 
 ## Configuration

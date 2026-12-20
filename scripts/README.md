@@ -67,6 +67,9 @@ uv run python scripts/precompute_outlooks.py --fields my_fields.json --year 2025
 | `backtest.py` | Sliding-window TiRex-2 vs baselines over the v2 point-seasons, stratified by phase |
 | `finetune.py` | Head-only TiRex-2 fine-tune on sliding windows; `--per-crop` for one model per crop |
 | `zone_backtest.py` / `build_zones.py` | Within-field zones: does a forecast get the pattern inside a field right? |
+| `build_pixels.py`, then `build_field_means.py` | Read each site's parcel whole at 10 m, every season; write its field-mean curves in the point-series format |
+| `pixel_backtest.py` | Forecasts per pixel: field forecast x (1 + deviation) against the uniform field, the zone map of earlier seasons and v2 on each pixel's own curve (`docs/research/pixel-forecast.md`). `experiments/pixel_cuts.py` cuts its `pixels.csv` by season and date |
+| `fit_deviation.py` | Refit the deviation model on all seasons; the shipped map does not read it (ADR-0017) |
 | `evaluate_indices.py` | Which vegetation index saturates least (why the target is LAI, not NDVI) |
 | `validate_yield.py` | Which productivity metric tracks the Eurostat regional yield |
 | `drought_index.py` | Water balance and canopy response per region, against each point's own history |

@@ -68,7 +68,7 @@ rule set on the fit seasons and shipped is three below the 30 % edge. It holds w
 the field stays below that forecast, and says since when. A cut or a harvest does not
 raise it; a flagged re-sowing, like an unexplained drop, may. Scored
 by precision, recall and lead time against seasons that end in the lowest tenth of their
-crop. Shipped as a hint where to look first: about one alert in five is right.
+crop. Shipped as a hint where to look first: about one alert in six is right.
 
 **Capability** — a change that makes the model usable where it was not, rather than
 more accurate where it was (any-day forecast, restart). Ships if not significantly
@@ -117,7 +117,7 @@ forecast of this curve, made by the same model as the pixels.
 own curve by the season model, shown as the pixel's departure from the mean of the pixel
 forecasts on a chosen date (ADR-0017). That mean is not the field forecast: the mean of
 the forecasts and the forecast of the mean can differ. A pixel with too little history
-has no forecast.
+has no forecast. After a detected cut or harvest there is no map.
 
 **Point bundle** — the assembled result of a point query across all four domains
 (spectral, weather, soil, crop). The unit we cache, serialise, and eventually feed to

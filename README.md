@@ -18,8 +18,11 @@ how its crop will develop until harvest, for thirteen crops, with
   restarts the forecast, a harvest ends it), expected dates for peak, maturity and
   harvest with a range in days, and a hint when a field runs below its forecast. Each
   comes with its own [measured skill](#the-field-outlook).
+- **A forecast map** of which parts of a field will fall behind the rest, with a
+  forecast for every 10 m pixel. [How good it is](#the-forecast-map) was measured on
+  wheat sites only.
 - **A web app** to click any Austrian field, see its growth curve and the pattern
-  inside it at 10 m, forecast it, and download all of it as CSV or GeoJSON.
+  inside it at 10 m, forecast it, and download the data as CSV or GeoJSON.
 
 ![Four winter-wheat fields the model never saw, forecast in mid-April: grey dots are Sentinel-2 leaf area before the forecast date, the blue line and band are the season forecast built on TiRex-2, the dashed orange line is what winter wheat usually does, and crosses are what actually happened. Below, mean error over all 3,428 held-out forecasts: 0.90 for the usual crop curve, 0.79 adjusted to the field, 0.67 for the season forecaster, 15 % lower.](docs/figures/showcase.png)
 
@@ -269,6 +272,62 @@ but five of six alerts were for a season that did not, and it was barely better 
 picking fields at random. In 2025 it was worse (precision 0.05, with 6 % bad seasons). Use it to choose where to
 look first. The web app and the API show it as a hint, with these numbers.
 
+### The forecast map
+
+The field forecast is one curve for the whole field. The forecast map runs the season
+model on the own curve of every 10 m pixel inside the field, over all its seasons since
+2018. It colours each pixel by how far its forecast lies above or below the mean of the
+pixel forecasts on a chosen date. It shows where the field will fall behind, not how high
+the crop will stand. A click on a pixel shows its own curve with its 10–90 % band. The
+outer 10 m are not forecast.
+
+**How good it is.** Measured on 117 wheat sites read as whole fields, for wheat and the
+crops of their rotation: 918 field forecasts from the named dates of 2024–2026, every field
+weighing the same, intervals over fields. The *pattern error* is the error left once the
+level of the field is taken out of forecast and truth:
+
+| | pattern error (LAI) | error with the level (LAI) | rank agreement of the pixels |
+|---|---|---|---|
+| Uniform field: the field forecast everywhere | 0.330 | 0.711 | — |
+| Zone map of the field's earlier seasons, carried forward | 0.298 | 0.676 | 0.28 |
+| Split: field forecast × learned deviation of the pixel | 0.255 | 0.655 | 0.38 |
+| *On 50 pixels per field and season:* | | | |
+| Split | 0.253 | 0.652 | 0.38 |
+| **Season model on each pixel's own curve, what the map runs** | 0.259 | 0.646 | 0.39 |
+
+Two methods were tested. The *split* has 21.3 % [19.6, 23.0] less pattern error than the
+uniform field and 14.6 % [13.0, 16.2] less than the zone map. The method behind the map was
+only compared with the split, on the same pixels, and over all crops the two do not differ
+significantly: pattern +2.1 % [−0.0, 4.2] for the split, level −0.7 % [−1.8, 0.4]. Which of
+the two draws the map is being decided again
+([ADR-0017](docs/adr/0017-v2-on-every-pixel-draws-the-map.md)). The scores are for v2's
+method fitted on 2019–2023; the shipped fit, with 203 more fields, was not scored on pixels.
+
+**How long it takes.** About 20 minutes for a field never read before, because eight
+seasons of Sentinel-2 are read at 10 m. After that a new forecast date takes one to two
+minutes on a 22 ha field, and the same date again about a second. The field forecast does
+not wait for it.
+
+**When there is no map.** After a detected cut or harvest, after the season's end, for a
+crop without a calendar, and when the field has too few clear scenes. A single pixel with
+too little history of its own stays blank. The app says why.
+
+**Where it fails.**
+
+- It was measured on wheat sites and the crops of their rotation only, not on grassland
+  farms or vegetable land. Grassland, spring cereals, peas and field beans, sunflower and
+  oil pumpkin have 2 to 4 test fields each, and there not even the split gains significantly
+  over the uniform field.
+- On grain maize and winter barley the map's method gets the pattern significantly worse
+  than the split, which has 6.5 % [3.1, 10.0] and 10.5 % [5.0, 16.1] less error. On winter
+  wheat from 15 June it is the other way round: there the split has 8.8 % [4.0, 14.3] more.
+- A rank agreement of 0.39 is moderate. Read the map as areas, not pixel by pixel.
+- Most of the error is the field's level, and the map does not improve on that much.
+- A re-sown or bare part of the field, or a cut the rules miss, is not recognised.
+
+All numbers, also by crop, date and season, in German:
+[`docs/research/pixel-forecast.md`](docs/research/pixel-forecast.md).
+
 ### Where it fails
 
 Read this before using it. A fifth of the 3428 forecasts on the named dates are off by
@@ -298,9 +357,9 @@ and a beet canopy that peaked and fell weeks early. Drawn by
 - **The new fields did not help everyone.** Spring cereals are 2.0 % worse for them and
   2025 is 1.7 % worse (see above).
 - **Some bands are too wide.** Calibrated per crop on the fit seasons and meant to hold
-  80 %, the band holds 92 % for sunflower and 87–89 % for silage maize, soybean,
-  rapeseed, rye and potato on the test seasons. Four of 13 crops stay within 75–85 %;
-  wheat and spring cereals miss it by less than a point. The narrowest dates are peas and
+  80 %, the band holds 91 % for sunflower and 87–89 % for silage maize, soybean and rye
+  on the named dates. Six of 13 crops stay within 75–85 %; rapeseed, potato and wheat miss
+  it by less than half a point. The narrowest dates are peas and
   field beans on 1 June (74 %), maize on 1 June (77 %) and barley on 15 May (78 %).
 - **The test seasons ripened early.** 2024–2026 senesced earlier than the 2019–2023
   calendar expects, and the correction reads that from the fields' last scenes; part
@@ -446,6 +505,8 @@ findings that shaped the design:
 6. **Inside a field, the farm's own zone map is hard to beat.** Zones from earlier
    seasons predict which part of a field develops first better than any per-zone
    model forecast (+17 / +26 % over a uniform field in April / May, 23 field-years).
+   A model fitted on many pixels per field does beat it, by 14.6 % on 117 wheat sites
+   ([The forecast map](#the-forecast-map)).
 7. **Small samples lie.** On 34 windows covariates looked worthless; on 131 they
    looked helpful; on 2638 they were neutral. Every number in the docs carries its n.
 8. **Sentinel-2 Collection 1 has no summer 2022.** The reprocessed collection returns
@@ -471,7 +532,8 @@ return for the effort; contributions welcome.
 
 1. **Score on 2027.** 2024–2026 have now been looked at by three releases. The weather
    and phenology features gained in 2024 and lost in 2025; a season none of the
-   choices was made on is the test that decides whether any of them ships.
+   choices was made on is the test that decides whether any of them ships. It also tests
+   the choice of method for the forecast map.
 2. **Soil moisture at the forecast date** from EC46's land fields or ERA5-Land, the
    one weather quantity the oracle above did not cover. The fields are partly
    downloaded (ADR-0009, a free ECMWF account).
@@ -577,6 +639,10 @@ cd frontend && npm install && npm run dev                    # http://localhost:
 
 ![The field explorer: a winter-wheat parcel in the Marchfeld on the orthophoto, its LAI on a 10 m grid coloured by departure from the field mean, and below it the season forecast as made on 15 May 2024, with what happened afterwards as crosses](docs/figures/web_app.png)
 
+*The app at the first release. Since then red marks cells below the field mean, not above
+it; the season forecast is corrected, not blended; and the field outlook and the forecast
+map have been added.*
+
 - **Pick any field** on the 30 cm orthophoto; outlines are the INVEKOS parcels of the
   chosen season.
 - **See inside it.** Every Sentinel-2 scene of the season, read on a grid down to the
@@ -590,6 +656,8 @@ cd frontend && npm install && npm run dev                    # http://localhost:
   season's weather and the soil always do.
 - **Read the [field outlook](#the-field-outlook)** under the curve: what happened on the
   field so far, and the expected crop dates with their range.
+- **See the [forecast map](#the-forecast-map)** once it is ready: it loads in the
+  background after a forecast of the field's LAI, with its progress, and has a date slider.
 - **Weather & site**: temperature, rain, growing degree days, soil moisture, the soil
   profile and the crop rotation.
 - **Download** the field mean, every cell on every date (CSV), the cells on one date
