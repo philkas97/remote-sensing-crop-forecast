@@ -48,7 +48,7 @@ Products:
 ## Consequences
 
 - The anchored calendar gains more from the new fields than the forecaster does, so the
-  headline gain is below v2's although the forecasts are slightly more accurate.
+  headline gain is below v2's although the forecasts are no worse.
 - More fitting fields did not significantly help the crops they were drawn for. The next
   thing small crops need is test seasons.
 - The three test seasons have now been used for three releases. 2027 is the first

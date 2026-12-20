@@ -15,13 +15,14 @@ first where there is code.
 | P5 | Deviation model: fit, sampling, field weights, scaled leaves | P4 | done |
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
-| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; v2 on each pixel's own curve gets the pattern better, the user chose v2 per pixel for the map, P8b) |
-| P8b | The map is drawn by v2 on each pixel's own curve (user, 2026-12-19) | P8 | doing |
+| P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; the curves were faulty, figures superseded by P8c) |
+| P8b | The map is drawn by v2 on each pixel's own curve (user, 2026-12-19) | P8 | done (2026-12-19; whether it stays is open with the user, see P8c) |
+| P8c | P8 again, on curves without readings from after the forecast date | P8, P8b | done (2026-12-20: the split passes the rule again, v2 per pixel is no longer better inside the field) |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
 | P10 | Forecast map in the frontend | P9 | done |
 | P9c | Forecast map: a timeout in the mirror's URL signing must fall back to Collection 1, not end the map with a 500 | P9 | done |
-| P11 | Docs: README at pixel level, research doc, CHANGELOG | P8b, P10 | todo |
+| P11 | Docs: the map in README and CHANGELOG, research doc | P8b, P8c, P10 | done (2026-12-20) |
 
 ## P1 — Pixel store and collector, pilot
 
@@ -185,12 +186,12 @@ browser: this field has none (covered by tests).
 
 Open: P8's pixel curves, and so its scores, contain readings from after the forecast date.
 Fixed in P8c, which also changes the live map; the timing and the map figures above are from
-before that fix.
+before that fix. The comparison that led to P8b did not hold in P8c's run.
 
 ## P8c — P8 again, on curves without readings from after the forecast date
 
-Status: doing (2026-12-19). Fix, tests, field means and the live map are done; the two runs
-have not been started.
+Status: done (2026-12-20). The result is at the end of this section. The map decision is open
+with the user.
 
 Found in P8b. `pixel_series._on_point_grid` interpolated every pixel and field-mean curve
 over the whole record, before the window is cut at the forecast date. The steps after the
@@ -216,7 +217,7 @@ Fixed before the run, and not changed after it:
 Steps: tests, then the fix; every consumer of these curves checked, the live map included
 (its stored maps are not served any more); field means rebuilt into
 `data/pixel_fields_p8c/wheat`; runs into `data/experiments/p8c_field_model` and
-`p8c_pixel`. Nothing of P8 is overwritten.
+`p8c_pixel` (other folders in the end, see below). Nothing of P8 is overwritten.
 
 Done so far:
 
@@ -264,8 +265,31 @@ arguments change:
   data/experiments/v3_final_asof/base/scored_model.json`, v2's method fitted on as-of
   contexts, instead of `p8/v2_scored_model.json`.
 
-Open: the two runs (`data/experiments/p8c/p8c_driver.sh`, written and not started), then the
-write-up with old against new in `docs/research/pixel-forecast.md` and ADR-0017.
+Done 2026-12-20, run at ea17ce2 by `data/experiments/p8d/p8d_driver.sh` (the older
+`p8c/p8c_driver.sh` was never started): field means into `data/pixel_fields_asof/wheat`,
+field model into `data/experiments/p8d_field_model`, pixel run into
+`data/experiments/p8d_pixel`. 117 fields, 918 cases, as in P8. Gains [95 %]:
+
+| | corrected | P8 |
+|---|---|---|
+| 1. pattern, split against the uniform field | +21.3 % [19.6, 23.0] | +18.6 % [16.8, 20.3] |
+| 2. pattern, split against the zone map | +14.6 % [13.0, 16.2] | +12.9 % [11.1, 14.7] |
+| 1, 2. a crop significantly worse (from 10 fields) | none; none below 10 fields either | none |
+| 3. level, split against v2 per pixel | −0.7 % [−1.8, 0.4] | −0.8 % [−2.1, 0.5] |
+| leave-field-out against the zone map | +14.2 % [12.6, 15.8] | +12.7 % [10.9, 14.5] |
+| not in the rule: pattern, split against v2 per pixel | +2.1 % [−0.0, 4.2] | −2.3 % [−4.5, −0.3] |
+
+- **The rule passes again**, all three conditions.
+- **v2 per pixel is no longer better inside the field.** Split against v2 per pixel at the
+  pattern: grain maize +6.5 % [3.1, 10.0] and winter barley +10.5 % [5.0, 16.1] for the
+  split, winter wheat −0.9 % [−4.0, 1.8]. The level advantage on wheat is gone over all
+  dates (−0.6 % [−2.5, 1.2]), not from 15 June (−7.4 % [−11.7, −3.4]; pattern −8.8 %
+  [−14.3, −4.0]).
+- The corrections were not run apart, so which one moved which figure is not known.
+- Old against new in full: `docs/research/pixel-forecast.md`; ADR-0017.
+
+Open, for the user: whether v2 per pixel keeps drawing the map or the split does. Nothing in
+the map's code was changed.
 
 ## P9 — Forecast map endpoint
 
@@ -343,6 +367,13 @@ synthetic values: progress, map, edge pixels, slider, pixel fan, zone-map warnin
 
 README results at pixel level (v2 single-pixel numbers as a reference row), the figures,
 `docs/research/pixel-forecast.md`, CHANGELOG, AGENTS.md, `docs/frontend.md`.
+
+Done 2026-12-20: the map has its own section in the README (what it shows, how good it is
+and against what, time, when there is none, where it fails) and an entry in the CHANGELOG.
+Not as planned: the README's main results stay on one pixel per field, because only the 117
+wheat sites have been read as whole fields (P2). No screenshot of the map: the ones in
+`data/experiments/p8b` and `p8c` are from before the field outlook stood beside the map and
+before the corrections of 2026-12-20.
 
 ## P9b — Forecast map speed
 

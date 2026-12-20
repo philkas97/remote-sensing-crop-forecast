@@ -2,7 +2,9 @@
 
 Status: accepted — 2026-12-12 (grilled with the user; spec: `docs/specs/pixel/spec.md`).
 Amended 2026-12-19 by [ADR-0017](0017-v2-on-every-pixel-draws-the-map.md): the shipped map
-runs v2 on every pixel's own curve instead of field forecast + deviation forecast.
+runs v2 on every pixel's own curve instead of field forecast + deviation forecast. Whether
+it stays that way has been open with the user since 2026-12-20, when the corrected P8 run no
+longer found v2 per pixel better inside the field.
 
 ## Context
 

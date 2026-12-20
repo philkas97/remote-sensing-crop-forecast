@@ -22,7 +22,7 @@ Integration branch: `v3/practical`.
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | done (2026-12-19: no significant gain, +0.2 % [−0.2; 0.6]; not shipped, v2 without the adapter stays) |
 | T17 | User decisions of 2026-12-13: re-sowing only flagged; SNAR 211/213/214 to pulses, top-up draw | T4, T11 | done (64 top-up pulse fields collected; gaps being filled, see T16) |
-| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | done (2026-12-20: 203 new fields ship, +0.7 % [0.1; 1.2]; spring cereals −2.2 %) |
+| T16 | Final runs, ship decisions, docs (README, CHANGELOG, research doc) | all others | done (2026-12-20: 203 new fields ship, +0.7 % [0.1; 1.2]; spring cereals −2.2 %. Corrected the same day, T18 in `v3-experiments.md`: +0.1 % [−0.4; 0.7] and −2.0 %) |
 
 Rules for every ticket:
 
