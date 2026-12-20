@@ -69,6 +69,36 @@ Beide Punkte entscheiden über Stunden vs. Minuten und waren nicht offensichtlic
   (März–Oktober): 2018: 37, 2019: 64, 2020: 68, 2021: 77, 2023: 69, 2024: 61,
   2025: 104, 2026: 82; 2017: 0 (Collection beginnt später).
 
+#### Suche nur nach Metadaten — verifiziert 2026-12-20
+
+`POST /search` nimmt die STAC-Erweiterung `fields`
+(`{"include": ["id", "properties.s2:product_uri", …], "exclude": ["assets", "links"]}`):
+10 Items kamen mit 8 kB statt 182 kB. `scripts/rebuild_series.py metadata` liest damit
+die Szenen über Österreich ohne ihre Assets, über den Cache (`scene_metadata`).
+
+#### Spiegel in Europa: Planetary Computer `sentinel-2-l2a` — verifiziert 2026-12-20
+
+`sources/mirror.py` liest eine Collection-1-Szene von Azure West Europe statt von AWS
+us-west-2, aber nur, wenn dort **dasselbe Produkt** liegt.
+
+- STAC: `https://planetarycomputer.microsoft.com/api/stac/v1`, Collection
+  `sentinel-2-l2a`; Assets heißen nach dem Band (`B04`, `SCL`), auf
+  `sentinel2l2a01.blob.core.windows.net`.
+- **Schlüssel ist `s2:product_uri`**, der ESA-Produktname mit Prozessierungs-Baseline
+  (`N0511`) und Erzeugungszeit. Beide Kataloge tragen ihn; an einem Marchfeld-Punkt
+  stimmten im Juni 2025 alle 5 Szenen überein. Die Item-`id` taugt nicht: Earth Search
+  schreibt `S2A_T33UXP_20250610T100041_L2A`, der Planetary Computer
+  `S2A_MSIL2A_20250610T100041_R122_T33UXP_20250610T122140`.
+- **SAS-Token:** `GET https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a`,
+  anonym. Antwort: `{"msft:expiry": "2026-12-20T08:08:20Z", "token": "st=…&se=…&sp=rl&…"}`;
+  der Token wird als Query-String an die Asset-URL gehängt und galt 45 Minuten.
+- **Der Token geht bewusst nicht durch den Cache**, die einzige Ausnahme von „jeder
+  externe Aufruf geht durch den Cache“ (ebenso der von `sentinel-1-rtc`). Er ist ein
+  Schlüssel auf Zeit und keine Messung: auf der Platte wäre er beim nächsten Lauf
+  abgelaufen. Im Prozess wird er gehalten und erst kurz vor Ablauf erneuert; nach einem
+  Fehler wird 60 s nicht neu gefragt. Er steht in keinem Cache-Schlüssel, die damit
+  gelesenen Pixel und Suchen liegen im Cache wie alle anderen.
+
 ### 1.2 Alternativen (bewertet, nicht gewählt für Schritt 1)
 
 | Quelle | Vorteil | Nachteil |

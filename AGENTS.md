@@ -138,6 +138,8 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
 
 - **Every external call goes through the cache.** These are free public APIs with
   undocumented rate limits; an uncached loop will get us blocked. See `cache.py`.
+  The one exception is the Planetary Computer's SAS token: a key that expires within the
+  hour, kept in the process (`docs/research/data-sources.md`, 1.1).
 - **Never invent an endpoint or parameter name.** If it is not in
   `docs/research/data-sources.md`, verify it with a real request first, then document it.
 - **Units and scaling are the main bug source here.** SoilGrids returns integers with
