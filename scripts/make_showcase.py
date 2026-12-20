@@ -36,7 +36,7 @@ import pandas as pd
 
 from remote_sensing_crop_forecast.forecast.correction import window_covariates
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
-from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows
+from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows, require_as_of
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
 from remote_sensing_crop_forecast.forecast.season_model import (
@@ -60,7 +60,7 @@ FAILURES = [
     ("soybean", "jun01", 47.05787, 16.46515, 2024, "Soybean", "stayed bare until August"),
     ("sugar_beet", "jun01", 48.20742, 15.88166, 2024, "Sugar beet", "peaked and fell early"),
 ]
-SITE_DIRS = ("data/sites", "data/wheat")
+SITE_DIRS = ("sites", "wheat")
 BLUE, ORANGE, GREY = "#257de0", "#e8692a", "#9aa29e"
 INK, MUTED, BG, RULE = "#16201b", "#5a6560", "#f7f9f8", "#c9d1cd"
 MISS = "#b3261e"
@@ -73,6 +73,8 @@ def forecasts(
     origin: str | None = None,
     years: tuple[int, ...] = (2024, 2025),
     sites: tuple[tuple[float, float], ...] | None = None,
+    *,
+    data_root: Path,
 ) -> list[dict]:
     """Every held-out season of `crop` forecast from `origin` (default: its first)."""
     model = CropSeasonModel.load(scored)
@@ -89,8 +91,9 @@ def forecasts(
     calendar = CROP_CALENDARS[crop]
     origins = [o for o in calendar.origins if origin in (None, o[0])][:1]
     windows = []
-    for folder in SITE_DIRS:
-        lines = Path(folder, "sites.jsonl").read_text().splitlines()
+    for folder in (data_root / name for name in SITE_DIRS):
+        require_as_of(folder / "series")
+        lines = (folder / "sites.jsonl").read_text().splitlines()
         found = [SampleSite(**json.loads(line)) for line in lines]
         if sites is not None:
             found = [
@@ -99,7 +102,7 @@ def forecasts(
                 if any(abs(s.lat - a) < 1e-3 and abs(s.lon - b) < 1e-3 for a, b in sites)
             ]
         windows += load_origin_windows(
-            Path(folder) / "series",
+            folder / "series",
             found,
             spec,
             years=list(years),
@@ -442,13 +445,17 @@ def main() -> None:
         default="data/experiments/crop_season/windows.csv",
         help="Per-forecast scores from crop_backtest.py, for the share that misses",
     )
+    parser.add_argument(
+        "--data-root", default="data", help="Folder with sites/ and wheat/, e.g. data/asof"
+    )
     parser.add_argument("--device", default="cpu", help="TiRex-2 device: cpu, mps or cuda")
     parser.add_argument("--list", action="store_true", help="Print the candidates and stop")
     args = parser.parse_args()
     scored = Path(args.scored_model)
     if not scored.exists():
         raise SystemExit(f"{scored} is missing — run scripts/crop_backtest.py first")
-    rows = forecasts(scored, args.device)
+    root = Path(args.data_root)
+    rows = forecasts(scored, args.device, data_root=root)
     if args.list:
         table = pd.DataFrame(
             {
@@ -470,7 +477,12 @@ def main() -> None:
     draw(rows, pd.read_csv(args.results), Path(args.out))
     print(f"wrote {args.out}")
     failures = [
-        _find(forecasts(scored, args.device, crop, origin, (year,), ((lat, lon),)), lat, lon, year)
+        _find(
+            forecasts(scored, args.device, crop, origin, (year,), ((lat, lon),), data_root=root),
+            lat,
+            lon,
+            year,
+        )
         for crop, origin, lat, lon, year, *_ in FAILURES
     ]
     draw_limitations(failures, pd.read_csv(args.windows), Path(args.limitations_out))

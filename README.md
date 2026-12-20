@@ -628,6 +628,10 @@ uv run --extra notebooks python scripts/make_figures.py
 uv run --extra notebooks python scripts/make_showcase.py --device mps
 ```
 
+Series collected before 2026-12-20 lack the columns that say what was known on each
+date, and the backtest refuses them. `scripts/rebuild_series.py` adds them from the pixel
+cache, into `data/asof/`; the figure scripts then take `--data-root data/asof`.
+
 The `data/extra_v3_*` fields are sampled with the commands in
 [`docs/specs/practical/tickets.md`](docs/specs/practical/tickets.md) (T11, T17).
 `--score-all-origins` also writes `docs/results/crop_season_all_origins.csv`,

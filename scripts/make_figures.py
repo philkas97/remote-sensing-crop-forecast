@@ -183,7 +183,7 @@ def crop_calendars(model: CropSeasonModel, out: Path) -> None:
 
 
 def example_forecasts(
-    model: CropSeasonModel, out: Path, crops: list[str], label_index: int
+    model: CropSeasonModel, out: Path, crops: list[str], label_index: int, data_root: Path
 ) -> None:
     """A held-out season per crop: context, forecast fan, calendar, and what happened.
 
@@ -192,7 +192,7 @@ def example_forecasts(
     """
     from remote_sensing_crop_forecast.forecast.correction import window_covariates
     from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
-    from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows
+    from remote_sensing_crop_forecast.forecast.evaluate import load_origin_windows, require_as_of
     from remote_sensing_crop_forecast.forecast.features import FeatureSpec
     from remote_sensing_crop_forecast.forecast.season_model import CropSeasonForecaster
     from remote_sensing_crop_forecast.forecast.tirex import TiRexForecaster
@@ -220,13 +220,14 @@ def example_forecasts(
         calendar = CROP_CALENDARS[key]
         origin = calendar.origins[label_index]
         windows = []
-        for directory in ("data/sites", "data/wheat"):
+        for directory in (data_root / "sites", data_root / "wheat"):
+            require_as_of(directory / "series")
             sites = [
                 SampleSite(**json.loads(x))
-                for x in Path(directory, "sites.jsonl").read_text().splitlines()
+                for x in (directory / "sites.jsonl").read_text().splitlines()
             ]
             windows += load_origin_windows(
-                Path(directory) / "series",
+                directory / "series",
                 sites,
                 spec,
                 years=[2024, 2025],
@@ -298,6 +299,9 @@ def main() -> None:
         default="data/experiments/crop_season/scored_model.json",
         help="The model as scored (fit seasons only), written by crop_backtest.py",
     )
+    parser.add_argument(
+        "--data-root", default="data", help="Folder with sites/ and wheat/, e.g. data/asof"
+    )
     parser.add_argument("--no-examples", action="store_true")
     args = parser.parse_args()
     _style()
@@ -319,6 +323,7 @@ def main() -> None:
             out / "example_forecasts.png",
             ["winter_wheat", "grain_maize", "soybean", "sugar_beet", "winter_rapeseed", "potato"],
             label_index=1,
+            data_root=Path(args.data_root),
         )
     print(f"wrote figures to {out}")
 
