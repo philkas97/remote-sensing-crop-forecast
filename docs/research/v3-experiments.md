@@ -1137,3 +1137,10 @@ Fehlerkorrektur: Keine Regel, keine Schwelle, kein Merkmal und keine Kultur wird
 wird das berichtet und vom Nutzer entschieden. Das ausgelieferte Modell und die
 Zahlen werden nur ersetzt, wenn der Fit `fields` seine Datenregel (ADR-0014: gegen
 `base` nicht gesichert schlechter) weiter erfüllt.
+
+**Nachtrag, festgelegt vor der Rechnung (2026-12-20).** Auch v2s Vergleich mit v1
+(+4,8 % auf den 2021 Fenstern der v1-Sites) hatte den Fehler. Deshalb läuft nach den
+übrigen Läufen noch v2s Lauf A (v1-Einstellungen: Fit 2019, 2020, 2021 und 2023 auf
+`data/asof/sites` und `data/asof/wheat`, nur die benannten Termine) nach
+`data/experiments/v3_final_asof/v1`, und `base` wird auf dessen Fenstern mit ihm
+gepaart. Entschieden wird damit nichts.
