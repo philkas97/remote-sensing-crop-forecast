@@ -185,3 +185,22 @@ def test_the_precompute_serves_the_same_events_dates_and_alert(soybean):
     assert raw["format_version"] == 1
     assert [e["type"] for e in raw["fields"][0]["outlook"]["events"]] == ["harvest"]
     assert date.fromisoformat(raw["fields"][0]["outlook"]["as_of"]) == date(2024, 8, 28)
+
+
+def test_a_haze_spike_in_the_running_season_is_struck_as_in_the_backtest(soybean):
+    # 29 June reads 0.6 between scenes near 4: haze. The fit and the backtest strike it
+    # once the scene after it has come (`quality.as_of`), so the app must too.
+    with_spike = _post(_request("2024-07-09", {"2024-06-29": 0.6}))
+    cloudy = _post(_request("2024-07-09", {"2024-06-29": None}))
+
+    assert with_spike["context"] == cloudy["context"]
+    assert with_spike["median"] == cloudy["median"]
+
+
+def test_the_last_scene_is_never_called_haze(soybean):
+    # The same dip as the latest scene has no successor to judge it by: it stays, and the
+    # forecast is anchored at it.
+    dipped = _post(_request("2024-07-09", {"2024-07-09": 0.6}))
+
+    assert dipped["context"][-1] == 0.6
+    assert dipped["baseline"][0] == 0.6

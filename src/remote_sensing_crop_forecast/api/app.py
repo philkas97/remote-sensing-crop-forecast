@@ -83,7 +83,7 @@ from remote_sensing_crop_forecast.sources.crop import crop_group, has_single_gro
 
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.crops import CropCalendar
-    from remote_sensing_crop_forecast.forecast.field_outlook import FieldOutlook
+    from remote_sensing_crop_forecast.forecast.field_outlook import FieldOutlook, FieldSeries
     from remote_sensing_crop_forecast.forecast.season_model import CropSeasonModel
     from remote_sensing_crop_forecast.pixels import SeasonParcel
 from remote_sensing_crop_forecast.sources.weather import growing_degree_days
@@ -575,12 +575,16 @@ def _run_season_forecast(request: ForecastRequest) -> ForecastResponse | None:
 @dataclass(frozen=True)
 class _SeasonInputs:
     """A season request on its grid: cut at the hindcast date when the season was
-    over, with its context binned to `freq_days`."""
+    over, haze spikes struck with the scenes up to then, binned to `freq_days`.
+
+    `grid_known` is each step's value as known at its own end (`quality.as_of`), for the
+    outlooks of earlier steps the alert compares with."""
 
     request: ForecastRequest
     hindcast_from: date | None
     grid_dates: list[date]
     grid_values: list[float | None]
+    grid_known: list[float | None]
 
     @property
     def last_observation(self) -> tuple[date, float] | None:
@@ -610,8 +614,47 @@ def _season_inputs(request: ForecastRequest, profile: Any) -> _SeasonInputs:
                     "values": [request.values[i] for i in keep],
                 }
             )
-    grid_dates, grid_values = _to_regular_grid(request.dates, request.values, step)
-    return _SeasonInputs(request, hindcast_from, grid_dates, grid_values)
+    cleaned, known = _despiked(request.dates, request.values, request.metric, step)
+    grid_dates, grid_values = _to_regular_grid(request.dates, cleaned, step)
+    _, grid_known = _to_regular_grid(request.dates, known, step)
+    return _SeasonInputs(request, hindcast_from, grid_dates, grid_values, grid_known)
+
+
+def _despiked(
+    dates: list[date], values: list[float | None], metric: str, step: timedelta
+) -> tuple[list[float | None], list[float | None]]:
+    """The scenes with haze spikes struck, and as known at the end of each grid step.
+
+    The rule the season model's contexts were fitted and scored under (ADR-0005,
+    `quality.as_of`): the scenes given are all a forecaster has on the as-of date, so
+    the last one has no successor and stays.
+    """
+    import numpy as np
+
+    from remote_sensing_crop_forecast.forecast.quality import (
+        DEFAULT_MIN_DEVIATION,
+        despike,
+        known_at_step_end,
+    )
+
+    if metric not in DEFAULT_MIN_DEVIATION or not dates:
+        return list(values), list(values)
+    order = sorted(range(len(dates)), key=lambda i: dates[i])
+    scenes = np.array(
+        [np.nan if values[i] is None else values[i] for i in order],
+        dtype=float,
+    )
+    steps = np.array([(dates[i] - dates[order[0]]).days // step.days for i in order])
+    cleaned = despike(scenes, min_absolute_deviation=DEFAULT_MIN_DEVIATION[metric])
+    known = known_at_step_end(scenes, cleaned, steps)
+
+    def back(series: np.ndarray) -> list[float | None]:
+        out: list[float | None] = [None] * len(values)
+        for position, value in zip(order, series.tolist(), strict=True):
+            out[position] = value if math.isfinite(value) else None
+        return out
+
+    return back(cleaned), back(known)
 
 
 def _live_outlook(
@@ -621,7 +664,6 @@ def _live_outlook(
     that could not be fetched, and whether TiRex-2 is installed."""
     from remote_sensing_crop_forecast.forecast.correction import window_covariates
     from remote_sensing_crop_forecast.forecast.field_outlook import (
-        FieldSeries,
         OffSeasonError,
         OutlookSettings,
         field_outlook,
@@ -632,9 +674,7 @@ def _live_outlook(
     # The site covariates plus whatever the model's feature groups read (ADR-0010).
     groups = model.correction.groups if model.correction is not None else ()
     covariate_names = window_covariates(groups)
-    model_dates, model_values, covariates, crop_history, field_errors = _field_context(
-        request, profile.crop, inputs.grid_dates, step, covariate_names
-    )
+    series, crop_history, field_errors = _field_context(inputs, profile.crop, step, covariate_names)
 
     try:
         tirex = _tirex()
@@ -642,14 +682,7 @@ def _live_outlook(
         tirex = None
     try:
         outlook = field_outlook(
-            FieldSeries(
-                dates=model_dates,
-                values=model_values,
-                covariates=covariates,
-                covariate_names=covariate_names,
-                latitude=request.lat or 0.0,
-                longitude=request.lon or 0.0,
-            ),
+            series,
             request.snar_code,
             model,
             as_of=inputs.grid_dates[-1],
@@ -1265,12 +1298,11 @@ SITE_SOURCES = frozenset({"geosphere", "ebod", "invekos"})
 
 
 def _field_context(
-    request: ForecastRequest,
+    inputs: _SeasonInputs,
     crop: str,
-    grid_dates: list[date],
     step: timedelta,
     covariate_names: tuple[str, ...],
-) -> tuple[list[date], list[float | None], Any, dict[int, str] | None, dict[str, str]]:
+) -> tuple[FieldSeries, dict[int, str] | None, dict[str, str]]:
     """The season forecast's context: the request's series, reaching back further.
 
     With `lat`/`lon` the grid starts at the crop's season start at the latest — the
@@ -1286,12 +1318,14 @@ def _field_context(
 
     from remote_sensing_crop_forecast.forecast.correction import season_start
     from remote_sensing_crop_forecast.forecast.dataset import site_covariates
+    from remote_sensing_crop_forecast.forecast.field_outlook import FieldSeries
 
-    grid_values = _to_regular_grid(request.dates, request.values, step)[1]
+    request, grid_dates = inputs.request, inputs.grid_dates
     crop_history = dict(request.crop_history or {}) or None
     errors: dict[str, str] = {}
     if request.lat is None or request.lon is None:
-        return grid_dates, grid_values, None, crop_history, errors
+        own = FieldSeries(grid_dates, inputs.grid_values, known=inputs.grid_known)
+        return own, crop_history, errors
 
     first = min(grid_dates[0], season_start(crop, pd.Timestamp(grid_dates[-1] + step)).date())
     history: tuple[list[date], list[float | None]] = ([], [])
@@ -1311,10 +1345,18 @@ def _field_context(
         if history[0]:
             first = min(first, history[0][0])
     back = -(-(grid_dates[0] - first).days // step.days)
-    start = grid_dates[0] - step * back
-    dates, values = _to_regular_grid(
-        history[0] + list(request.dates), history[1] + list(request.values), step, start=start
+    # The history ends a step before the request's grid begins, on the same grid.
+    head = [grid_dates[0] - step * (back - i) for i in range(back)]
+    _, earlier = (
+        _to_regular_grid(
+            [*history[0], *head[-1:]], [*history[1], *[None] * len(head[-1:])], step, start=head[0]
+        )
+        if head
+        else ([], [])
     )
+    dates = [*head, *grid_dates]
+    values = [*earlier, *inputs.grid_values]
+    known = [*earlier, *inputs.grid_known]
 
     covariates = None
     try:
@@ -1341,7 +1383,16 @@ def _field_context(
         errors.update({k: v for k, v in bundle.errors.items() if k in SITE_SOURCES})
     except (SourceError, ValueError) as exc:
         errors["site"] = str(exc)
-    return dates, values, covariates, crop_history, errors
+    series = FieldSeries(
+        dates=dates,
+        values=values,
+        covariates=covariates,
+        covariate_names=covariate_names,
+        latitude=request.lat,
+        longitude=request.lon,
+        known=known,
+    )
+    return series, crop_history, errors
 
 
 @functools.lru_cache(maxsize=64)
