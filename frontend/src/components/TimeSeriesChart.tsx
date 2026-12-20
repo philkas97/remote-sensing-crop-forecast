@@ -32,6 +32,8 @@ interface Props {
   metric: string
   selectedCell: Cell | null
   forecast: Forecast | null
+  /** Set when `forecast` is one pixel's fan from the forecast map, drawn in its own colour. */
+  pixel?: { row: number; col: number } | null
   dateIndex: number
   onPickDate: (index: number) => void
   height?: number
@@ -42,6 +44,7 @@ export function TimeSeriesChart({
   metric,
   selectedCell,
   forecast,
+  pixel = null,
   dateIndex,
   onPickDate,
   height = 300,
@@ -51,8 +54,8 @@ export function TimeSeriesChart({
   const info = metricInfo(metric)
 
   const model = useMemo(
-    () => buildModel(grid, metric, selectedCell, forecast, width, height),
-    [grid, metric, selectedCell, forecast, width, height],
+    () => buildModel(grid, metric, selectedCell, forecast, width, height, pixel === null),
+    [grid, metric, selectedCell, forecast, width, height, pixel],
   )
 
   if (!model) {
@@ -68,6 +71,7 @@ export function TimeSeriesChart({
   // The map's date indexes the full grid; past a hindcast's cut that index would
   // land on a forecast step, so the crosshair waits for a hover instead.
   const active = hover ?? (dateIndex < model.base ? dateIndex : -1)
+  const forecastColour = pixel ? 'var(--series-2)' : 'var(--series-1)'
 
   return (
     <figure
@@ -225,7 +229,7 @@ export function TimeSeriesChart({
           />
         ))}
 
-        {band && <path d={band} fill="var(--series-1)" fillOpacity={0.16} stroke="none" />}
+        {band && <path d={band} fill={forecastColour} fillOpacity={0.16} stroke="none" />}
         {/* What the crop usually does on these dates: the reference the forecast
             departs from, drawn quietly so it never reads as a second prediction. */}
         {calendarPath && (
@@ -242,7 +246,7 @@ export function TimeSeriesChart({
           <path
             d={medianPath}
             fill="none"
-            stroke="var(--series-1)"
+            stroke={forecastColour}
             strokeWidth={2}
             strokeDasharray="5 4"
             strokeLinecap="round"
@@ -351,7 +355,13 @@ export function TimeSeriesChart({
             label={`Cell ${selectedCell.row}·${selectedCell.col}`}
           />
         )}
-        {forecast && <LegendKey colour="var(--series-1)" label="Forecast, 10–90%" dashed />}
+        {forecast && (
+          <LegendKey
+            colour={forecastColour}
+            label={pixel ? `Pixel ${pixel.row}·${pixel.col} forecast, 10–90%` : 'Forecast, 10–90%'}
+            dashed
+          />
+        )}
         {model.after.length > 0 && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <svg width={10} height={10} aria-hidden="true">
@@ -504,6 +514,9 @@ function buildModel(
   forecast: Forecast | null,
   width: number,
   height: number,
+  /** Join the forecast to the last observation; off for a map pixel, whose own
+   * observed curve is not drawn: joining it to the field mean would be a false step. */
+  anchored = true,
 ): Model | null {
   const fullMean = grid.field_mean[metric] ?? []
   if (fullMean.every((v) => v === null)) return null
@@ -607,7 +620,7 @@ function buildModel(
   let medianPath: string | null = null
   let calendarPath: string | null = null
   if (forecast && forecast.dates.length > 0) {
-    const lastMean = lastFinite(cellSeries ?? meanSeries)
+    const lastMean = anchored ? lastFinite(cellSeries ?? meanSeries) : null
     const upper = forecast.upper.map((v, i) => `${x(base + i)},${y(v)}`)
     const lower = forecast.lower.map((v, i) => `${x(base + i)},${y(v)}`).reverse()
     band = `M${upper.join('L')}L${lower.join('L')}Z`

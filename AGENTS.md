@@ -111,6 +111,7 @@ src/remote_sensing_crop_forecast/
     correction.py  Its correction: features, field memory, trees as plain arrays
     feature_groups.py  Optional correction inputs, off in the shipped model (ADR-0010)
     phenology.py   Thermal time per crop (Wang-Engel), vernalisation — pure
+    pixel_map.py   The forecast map: the season model on every interior pixel (ADR-0017)
     outlook.py     EC46 runs as a table, anomalies at a site and forecast date
     season.py      The winter-wheat season experiment: origins, horizon end, arms
     relational.py  Scoring the pattern inside a field, with the level removed

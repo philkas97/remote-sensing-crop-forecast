@@ -13,10 +13,17 @@ import {
   HISTORY_YEARS,
   fetchContext,
   fetchForecast,
+  fetchForecastMap,
   fetchGrid,
   fetchHistory,
   fetchParcels,
 } from "./lib/api";
+import {
+  defaultMapDateIndex,
+  mapForecastDate,
+  pixelDepartures,
+  pixelForecast,
+} from "./lib/forecastMap";
 import {
   downloadCells,
   downloadCellsGeoJson,
@@ -38,12 +45,17 @@ import type {
   FieldHistory,
   Forecast,
   Grid,
+  MapPixel,
   Parcel,
   ParcelCollection,
 } from "./lib/types";
 import { CellTable } from "./components/CellTable";
 import { ContextPanel } from "./components/ContextPanel";
 import { FieldMap, MIN_PARCEL_ZOOM } from "./components/FieldMap";
+import {
+  ForecastMapPanel,
+  type ForecastMapState,
+} from "./components/ForecastMapPanel";
 import { Legend } from "./components/Legend";
 import { OutlookPanel } from "./components/OutlookPanel";
 import { Timeline } from "./components/Timeline";
@@ -132,8 +144,26 @@ export default function App() {
   const [loadingForecast, setLoadingForecast] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [forecastMap, setForecastMap] = useState<ForecastMapState | null>(
+    null,
+  );
+  const [showForecastMap, setShowForecastMap] = useState(false);
+  const [mapDateIndex, setMapDateIndex] = useState(0);
+  const [selectedPixel, setSelectedPixel] = useState<MapPixel | null>(null);
+
   const parcelRequest = useRef<AbortController | null>(null);
   const gridRequest = useRef<AbortController | null>(null);
+  const mapRequest = useRef<{ key: string; controller: AbortController } | null>(
+    null,
+  );
+
+  const dropForecastMap = useCallback(() => {
+    mapRequest.current?.controller.abort();
+    mapRequest.current = null;
+    setForecastMap(null);
+    setShowForecastMap(false);
+    setSelectedPixel(null);
+  }, []);
 
   // An explicit range, not just a year. It also sets how much history the forecast
   // sees: the context is exactly the observations inside it, binned to 5 days.
@@ -175,7 +205,8 @@ export default function App() {
     setForecast(null);
     setSelectedCell(null);
     setRange(null);
-  }, [year]);
+    dropForecastMap();
+  }, [year, dropForecastMap]);
 
   const onSelectParcel = useCallback((parcel: Parcel) => {
     setSelectedParcel(parcel);
@@ -218,6 +249,7 @@ export default function App() {
     setError(null);
     setForecast(null);
     setSelectedCell(null);
+    dropForecastMap();
 
     fetchGrid(
       selectedParcel.geometry,
@@ -249,7 +281,7 @@ export default function App() {
       .finally(() => setLoadingGrid(false));
     // `metric` only picks the opening date, so it deliberately does not force a reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedParcel, reloadKey]);
+  }, [selectedParcel, reloadKey, dropForecastMap]);
 
   const onSelectCell = useCallback(
     (cell: Cell | null) => {
@@ -266,8 +298,73 @@ export default function App() {
           ? null
           : full,
       );
+      setSelectedPixel(null);
     },
     [grid],
+  );
+
+  const onSelectPixel = useCallback((pixel: MapPixel | null) => {
+    // The chart shows one forecast: a pixel's fan replaces a cell's curve.
+    setSelectedCell(null);
+    setSelectedPixel((current) =>
+      pixel && current?.row === pixel.row && current.col === pixel.col
+        ? null
+        : pixel,
+    );
+  }, []);
+
+  /**
+   * Ask for the forecast map once the field forecast is in, so the field answer comes
+   * first. It streams its progress; minutes on a cold cache, about twenty for a field
+   * never read before.
+   */
+  const requestForecastMap = useCallback(
+    (fieldForecast: Forecast) => {
+      if (!grid || !selectedParcel) return;
+      const forecastDate = mapForecastDate(fieldForecast, grid.dates);
+      if (forecastDate === null) return;
+      const key = `${parcelKey}|${forecastDate}`;
+      if (mapRequest.current?.key === key) return;
+      mapRequest.current?.controller.abort();
+      const controller = new AbortController();
+      mapRequest.current = { key, controller };
+      setSelectedPixel(null);
+      setForecastMap({
+        key,
+        status: "loading",
+        progress: null,
+        startedAt: Date.now(),
+        data: null,
+        error: null,
+      });
+      const update = (change: Partial<ForecastMapState>) =>
+        setForecastMap((current) =>
+          current?.key === key ? { ...current, ...change } : current,
+        );
+      fetchForecastMap(
+        selectedParcel.geometry,
+        forecastDate,
+        selectedParcel.properties.snar_code,
+        (progress) => update({ progress }),
+        controller.signal,
+      )
+        .then((data) => {
+          update({ status: "ready", progress: null, data });
+          setMapDateIndex(defaultMapDateIndex(data.dates, data.usual_peak));
+          setShowForecastMap(true);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          // A failed map may be asked for again with the next forecast.
+          if (mapRequest.current?.key === key) mapRequest.current = null;
+          update({
+            status: "failed",
+            progress: null,
+            error: err instanceof ApiError ? err.message : String(err),
+          });
+        });
+    },
+    [grid, selectedParcel, parcelKey],
   );
 
   /** Field centre — the point weather, soil and rotation are fetched for. */
@@ -339,7 +436,13 @@ export default function App() {
       // of the field mean, so a single cell's forecast goes without it.
       selectedCell ? null : (selectedParcel?.properties.parcel_id ?? null),
     )
-      .then(setForecast)
+      .then((result) => {
+        setForecast(result);
+        // The map is of LAI, in the crop's calendar, and of the field: a forecast
+        // of one cell or another metric leaves it as it is.
+        if (!selectedCell && metric === "lai" && result.crop_calendar !== null)
+          requestForecastMap(result);
+      })
       .catch((err) =>
         setError(err instanceof ApiError ? err.message : String(err)),
       )
@@ -353,6 +456,7 @@ export default function App() {
     useWeather,
     horizon,
     historyReady,
+    requestForecastMap,
   ]);
 
   // A forecast belongs to one metric and one selection; keeping a stale one on
@@ -397,6 +501,28 @@ export default function App() {
     }
     return computeExtent(deviations);
   }, [grid, metric, dateIndex, fieldMeanOnDate]);
+
+  const mapData = forecastMap?.status === "ready" ? forecastMap.data : null;
+  const forecastMapShown = showForecastMap && mapData !== null;
+  const mapExtent = useMemo(
+    () =>
+      mapData
+        ? computeExtent(
+            pixelDepartures(mapData, mapDateIndex).filter(
+              (d): d is number => d !== null,
+            ),
+          )
+        : 1,
+    [mapData, mapDateIndex],
+  );
+  // A pixel's fan replaces the field forecast in the chart while the map is shown.
+  const pixelChartForecast = useMemo(
+    () =>
+      mapData && forecastMapShown && selectedPixel && grid
+        ? pixelForecast(mapData, selectedPixel, grid.dates)
+        : null,
+    [forecastMapShown, mapData, selectedPixel, grid],
+  );
 
   const coverageAt = useCallback(
     (index: number) => {
@@ -540,8 +666,14 @@ export default function App() {
             fieldMeanOnDate={fieldMeanOnDate}
             selectedCell={selectedCell}
             basemap={basemap}
+            forecastMap={mapData}
+            showForecastMap={forecastMapShown}
+            mapDateIndex={mapDateIndex}
+            mapExtent={mapExtent}
+            selectedPixel={selectedPixel}
             onSelectParcel={onSelectParcel}
             onSelectCell={onSelectCell}
+            onSelectPixel={onSelectPixel}
             onViewportChange={onViewportChange}
           />
 
@@ -668,20 +800,39 @@ export default function App() {
           )}
 
           {tab === "field" && grid && grid.dates.length > 0 && (
-            <>
-              <Timeline
-                dates={grid.dates}
-                index={dateIndex}
-                coverage={coverageAt}
-                onChange={setDateIndex}
-              />
+            <ForecastMapPanel
+              state={forecastMap}
+              shown={forecastMapShown}
+              onShow={(show) => {
+                setShowForecastMap(show);
+                if (!show) setSelectedPixel(null);
+              }}
+              dateIndex={mapDateIndex}
+              onDateIndex={setMapDateIndex}
+              extent={mapExtent}
+              selectedPixel={selectedPixel}
+            />
+          )}
 
-              <Legend
-                mode={colourMode}
-                metric={metric}
-                domain={absoluteDomain}
-                extent={deviationExtent}
-              />
+          {tab === "field" && grid && grid.dates.length > 0 && (
+            <>
+              {!forecastMapShown && (
+                <>
+                  <Timeline
+                    dates={grid.dates}
+                    index={dateIndex}
+                    coverage={coverageAt}
+                    onChange={setDateIndex}
+                  />
+
+                  <Legend
+                    mode={colourMode}
+                    metric={metric}
+                    domain={absoluteDomain}
+                    extent={deviationExtent}
+                  />
+                </>
+              )}
 
               <div
                 style={{
@@ -795,6 +946,9 @@ export default function App() {
               {selectedCell
                 ? ` · cell ${selectedCell.row}·${selectedCell.col}`
                 : " · field mean"}
+              {pixelChartForecast &&
+                selectedPixel &&
+                ` · forecast of map pixel ${selectedPixel.row}·${selectedPixel.col}`}
             </strong>
 
             <button
@@ -871,13 +1025,14 @@ export default function App() {
             grid={grid}
             metric={metric}
             selectedCell={selectedCell}
-            forecast={forecast}
+            forecast={pixelChartForecast ?? forecast}
+            pixel={pixelChartForecast ? selectedPixel : null}
             dateIndex={dateIndex}
             onPickDate={setDateIndex}
             height={chartHeight}
           />
 
-          {forecast && (
+          {forecast && !pixelChartForecast && (
             <p
               style={{
                 margin: "6px 0 0",
@@ -909,7 +1064,28 @@ export default function App() {
               </button>
             </p>
           )}
-          {forecast && <OutlookPanel forecast={forecast} />}
+          {/* Like the note above, the outlook is the field's: it steps aside while a
+              pixel's fan is in the chart. */}
+          {forecast && !pixelChartForecast && (
+            <OutlookPanel forecast={forecast} />
+          )}
+          {pixelChartForecast && mapData && selectedPixel && (
+            <p
+              style={{
+                margin: "6px 0 0",
+                fontSize: 12,
+                color: "var(--text-secondary)",
+              }}
+            >
+              <strong>
+                Pixel {selectedPixel.row}·{selectedPixel.col} of the forecast
+                map
+              </strong>{" "}
+              · {mapData.crop_label}, from {mapData.forecast_date}: the season
+              model on this pixel's own curve. Click it again on the map to go
+              back to the field forecast.
+            </p>
+          )}
         </section>
       )}
 

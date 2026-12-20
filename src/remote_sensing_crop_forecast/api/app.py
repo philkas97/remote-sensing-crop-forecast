@@ -15,13 +15,18 @@ from __future__ import annotations
 import functools
 import logging
 import math
-from collections.abc import Callable
+import queue
+import threading
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from shapely.errors import ShapelyError
 
 from remote_sensing_crop_forecast import __version__
@@ -40,19 +45,26 @@ from remote_sensing_crop_forecast.api.schemas import (
     CropDateResponse,
     CropYear,
     EventResponse,
+    Fan,
+    ForecastMapRequest,
+    ForecastMapResult,
     ForecastRequest,
     ForecastResponse,
     GridRequest,
     GridResponse,
     HealthResponse,
     HistoryResponse,
+    MapFailure,
+    MapPixel,
+    MapProgress,
     ParcelProperties,
     SoilLayerResponse,
     SoilResponse,
     WeatherSeriesResponse,
 )
+from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import settings
-from remote_sensing_crop_forecast.field import FieldExtractor
+from remote_sensing_crop_forecast.field import DEFAULT_EDGE_BUFFER_M, FieldExtractor
 from remote_sensing_crop_forecast.forecast.departure import (
     SHIPPED_SKILL,
     AlertRule,
@@ -72,6 +84,8 @@ from remote_sensing_crop_forecast.sources.crop import crop_group, has_single_gro
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.crops import CropCalendar
     from remote_sensing_crop_forecast.forecast.field_outlook import FieldOutlook
+    from remote_sensing_crop_forecast.forecast.season_model import CropSeasonModel
+    from remote_sensing_crop_forecast.pixels import SeasonParcel
 from remote_sensing_crop_forecast.sources.weather import growing_degree_days
 
 logger = logging.getLogger(__name__)
@@ -437,6 +451,33 @@ def create_app() -> FastAPI:
             seasons=seasons,
             errors=errors,
             attributions=list(dict.fromkeys(attributions)),
+        )
+
+    @app.post(
+        "/api/forecast-map",
+        response_class=StreamingResponse,
+        responses={
+            200: {
+                "description": "Newline-delimited JSON: `MapProgress` lines while the "
+                "map is computed, then one `ForecastMapResult` or `MapFailure` line.",
+                "content": {"application/x-ndjson": {}},
+            }
+        },
+    )
+    def forecast_map(request: ForecastMapRequest) -> StreamingResponse:
+        """A season forecast for every interior pixel of a field (ADR-0017).
+
+        Reads the field's 10 m grid from the first pixel season to the forecast date in
+        one go, forecasts the field mean with the season model, then every interior
+        pixel with the same model on its own curve. Minutes on a cold cache, so it
+        streams its progress: one JSON object per line, the last one the map or the
+        reason there is none. Edge pixels, and pixels with too little history, are
+        returned without a forecast. A finished map is kept on disk.
+        """
+        plan = _map_plan(request)
+        return StreamingResponse(
+            _stream(lambda emit: _run_forecast_map(plan, emit)),
+            media_type="application/x-ndjson",
         )
 
     return app
@@ -1369,14 +1410,374 @@ def _point_history(
     return [stamp.date() for stamp in series.index], [float(v) for v in series]
 
 
-@functools.lru_cache(maxsize=64)
 def _site_bundle(lat: float, lon: float, first_year: int, last_year: int) -> Any:
-    """Weather, soil and crop rotation at a point over whole years, for the correction."""
+    """Weather, soil and crop rotation at a point over whole years, for the correction.
+
+    Kept on disk across requests and processes (`PointCollector.collect_site`), and
+    not per process as well: a season still running is assembled again after a few
+    hours, which a process-lifetime cache would hide.
+    """
     from remote_sensing_crop_forecast.collect import PointCollector
 
     query = PointQuery(lat=lat, lon=lon, start=date(first_year, 1, 1), end=date(last_year, 12, 31))
     with PointCollector() as collector:
-        return collector.collect(query, include_satellite=False, include_soil=True)
+        return collector.collect_site(query, SITE_SOURCES)
+
+
+# -- the forecast map --------------------------------------------------------------
+
+#: The first season of the pixel store (ADR-0013): the map reads every season from it,
+#: so a pixel has as many earlier seasons as in the backtest.
+FIRST_MAP_SEASON = 2019
+#: The 2022 fill and the long tile timeout of `scripts/build_pixels.py`: the map reads
+#: a field as the pixel store was read.
+MAP_FILL_COLLECTION = "sentinel-2-l2a"
+MAP_READ_TIMEOUT_S = 300
+#: Finished maps on disk. Raise the version whenever a map's content or shape changes,
+#: or the old ones are served on.
+MAP_NAMESPACE = "forecast_map"
+MAP_VERSION = 2
+
+
+class _MapPlan(BaseModel):
+    """A validated forecast-map request."""
+
+    request: ForecastMapRequest
+    season: int
+    lat: float
+    lon: float
+
+
+def _map_plan(request: ForecastMapRequest) -> _MapPlan:
+    """Reject what cannot be mapped before the stream starts, with a status code."""
+    from shapely.geometry import shape
+
+    from remote_sensing_crop_forecast.forecast.crops import calendar_for
+    from remote_sensing_crop_forecast.forecast.pixel_series import season_of
+
+    try:
+        outline = shape(request.geometry)
+    except (ShapelyError, ValueError, AttributeError, KeyError, TypeError) as exc:
+        raise HTTPException(400, f"invalid geometry: {exc}") from exc
+    if outline.geom_type not in ("Polygon", "MultiPolygon") or outline.is_empty:
+        raise HTTPException(400, "geometry must be a non-empty Polygon or MultiPolygon")
+    season = season_of(request.forecast_date)
+    if season < FIRST_MAP_SEASON:
+        raise HTTPException(
+            400, f"the pixel seasons start in {FIRST_MAP_SEASON}; pick a later forecast date"
+        )
+    if request.forecast_date > date.today():
+        raise HTTPException(400, "the forecast date lies in the future: no scenes yet")
+    if request.snar_code is not None and calendar_for(request.snar_code) is None:
+        raise HTTPException(422, f"crop {request.snar_code!r} has no crop calendar")
+    if _season_model() is None:
+        raise HTTPException(503, "no season model is installed")
+    if request.lat is not None and request.lon is not None:
+        lat, lon = request.lat, request.lon
+    else:
+        inside = outline.representative_point()
+        lat, lon = inside.y, inside.x
+    return _MapPlan(request=request, season=season, lat=round(lat, 6), lon=round(lon, 6))
+
+
+def _stream(run: Callable[[Callable[[BaseModel], None]], BaseModel]) -> Iterator[str]:
+    """Run `run(emit)` in a thread; yield each event it emits, then its result."""
+    events: queue.Queue[BaseModel | None] = queue.Queue()
+
+    def work() -> None:
+        try:
+            events.put(run(events.put))
+        except (SourceError, ValueError, ShapelyError) as exc:
+            events.put(MapFailure(status=422, detail=str(exc)))
+        except Exception as exc:  # the stream has started: a 500 can only be a line
+            logger.exception("forecast map failed")
+            events.put(MapFailure(status=500, detail=f"{type(exc).__name__}: {exc}"))
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (event := events.get()) is not None:
+        yield event.model_dump_json() + "\n"
+
+
+def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> ForecastMapResult:
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.correction import window_covariates
+    from remote_sensing_crop_forecast.forecast.crops import calendar_for
+    from remote_sensing_crop_forecast.forecast.dataset import site_covariates
+    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+    from remote_sensing_crop_forecast.forecast.pixel_map import MapError, forecast_map, map_grid
+    from remote_sensing_crop_forecast.pixels import (
+        SeasonParcel,
+        pixel_field_from_grid,
+        union_geometry,
+    )
+
+    request, season = plan.request, plan.season
+    timings: dict[str, float] = {}
+    clock = time.monotonic()
+
+    def lap(stage: str) -> None:
+        nonlocal clock
+        now = time.monotonic()
+        timings[stage] = round(timings.get(stage, 0.0) + now - clock, 3)
+        clock = now
+
+    years = tuple(range(FIRST_MAP_SEASON, season + 1))
+    emit(MapProgress(stage="parcels", done=0, total=len(years), message="parcels per season"))
+    parcels = dict(_season_parcels(plan.lat, plan.lon, years))
+    current = parcels.get(season)
+    snar_code = request.snar_code or (current.snar_code if current is not None else None)
+    calendar = calendar_for(snar_code)
+    if calendar is None:
+        raise MapError(f"crop {snar_code!r} of the {season} season has no crop calendar")
+    # The field this season is the one asked about, whatever INVEKOS has at the point.
+    parcels[season] = SeasonParcel(
+        year=season,
+        snar_code=snar_code,
+        crop_name=current.crop_name if current is not None else None,
+        geometry=request.geometry,
+    )
+    lap("parcels")
+
+    model = _season_model()
+    try:
+        tirex = _tirex()
+    except ImportError:
+        tirex = None
+    cache = _map_cache()
+    key = {
+        "version": MAP_VERSION,
+        "geometry": request.geometry,
+        "point": [plan.lat, plan.lon],
+        "snar_code": snar_code,
+        "forecast_date": request.forecast_date.isoformat(),
+        "model": _model_fingerprint(model),
+        "residual_model": getattr(tirex, "checkpoint", None),
+    }
+    # Like a scene search: a map made a week after its forecast date is final, one made
+    # on the day may lack scenes that are still to come.
+    stored = cache.get_range(MAP_NAMESPACE, key, request.forecast_date)
+    kept = None if stored is None else ForecastMapResult.model_validate(stored)
+    lap("cache")
+    if kept is not None:
+        return kept.model_copy(update={"cached": True, "timings_s": timings})
+
+    start = date(FIRST_MAP_SEASON - 1, 8, 1)
+
+    def search_progress(done: int, total: int) -> None:
+        emit(MapProgress(stage="search", done=done, total=total, message="scene search, by year"))
+        if done == total:
+            lap("search")  # the read follows on this thread
+
+    def read_progress(done: int, total: int) -> None:
+        emit(MapProgress(stage="read", done=done, total=total, message="Sentinel-2 scenes"))
+
+    # One grid over every season's parcel, so a pixel is the same place in each season
+    # (`pixels.py`); nothing after the forecast date is read.
+    grid = _map_extractor().extract(
+        union_geometry(parcels),
+        start,
+        request.forecast_date,
+        cell_size_m=10.0,
+        metrics=["lai"],
+        edge_buffer_m=DEFAULT_EDGE_BUFFER_M,
+        progress=read_progress,
+        search_progress=search_progress,
+    )
+    field = pixel_field_from_grid("map", plan.lat, plan.lon, grid, parcels, DEFAULT_EDGE_BUFFER_M)
+    lap("read")
+
+    emit(MapProgress(stage="site", done=0, total=1, message="weather and soil"))
+    groups = model.correction.groups if model.correction is not None else ()
+    index = map_grid(start, request.forecast_date, date(season, *calendar.horizon_end))
+    errors: dict[str, str] = {}
+    try:
+        bundle = _site_bundle(round(plan.lat, 5), round(plan.lon, 5), start.year, season)
+        covariates = site_covariates(bundle, index)
+        errors.update({k: v for k, v in bundle.errors.items() if k in SITE_SOURCES})
+    except (SourceError, ValueError) as exc:
+        covariates = pd.DataFrame(index=index)
+        errors["site"] = str(exc)
+    covariates = covariates.reindex(columns=list(window_covariates(groups)))
+    lap("site")
+
+    emit(MapProgress(stage="forecast", done=0, total=1, message="field forecast"))
+
+    def forecast_progress(done: int, total: int) -> None:
+        if done == 0:
+            lap("field_forecast")  # the pixels follow on this thread
+        emit(MapProgress(stage="forecast", done=done, total=total, message="pixel forecasts"))
+
+    result = forecast_map(
+        field, covariates, season, request.forecast_date, model, tirex, progress=forecast_progress
+    )
+    lap("pixel_forecasts")
+
+    pixels = _map_pixels(request.geometry, grid, field, result)
+    calendar_median, usual_peak = _usual_curve(model, snar_code, season, result.dates)
+
+    n_interior = sum(1 for p in pixels if p.interior)
+    n_forecast = sum(1 for p in pixels if p.fan is not None)
+    label = result.calendar.label
+    note = (
+        f"Each interior pixel's own {label.lower()} season forecast, from its own curve "
+        "since 2018, "
+        + ("with the learned correction." if result.corrected else "the anchored calendar alone.")
+        + " The field forecast is the same model on the mean of the interior pixels; its "
+        "level can differ from the mean of the pixel forecasts."
+    )
+    if n_forecast < n_interior:
+        short = n_interior - n_forecast
+        note += (
+            f" {short} pixel{'s have' if short != 1 else ' has'} too little history for a "
+            "forecast and none is shown."
+        )
+    if grid.lost_reads:
+        note += " Some Sentinel-2 scenes could not be read; ask again for the full map."
+    if errors:
+        note += f" Some field data could not be fetched ({', '.join(sorted(errors))})."
+
+    def rounded(values: Any) -> list[float]:
+        return [round(float(v), 4) for v in np.asarray(values)]
+
+    finished = ForecastMapResult(
+        forecast_date=request.forecast_date,
+        season=season,
+        snar_code=snar_code,
+        crop_calendar=result.calendar.key,
+        crop_label=label,
+        dates=result.dates,
+        field=_fan(result.field),
+        pixel_mean=rounded(np.nanmean(result.fans[:, MEDIAN_INDEX], axis=0)),
+        calendar_median=rounded(calendar_median),
+        usual_peak=usual_peak,
+        rows=grid.rows,
+        cols=grid.cols,
+        cell_size_m=10.0,
+        bounds=grid.bounds,
+        edge_buffer_m=grid.edge_buffer_m,
+        n_interior=n_interior,
+        n_forecast=n_forecast,
+        n_edge=len(pixels) - n_interior,
+        pixels=pixels,
+        scene_count=grid.usable_scene_count,
+        seasons_read=[year for year, p in sorted(parcels.items()) if p is not None],
+        timings_s=timings,
+        note=note,
+        attributions=ATTRIBUTIONS,
+    )
+    # A map that lacks data is not kept: a later request may get it.
+    if not errors and not grid.lost_reads:
+        cache.set_range(MAP_NAMESPACE, key, request.forecast_date, finished.model_dump(mode="json"))
+    lap("response")
+    return finished.model_copy(update={"timings_s": timings})
+
+
+def _map_cache() -> JsonCache:
+    return JsonCache()
+
+
+@functools.lru_cache(maxsize=2)
+def _model_fingerprint(model: CropSeasonModel) -> str:
+    """The model's fingerprint, computed once per loaded model."""
+    return model.fingerprint()
+
+
+def _fan(quantiles: Any) -> Fan:
+    """The 10-90 % fan of `(n_quantiles, n_dates)`."""
+    from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
+
+    return Fan(
+        median=[round(float(v), 4) for v in quantiles[MEDIAN_INDEX]],
+        lower=[round(float(v), 4) for v in quantiles[0]],
+        upper=[round(float(v), 4) for v in quantiles[-1]],
+    )
+
+
+def _usual_curve(
+    model: CropSeasonModel, snar_code: str | None, season: int, dates: list[date]
+) -> tuple[Any, date]:
+    """The crop calendar's median LAI on `dates`, and the day it peaks in `season`."""
+    import numpy as np
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.climatology import climatology_curve
+
+    profile = model.profile_for(snar_code)
+    if profile is None:  # forecast_map has refused such a crop already
+        raise ValueError(f"crop {snar_code!r} has no crop calendar in the season model")
+    calendar = profile.calendar
+    first_year = season - 1 if calendar.season_start_previous_year else season
+    days = pd.date_range(
+        date(first_year, *calendar.season_start), date(season, *calendar.horizon_end), freq="D"
+    )
+    season_curve = climatology_curve(profile.climatology, "lai", days)
+    peak = days[int(np.nanargmax(season_curve))].date()
+    on_dates = climatology_curve(profile.climatology, "lai", pd.DatetimeIndex(dates))
+    return on_dates, peak
+
+
+def _map_pixels(geometry: dict[str, Any], grid: Any, field: Any, result: Any) -> list[MapPixel]:
+    """Every grid pixel whose centre lies in the field, clipped to its boundary."""
+    import numpy as np
+    import shapely
+    from shapely.geometry import box, shape
+
+    outline = shape(geometry)
+    position = {int(p): i for i, p in enumerate(result.pixels)}
+    pixel_of = {
+        (int(r), int(c)): i for i, (r, c) in enumerate(zip(field.rows, field.cols, strict=True))
+    }
+    bounds = np.array([cell.bounds for cell in grid.cells], dtype=float).reshape(-1, 4)
+    inside = shapely.contains_xy(
+        outline, 0.5 * (bounds[:, 0] + bounds[:, 2]), 0.5 * (bounds[:, 1] + bounds[:, 3])
+    )
+    pixels: list[MapPixel] = []
+    for cell, within in zip(grid.cells, inside, strict=True):
+        if not within:
+            continue
+        clipped = box(*cell.bounds).intersection(outline)
+        if clipped.is_empty:
+            continue
+        if clipped.geom_type != "Polygon":
+            clipped = max(getattr(clipped, "geoms", [clipped]), key=lambda g: g.area)
+        ring = [[round(x, 7), round(y, 7)] for x, y in clipped.exterior.coords]
+        at = position.get(pixel_of.get((cell.row, cell.col), -1))
+        own = None if at is None else result.fans[at]
+        pixels.append(
+            MapPixel(
+                row=cell.row,
+                col=cell.col,
+                polygon=[ring],
+                interior=at is not None,
+                fan=None if own is None or not np.isfinite(own).all() else _fan(own),
+            )
+        )
+    return pixels
+
+
+def _season_parcels(
+    lat: float, lon: float, years: tuple[int, ...]
+) -> dict[int, SeasonParcel | None]:
+    """The INVEKOS parcel at the point in every season (`pixels.season_parcels`)."""
+    from remote_sensing_crop_forecast.pixels import season_parcels
+
+    return season_parcels(InvekosSource(), lat, lon, years)
+
+
+@functools.cache
+def _map_extractor() -> FieldExtractor:
+    """The field reader, set up as `scripts/build_pixels.py` reads the pixel store."""
+    from remote_sensing_crop_forecast.config import Settings
+    from remote_sensing_crop_forecast.sources.mirror import PlanetaryMirror
+
+    return FieldExtractor(
+        Settings(s2_fill_collection=MAP_FILL_COLLECTION, s2_read_timeout_s=MAP_READ_TIMEOUT_S),
+        mirror=PlanetaryMirror(),
+    )
 
 
 def _interpolate_interior(values: list[float | None]) -> list[float]:

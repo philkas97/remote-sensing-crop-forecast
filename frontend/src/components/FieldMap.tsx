@@ -19,12 +19,23 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
+import { pixelDepartures, pixelKind } from '../lib/forecastMap'
+import { clickedParcel } from '../lib/parcels'
 import {
+  EDGE_FILL,
   NO_DATA_FILL,
   absoluteColour,
   deviationColour,
 } from '../lib/scales'
-import type { Cell, ColourMode, Grid, Parcel, ParcelCollection } from '../lib/types'
+import type {
+  Cell,
+  ColourMode,
+  ForecastMap,
+  Grid,
+  MapPixel,
+  Parcel,
+  ParcelCollection,
+} from '../lib/types'
 
 /** basemap.at — Austrian government, free, no API key, CC BY 4.0. */
 const ORTHOPHOTO =
@@ -54,8 +65,15 @@ interface Props {
   fieldMeanOnDate: number | null
   selectedCell: Cell | null
   basemap: 'ortho' | 'street'
+  /** Drawn instead of the observed grid when `showForecastMap` is set. */
+  forecastMap: ForecastMap | null
+  showForecastMap: boolean
+  mapDateIndex: number
+  mapExtent: number
+  selectedPixel: MapPixel | null
   onSelectParcel: (parcel: Parcel) => void
   onSelectCell: (cell: Cell | null) => void
+  onSelectPixel: (pixel: MapPixel | null) => void
   onViewportChange: (bbox: [number, number, number, number], zoom: number) => void
 }
 
@@ -71,8 +89,14 @@ export function FieldMap({
   fieldMeanOnDate,
   selectedCell,
   basemap,
+  forecastMap,
+  showForecastMap,
+  mapDateIndex,
+  mapExtent,
+  selectedPixel,
   onSelectParcel,
   onSelectCell,
+  onSelectPixel,
   onViewportChange,
 }: Props) {
   const container = useRef<HTMLDivElement>(null)
@@ -81,8 +105,17 @@ export function FieldMap({
 
   // Handlers change on every render; the map listeners are bound once, so they read
   // through a ref rather than being rebound (which would drop the map's own state).
-  const handlers = useRef({ onSelectParcel, onSelectCell, onViewportChange })
-  handlers.current = { onSelectParcel, onSelectCell, onViewportChange }
+  const handlers = useRef({ onSelectParcel, onSelectCell, onSelectPixel, onViewportChange })
+  handlers.current = { onSelectParcel, onSelectCell, onSelectPixel, onViewportChange }
+  // The click listener is bound once too; it finds the clicked pixel through this ref.
+  const pixels = useRef<MapPixel[]>([])
+  useEffect(() => {
+    pixels.current = forecastMap?.pixels ?? []
+  }, [forecastMap])
+  const loadedParcels = useRef<ParcelCollection | null>(null)
+  useEffect(() => {
+    loadedParcels.current = parcels
+  }, [parcels])
 
   useEffect(() => {
     if (!container.current || map.current) return
@@ -114,6 +147,7 @@ export function FieldMap({
     instance.on('load', () => {
       instance.addSource('parcels', { type: 'geojson', data: emptyCollection() })
       instance.addSource('grid', { type: 'geojson', data: emptyCollection() })
+      instance.addSource('pixels', { type: 'geojson', data: emptyCollection() })
 
       // Parcel outlines sit under the grid so the grid is never obscured.
       instance.addLayer({
@@ -180,6 +214,28 @@ export function FieldMap({
         paint: { 'line-color': '#ffffff', 'line-width': 2.5 },
       })
 
+      // The forecast map: one 10 m pixel per feature, clipped to the field. Edge
+      // pixels are drawn grey and fainter: headland and tracks are not forecast. A
+      // pixel with too little history is drawn dark, so it is not taken for either.
+      instance.addLayer({
+        id: 'pixel-fill',
+        type: 'fill',
+        source: 'pixels',
+        layout: { visibility: 'none' },
+        paint: {
+          'fill-color': ['get', 'colour'],
+          'fill-opacity': ['case', ['get', 'interior'], 0.85, 0.55],
+        },
+      })
+      instance.addLayer({
+        id: 'pixel-selected',
+        type: 'line',
+        source: 'pixels',
+        layout: { visibility: 'none' },
+        filter: ['==', ['get', 'id'], '__none__'],
+        paint: { 'line-color': '#ffffff', 'line-width': 2.5 },
+      })
+
       ready.current = true
       emitViewport(instance)
 
@@ -200,6 +256,17 @@ export function FieldMap({
     instance.on('moveend', () => emitViewport(instance))
 
     instance.on('click', (event: MapMouseEvent) => {
+      if (instance.getLayoutProperty('pixel-fill', 'visibility') === 'visible') {
+        const pixelHits = instance.queryRenderedFeatures(event.point, { layers: ['pixel-fill'] })
+        if (pixelHits.length > 0) {
+          const { index } = pixelHits[0].properties as { index: number }
+          const pixel = pixels.current[index] ?? null
+          // Clicking an edge pixel clears the selection. An interior pixel without a
+          // forecast can be selected: the panel says why it has none.
+          handlers.current.onSelectPixel(pixel?.interior ? pixel : null)
+          return
+        }
+      }
       const gridHits = instance.queryRenderedFeatures(event.point, { layers: ['grid-fill'] })
       if (gridHits.length > 0) {
         const { row, col } = gridHits[0].properties as { row: number; col: number }
@@ -209,15 +276,17 @@ export function FieldMap({
       const parcelHits = instance.queryRenderedFeatures(event.point, { layers: ['parcel-fill'] })
       if (parcelHits.length > 0) {
         const hit = parcelHits[0]
-        handlers.current.onSelectParcel({
-          type: 'Feature',
-          geometry: hit.geometry as GeoJSON.Polygon,
-          properties: hit.properties as Parcel['properties'],
-        })
+        handlers.current.onSelectParcel(
+          clickedParcel(loadedParcels.current, {
+            type: 'Feature',
+            geometry: hit.geometry as GeoJSON.Polygon,
+            properties: hit.properties as Parcel['properties'],
+          }),
+        )
       }
     })
 
-    for (const layer of ['parcel-fill', 'grid-fill']) {
+    for (const layer of ['parcel-fill', 'grid-fill', 'pixel-fill']) {
       instance.on('mouseenter', layer, () => {
         instance.getCanvas().style.cursor = 'pointer'
       })
@@ -282,29 +351,54 @@ export function FieldMap({
   useEffect(() => {
     const instance = map.current
     if (!instance || !ready.current) return
-    // Outlines help at coarse cells and hurt at fine ones: at 10 m a field is
-    // thousands of cells, and the strokes merge into a dark mesh over the colours
-    // they are meant to separate.
-    const cells = grid?.cells.length ?? 0
-    instance.setLayoutProperty(
-      'grid-line',
-      'visibility',
-      cells > MAX_OUTLINED_CELLS ? 'none' : 'visible',
-    )
-    // The dashed rim outline survives at every resolution: it is the only thing
-    // distinguishing an inferred cell from a measured one.
-    instance.setLayoutProperty('grid-extrapolated', 'visibility', 'visible')
-  }, [grid])
-
-  useEffect(() => {
-    const instance = map.current
-    if (!instance || !ready.current) return
     instance.setFilter('grid-selected', [
       '==',
       ['get', 'id'],
       selectedCell ? `${selectedCell.row}-${selectedCell.col}` : '__none__',
     ])
   }, [selectedCell])
+
+  const pixelGeoJson = useMemo(
+    () => buildPixelGeoJson(forecastMap, mapDateIndex, mapExtent),
+    [forecastMap, mapDateIndex, mapExtent],
+  )
+
+  useEffect(() => {
+    const instance = map.current
+    if (!instance || !ready.current) return
+    const source = instance.getSource('pixels') as GeoJSONSource | undefined
+    source?.setData(pixelGeoJson)
+  }, [pixelGeoJson])
+
+  useEffect(() => {
+    const instance = map.current
+    if (!instance || !ready.current) return
+    const forecastShown = showForecastMap && forecastMap !== null
+    for (const layer of ['pixel-fill', 'pixel-selected']) {
+      instance.setLayoutProperty(layer, 'visibility', forecastShown ? 'visible' : 'none')
+    }
+    // One map at a time: the observed grid under the forecast would read as part of it.
+    // Outlines help at coarse cells and hurt at fine ones: at 10 m a field is
+    // thousands of cells, and the strokes merge into a dark mesh over the colours
+    // they are meant to separate. The dashed rim outline survives at every
+    // resolution: it is the only thing distinguishing an inferred cell from a
+    // measured one.
+    const outlined = (grid?.cells.length ?? 0) <= MAX_OUTLINED_CELLS
+    for (const layer of ['grid-fill', 'grid-line', 'grid-extrapolated', 'grid-selected']) {
+      const visible = !forecastShown && (layer !== 'grid-line' || outlined)
+      instance.setLayoutProperty(layer, 'visibility', visible ? 'visible' : 'none')
+    }
+  }, [showForecastMap, forecastMap, grid])
+
+  useEffect(() => {
+    const instance = map.current
+    if (!instance || !ready.current) return
+    instance.setFilter('pixel-selected', [
+      '==',
+      ['get', 'id'],
+      selectedPixel ? `${selectedPixel.row}-${selectedPixel.col}` : '__none__',
+    ])
+  }, [selectedPixel])
 
   const fitTo = useCallback((bounds: [number, number, number, number]) => {
     map.current?.fitBounds(bounds as LngLatBoundsLike, { padding: 80, duration: 600 })
@@ -376,4 +470,35 @@ function buildGridGeoJson(
   })
 
   return { type: 'FeatureCollection', features }
+}
+
+function buildPixelGeoJson(
+  forecastMap: ForecastMap | null,
+  dateIndex: number,
+  extent: number,
+): GeoJSON.FeatureCollection {
+  if (!forecastMap) return emptyCollection()
+  const departures = pixelDepartures(forecastMap, dateIndex)
+  return {
+    type: 'FeatureCollection',
+    features: forecastMap.pixels.map((pixel, index) => {
+      const departure = departures[index]
+      return {
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: pixel.polygon },
+        properties: {
+          id: `${pixel.row}-${pixel.col}`,
+          index,
+          interior: pixel.interior,
+          colour:
+            departure !== null
+              ? deviationColour(departure, extent)
+              : pixelKind(pixel) === 'edge'
+                ? EDGE_FILL
+                : NO_DATA_FILL,
+          departure,
+        },
+      }
+    }),
+  }
 }

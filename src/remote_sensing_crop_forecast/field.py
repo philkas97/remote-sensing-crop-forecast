@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -36,7 +38,11 @@ from remote_sensing_crop_forecast.cache import JsonCache
 from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.config import settings as default_settings
 from remote_sensing_crop_forecast.indices import compute_all_arrays as indices_arrays
-from remote_sensing_crop_forecast.models import SceneClass
+from remote_sensing_crop_forecast.models import PointQuery, SceneClass
+from remote_sensing_crop_forecast.sources.mirror import COLLECTION as MIRROR_COLLECTION
+from remote_sensing_crop_forecast.sources.mirror import STAC_URL as MIRROR_STAC_URL
+from remote_sensing_crop_forecast.sources.mirror import PlanetaryMirror
+from remote_sensing_crop_forecast.sources.mirror import pair as mirror_pair
 from remote_sensing_crop_forecast.sources.sentinel2 import Sentinel2Source
 
 logger = logging.getLogger(__name__)
@@ -54,6 +60,9 @@ MAX_PIXELS_PER_SIDE = 512
 #: Most display cells a single field request may produce. At 10 m this is a field of
 #: roughly 80 ha, which is larger than almost any Austrian Feldstück.
 MAX_CELLS = 8000
+
+#: Cache namespace of the scene searches behind a field read (`FieldExtractor._scenes`).
+SEARCH_NAMESPACE = "scene_search"
 
 #: Coverage at or above which a cell counts as wholly inside the field and needs no
 #: clipping. Not exactly 1.0: a pixel-centre test on a curved boundary leaves a
@@ -136,6 +145,10 @@ class FieldGrid:
     usable_scene_count: int
     #: Width of the discarded edge strip, in metres. 0 means no edge correction.
     edge_buffer_m: float = 0.0
+    #: Band reads the network lost while this grid was read. They are not cached, so a
+    #: later read can fill them in: a result built on this grid is not worth keeping.
+    #: Counted per extractor, so a read running beside this one may add its own.
+    lost_reads: int = 0
 
     def cell(self, row: int, col: int) -> GridCell | None:
         for candidate in self.cells:
@@ -167,10 +180,15 @@ class FieldExtractor:
         self,
         settings: Settings | None = None,
         cache: JsonCache | None = None,
+        mirror: PlanetaryMirror | None = None,
     ) -> None:
         self.settings = settings or default_settings
         self.cache = cache if cache is not None else JsonCache(self.settings)
         self.sentinel2 = Sentinel2Source(self.settings, cache=self.cache)
+        #: Where identical Collection-1 products are read faster (`sources.mirror`).
+        self.mirror = mirror
+        self._lost_reads = 0
+        self._lost_lock = threading.Lock()
 
     def extract(
         self,
@@ -184,6 +202,8 @@ class FieldExtractor:
         max_scenes: int | None = None,
         max_cells: int = MAX_CELLS,
         edge_buffer_m: float = DEFAULT_EDGE_BUFFER_M,
+        progress: Callable[[int, int], None] | None = None,
+        search_progress: Callable[[int, int], None] | None = None,
     ) -> FieldGrid:
         """Evaluate `geometry` (GeoJSON Polygon, WGS84) on a grid.
 
@@ -196,6 +216,11 @@ class FieldExtractor:
         the parcel edge is a legal line rather than the edge of the crop. Cells in that
         strip are still drawn, but their values are carried over from the nearest
         interior cell and flagged as extrapolated.
+
+        `progress(done, total)` is called as each scene is read, from the reading
+        threads: a multi-year read takes minutes on a cold cache, and a client waiting
+        on it should see it move. `search_progress(done, total)` does the same for the
+        scene search before it, one calendar year at a time (`_search`).
         """
         from shapely.geometry import shape
 
@@ -207,7 +232,7 @@ class FieldExtractor:
         elif rows is None or cols is None:
             rows, cols = 10, 10
 
-        items = self._search(bounds, start, end, max_scenes)
+        items = self._search(bounds, start, end, max_scenes, search_progress)
         logger.info("%d candidate scenes for the field", len(items))
 
         core, applied_buffer = _erode(polygon, edge_buffer_m, bounds)
@@ -231,13 +256,21 @@ class FieldExtractor:
         # bounded by scene_workers * band_workers, which past S3 throttling says
         # should stay around ten.
         workers = min(self.settings.s2_scene_workers * 2, max(1, len(items)))
+        lock = threading.Lock()
+        done = 0
+        lost_before = self._lost_reads
+
+        def read(item: dict[str, Any]) -> dict[str, np.ndarray] | None:
+            nonlocal done
+            result = self._scene_metrics(item, bounds, pixel_shape, wanted)
+            if progress is not None:
+                with lock:
+                    done += 1
+                    progress(done, len(items))
+            return result
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            rasters = list(
-                pool.map(
-                    lambda item: self._scene_metrics(item, bounds, pixel_shape, wanted),
-                    items,
-                )
-            )
+            rasters = list(pool.map(read, items))
 
         dates: list[date] = []
         # metric -> list over dates of (rows*cols) arrays
@@ -278,6 +311,7 @@ class FieldExtractor:
             scene_count=len(items),
             usable_scene_count=usable,
             edge_buffer_m=applied_buffer,
+            lost_reads=self._lost_reads - lost_before,
         )
 
     # -- internals ---------------------------------------------------------------
@@ -288,30 +322,172 @@ class FieldExtractor:
         start: date,
         end: date,
         max_scenes: int | None,
+        progress: Callable[[int, int], None] | None = None,
     ) -> list[dict[str, Any]]:
+        """The scenes over `bounds` from `start` to `end`, one per instant.
+
+        Searched one calendar year at a time, and each year's searches (Collection 1,
+        the fill collection in its years, the mirror) are kept on disk per footprint
+        (`_scenes`, `_twins`): a repeat read searches nothing, and a read up to a
+        later date searches only its last year again. `max_scenes` caps each search.
+        `progress(done, total)` counts the years.
+        """
+        years = _calendar_years(start, end)
+        if progress is not None:
+            progress(0, len(years))
+        fill = self.settings.s2_fill_collection
+        items: list[dict[str, Any]] = []
+        twins: list[dict[str, Any]] = []
+        for done, (first, last) in enumerate(years, start=1):
+            items += self._scenes(self.settings.s2_collection, bounds, first, last, max_scenes)
+            if fill and first.year in self.settings.s2_fill_years:
+                # The years Collection 1 lacks (2022), exactly as the point path fills
+                # them (`Sentinel2Source.search_items`): converted per item
+                # (`offset_for`), view angles borrowed from Collection 1 on the same
+                # orbit.
+                items += self._scenes(fill, bounds, first, last, max_scenes)
+            if self.mirror is not None:
+                twins += self._twins(bounds, first, last)
+            if progress is not None:
+                progress(done, len(years))
+
+        # A field near a tile boundary is covered by two overlapping tiles, which would
+        # otherwise appear as two observations at the same instant. Keep whichever
+        # covers the field with less cloud; at the same instant Collection 1 wins over
+        # the fill collection, whose radiometry is only harmonised to it.
+        by_moment: dict[str, dict[str, Any]] = {}
+        for item in items:
+            moment = item["properties"]["datetime"]
+            incumbent = by_moment.get(moment)
+            if incumbent is None or _preferred(item, incumbent, self.settings.s2_collection):
+                by_moment[moment] = item
+        chosen = sorted(by_moment.values(), key=lambda i: i["properties"]["datetime"])
+        if fill:
+            centre = PointQuery(
+                lat=0.5 * (bounds[1] + bounds[3]),
+                lon=0.5 * (bounds[0] + bounds[2]),
+                start=start,
+                end=end,
+            )
+            self.sentinel2.borrow_view_angles(chosen, centre)
+        self._attach_mirror(chosen, twins)
+        return chosen
+
+    def _scenes(
+        self,
+        collection: str,
+        bounds: tuple[float, float, float, float],
+        start: date,
+        end: date,
+        max_scenes: int | None,
+    ) -> list[dict[str, Any]]:
+        """One STAC search of `collection` over `bounds`, kept on disk.
+
+        Kept until `end` was searched settled (`JsonCache.get_range`): a search up to
+        today is repeated after a few hours, one over a past year lives as long as
+        any cached response. Items are kept with what a read uses (`_slim`).
+        """
         import warnings
 
+        params = {
+            "catalog": self.settings.stac_url,
+            "collection": collection,
+            "bbox": [round(v, 7) for v in bounds],
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "max_cloud_cover": self.settings.s2_max_scene_cloud_cover,
+            "max_items": max_scenes,
+        }
+        cached = self.cache.get_range(SEARCH_NAMESPACE, params, end)
+        if cached is not None:
+            return list(cached)
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Could not parse bucket/account")
             search = self.sentinel2.client.search(
-                collections=[self.settings.s2_collection],
+                collections=[collection],
                 bbox=list(bounds),
                 datetime=f"{start.isoformat()}/{end.isoformat()}",
                 query={"eo:cloud_cover": {"lt": self.settings.s2_max_scene_cloud_cover}},
                 max_items=max_scenes,
             )
-            items = [item.to_dict() for item in search.items()]
+            items = [_slim(item.to_dict()) for item in search.items()]
+        self.cache.set_range(SEARCH_NAMESPACE, params, end, items)
+        return items
 
-        # A field near a tile boundary is covered by two overlapping tiles, which would
-        # otherwise appear as two observations at the same instant. Keep whichever
-        # covers the field with less cloud.
-        by_moment: dict[str, dict[str, Any]] = {}
+    def _twins(
+        self, bounds: tuple[float, float, float, float], start: date, end: date
+    ) -> list[dict[str, Any]]:
+        """The mirror's scenes over `bounds` (`PlanetaryMirror.search`), kept on disk
+        like `_scenes`. A mirror that cannot be searched gives none, and nothing is
+        kept, so the next read asks it again."""
+        assert self.mirror is not None
+        params = {
+            "catalog": MIRROR_STAC_URL,
+            "collection": MIRROR_COLLECTION,
+            "bbox": [round(v, 7) for v in bounds],
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+        }
+        cached = self.cache.get_range(SEARCH_NAMESPACE, params, end)
+        if cached is not None:
+            return list(cached)
+        try:
+            found = self.mirror.search(bounds, start, end)
+        except Exception as exc:  # a mirror outage must cost speed, never data
+            logger.warning("mirror search failed, reading Collection 1 only: %s", exc)
+            return []
+        self.cache.set_range(SEARCH_NAMESPACE, params, end, found)
+        return found
+
+    def _attach_mirror(self, items: list[dict[str, Any]], twins: list[dict[str, Any]]) -> None:
+        """Mark the scenes the mirror holds as the identical product (`rscf:mirror`)."""
+        if self.mirror is None:
+            return
+        matched = mirror_pair(items, twins)
         for item in items:
-            moment = item["properties"]["datetime"]
-            incumbent = by_moment.get(moment)
-            if incumbent is None or _cloud(item) < _cloud(incumbent):
-                by_moment[moment] = item
-        return sorted(by_moment.values(), key=lambda i: i["properties"]["datetime"])
+            if item["id"] in matched:
+                item["rscf:mirror"] = matched[item["id"]]
+
+    def _read(
+        self,
+        item: dict[str, Any],
+        band: str,
+        href: str,
+        bounds: tuple[float, float, float, float],
+        pixel_shape: tuple[int, int],
+    ) -> np.ndarray | None:
+        """One band's window, from the mirror where it holds the identical product.
+
+        The cache key is the Collection-1 item's either way: the pixels are the same
+        bits. A mirror read that fails falls back to Collection 1, and so does one
+        whose URL cannot be signed (the token endpoint timed out mid-map in P9c).
+        Transient failures are not cached, so the fallback reads afresh.
+        """
+        cache_id = f"{item['id']}/{band}"
+        mirrored = item.get("rscf:mirror", {}).get(band)
+        if mirrored is not None and self.mirror is not None:
+            try:
+                signed = self.mirror.sign(mirrored)
+            except Exception as exc:  # a mirror outage must cost speed, never data
+                logger.warning(
+                    "mirror signing failed, reading %s from Collection 1: %s", cache_id, exc
+                )
+                signed = None
+            array = (
+                self.sentinel2.read_window(signed, bounds, pixel_shape, cache_id=cache_id)
+                if signed is not None
+                else None
+            )
+            if array is not None:
+                return array
+
+        def lost() -> None:
+            with self._lost_lock:
+                self._lost_reads += 1
+
+        return self.sentinel2.read_window(
+            href, bounds, pixel_shape, cache_id=cache_id, on_lost=lost
+        )
 
     def _grid_shape(
         self, bounds: tuple[float, float, float, float], cell_size_m: float, max_cells: int
@@ -410,11 +586,8 @@ class FieldExtractor:
         assets = item.get("assets", {})
         properties = item.get("properties", {})
 
-        item_id = item["id"]
         scl = (
-            self.sentinel2.read_window(
-                assets["scl"]["href"], bounds, pixel_shape, cache_id=f"{item_id}/scl"
-            )
+            self._read(item, "scl", assets["scl"]["href"], bounds, pixel_shape)
             if "scl" in assets
             else None
         )
@@ -446,19 +619,14 @@ class FieldExtractor:
         # with the 10 m ones and per-pixel arithmetic is valid.
         with ThreadPoolExecutor(max_workers=self.settings.s2_band_workers) as pool:
             futures = {
-                band: pool.submit(
-                    self.sentinel2.read_window,
-                    href,
-                    bounds,
-                    pixel_shape,
-                    f"{item_id}/{band}",
-                )
+                band: pool.submit(self._read, item, band, href, bounds, pixel_shape)
                 for band, href in assets_by_band.items()
             }
             raw = {band: future.result() for band, future in futures.items()}
 
+        offset = self.sentinel2.offset_for(item)
         reflectance = {
-            band: (array + self.settings.s2_offset) / self.settings.s2_scale
+            band: (array + offset) / self.settings.s2_scale
             for band, array in raw.items()
             if array is not None
         }
@@ -767,6 +935,38 @@ def _to_jsonable(array: np.ndarray) -> list[float | None]:
 
 def _finite_or_none(value: float) -> float | None:
     return None if not np.isfinite(value) else round(float(value), 4)
+
+
+def _calendar_years(start: date, end: date) -> list[tuple[date, date]]:
+    """`start` to `end` cut at each new year: the unit a scene search is kept in."""
+    return [
+        (max(start, date(year, 1, 1)), min(end, date(year, 12, 31)))
+        for year in range(start.year, end.year + 1)
+    ]
+
+
+def _slim(item: dict[str, Any]) -> dict[str, Any]:
+    """A STAC item cut to what a read uses: id, collection, properties and each
+    asset's href. A tenth of the whole item, for a search kept on disk."""
+    return {
+        "id": item["id"],
+        "collection": item.get("collection"),
+        "properties": item.get("properties", {}),
+        "assets": {
+            key: {"href": asset["href"]}
+            for key, asset in item.get("assets", {}).items()
+            if "href" in asset
+        },
+    }
+
+
+def _preferred(item: dict[str, Any], incumbent: dict[str, Any], main: str) -> bool:
+    """Whether `item` should replace `incumbent` at the same instant."""
+    item_main = bool(item.get("collection", main) == main)
+    incumbent_main = bool(incumbent.get("collection", main) == main)
+    if item_main != incumbent_main:
+        return item_main
+    return _cloud(item) < _cloud(incumbent)
 
 
 def _cloud(item: dict[str, Any]) -> float:

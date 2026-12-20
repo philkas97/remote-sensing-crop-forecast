@@ -16,6 +16,8 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +28,12 @@ from remote_sensing_crop_forecast.config import settings as default_settings
 class JsonCache:
     """A flat, sharded directory of JSON payloads keyed by request hash."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self, settings: Settings | None = None, clock: Callable[[], float] = time.time
+    ) -> None:
         self._settings = settings or default_settings
         self._root = Path(self._settings.cache_dir)
+        self._clock = clock
 
     @property
     def enabled(self) -> bool:
@@ -82,3 +87,34 @@ class JsonCache:
             with contextlib.suppress(OSError):
                 os.unlink(temporary)
             raise
+
+    # -- results over a date range ---------------------------------------------------
+
+    def get_range(self, namespace: str, params: dict[str, Any], end: date) -> Any | None:
+        """A result over a date range ending on `end`, while it is still current.
+
+        A range is *settled* when it ended `cache_settle_days` before the result was
+        fetched: nothing more arrives for it, and the entry is served like any other
+        (`cache_ttl_days`). A range still open then (it ends today, last week or in
+        the future) is missing whatever arrived since, so its result is served for
+        `cache_open_range_hours` and then fetched again.
+        """
+        entry = self.get(namespace, params)
+        if not isinstance(entry, dict) or "fetched_at" not in entry:
+            return None
+        fetched_at = float(entry["fetched_at"])
+        if self._settled(end, fetched_at):
+            return entry["value"]
+        if self._clock() - fetched_at > self._settings.cache_open_range_hours * 3600:
+            return None
+        return entry["value"]
+
+    def set_range(self, namespace: str, params: dict[str, Any], end: date, value: Any) -> None:
+        """Store `value` for `get_range`, stamped with the moment it was fetched."""
+        self.set(
+            namespace, params, {"fetched_at": self._clock(), "end": end.isoformat(), "value": value}
+        )
+
+    def _settled(self, end: date, fetched_at: float) -> bool:
+        fetched_day = datetime.fromtimestamp(fetched_at, tz=UTC).date()
+        return end < fetched_day - timedelta(days=self._settings.cache_settle_days)

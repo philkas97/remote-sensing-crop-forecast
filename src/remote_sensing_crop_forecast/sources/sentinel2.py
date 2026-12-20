@@ -109,6 +109,8 @@ class Sentinel2Source:
         self.settings = settings or default_settings
         self.cache = cache if cache is not None else JsonCache(self.settings)
         self._client: Client | None = None
+        #: `_GDAL_ENV` with this source's total read timeout (`s2_read_timeout_s`).
+        self.gdal_env = {**_GDAL_ENV, "GDAL_HTTP_TIMEOUT": str(self.settings.s2_read_timeout_s)}
 
     @property
     def client(self) -> Client:
@@ -144,10 +146,10 @@ class Sentinel2Source:
                     items += self._search(fill, start, end, query, limit)
         items.sort(key=lambda i: i["properties"]["datetime"])
         if fill:
-            self._borrow_view_angles(items, query)
+            self.borrow_view_angles(items, query)
         return items[:limit] if limit else items
 
-    def _borrow_view_angles(self, items: list[dict[str, Any]], query: PointQuery) -> None:
+    def borrow_view_angles(self, items: list[dict[str, Any]], query: PointQuery) -> None:
         """Give fill items the view angles they lack, from Collection 1.
 
         The fill collection carries the sun's angles but not the view's, and the LAI
@@ -267,6 +269,7 @@ class Sentinel2Source:
         bounds: tuple[float, float, float, float],
         out_shape: tuple[int, int] | None = None,
         cache_id: str | None = None,
+        on_lost: Callable[[], None] | None = None,
     ) -> np.ndarray | None:
         """Read a rectangular block covering `bounds` (WGS84 lon/lat) from a COG.
 
@@ -286,7 +289,8 @@ class Sentinel2Source:
         make every new metric combination a full re-read.
 
         Returns a masked-aware float array with nodata as NaN, or None when the read
-        fails or the window falls outside the raster.
+        fails or the window falls outside the raster. `on_lost` is called when it was the
+        network that failed, which the returned None does not tell apart.
         """
         if cache_id is not None:
             key = {
@@ -303,6 +307,8 @@ class Sentinel2Source:
             try:
                 array = self._read_window_uncached(href, bounds, out_shape)
             except TransientReadError:
+                if on_lost is not None:
+                    on_lost()
                 return None  # not cached: the next run reads it again
             self.cache.set(
                 self.namespace,
@@ -323,6 +329,8 @@ class Sentinel2Source:
         try:
             return self._read_window_uncached(href, bounds, out_shape)
         except TransientReadError:
+            if on_lost is not None:
+                on_lost()
             return None
 
     def _read_window_uncached(
@@ -340,7 +348,7 @@ class Sentinel2Source:
         out_shape: tuple[int, int] | None = None,
     ) -> np.ndarray | None:
         try:
-            with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
+            with rasterio.Env(**self.gdal_env), rasterio.open(href) as src:
                 left, bottom, right, top = _bounds_to_dataset_crs(src, bounds)
                 window = from_bounds(left, bottom, right, top, transform=src.transform)
                 # Round outward so the requested extent is fully covered rather than
@@ -369,7 +377,7 @@ class Sentinel2Source:
         return _with_retry(lambda: self._read_pixel_once(href, lon, lat), href)
 
     def _read_pixel_once(self, href: str, lon: float, lat: float) -> float | None:
-        with rasterio.Env(**_GDAL_ENV), rasterio.open(href) as src:
+        with rasterio.Env(**self.gdal_env), rasterio.open(href) as src:
             # rasterio's index() handles the WGS84 -> UTM transform via the
             # dataset CRS, so we never hardcode a UTM zone.
             row, col = src.index(*_to_dataset_crs(src, lon, lat))

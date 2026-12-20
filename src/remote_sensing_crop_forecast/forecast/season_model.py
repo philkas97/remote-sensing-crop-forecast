@@ -25,6 +25,7 @@ Fitting lives in `scripts/crop_backtest.py`, which is also what scores it.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -50,6 +51,7 @@ from remote_sensing_crop_forecast.forecast.correction import (
 )
 from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, CropCalendar, calendar_for
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
+from remote_sensing_crop_forecast.forecast.deviation_model import DeviationModel
 
 #: Where `CropSeasonModel.load_default` looks: shipped inside the package.
 DEFAULT_MODEL_FILE = "crop_season_model.json"
@@ -111,10 +113,14 @@ class CropSeasonModel:
         origins: str = "named",
         band_method: str | None = None,
         adapter: Mapping[str, Any] | None = None,
+        deviation: DeviationModel | None = None,
     ) -> None:
         if origins not in ORIGIN_SETS:
             raise ValueError(f"unknown origin set {origins!r}")
         self.profiles = dict(profiles)
+        #: The pixel's departure from its field mean, the experiment of ADR-0013. None in
+        #: every shipped model: the forecast map does not read it (ADR-0017).
+        self.deviation = deviation
         self.correction = correction
         #: Crop key -> a correction fitted for that crop alone (v2), used instead of
         #: the shared one. Crops not listed use `correction`.
@@ -187,6 +193,8 @@ class CropSeasonModel:
             payload["crop_corrections"] = {
                 key: ensemble.to_dict() for key, ensemble in self.crop_corrections.items()
             }
+        if self.deviation is not None:
+            payload["deviation"] = self.deviation.to_dict()
         return payload
 
     @classmethod
@@ -223,7 +231,18 @@ class CropSeasonModel:
             origins=str(payload.get("origins", "named")),
             band_method=payload.get("band_method"),
             adapter=payload.get("adapter"),
+            deviation=DeviationModel.from_dict(payload["deviation"])
+            if "deviation" in payload
+            else None,
         )
+
+    def fingerprint(self) -> str:
+        """A hash of everything fitted, for keying results computed with this model.
+
+        Two loads of one file agree and a refit differs; the day it was saved is left out.
+        """
+        payload = {key: value for key, value in self.to_dict().items() if key != "created"}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     def save(self, path: Path | str) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), separators=(",", ":")))
@@ -332,8 +351,13 @@ class CropSeasonForecaster:
                 departure_model=self._departure_model(profile.crop),
             )
             scale = self.model.band_scales.get(profile.crop, 1.0)
-            for i, rows in zip(corrected, features, strict=True):
-                shift = ensemble.predict(rows)
+            # One pass over every window's rows: the trees cost the same for one window
+            # as for a batch, and the forecast map asks for thousands.
+            shifts = np.split(
+                ensemble.predict(np.vstack(features)),
+                np.cumsum([rows.shape[0] for rows in features])[:-1],
+            )
+            for i, shift in zip(corrected, shifts, strict=True):
                 window = windows[i]
                 stamps = window.timestamps
                 n = window.context_length

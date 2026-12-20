@@ -27,6 +27,17 @@ class Settings(BaseSettings):
         description="Entries older than this are refetched. Historical archives are "
         "immutable, but recent dates get revised, so we do not cache forever.",
     )
+    cache_settle_days: int = Field(
+        default=7,
+        description="A result over a date range is settled once the range ended this "
+        "many days before it was fetched: scenes are ingested and weather revised "
+        "for a few days after the fact (`JsonCache.get_range`).",
+    )
+    cache_open_range_hours: float = Field(
+        default=6.0,
+        description="How long a result over a range that was still open when fetched "
+        "is reused: a repeat request stays fast, the next day's data still arrives.",
+    )
 
     # --- Weekly precompute (scripts/precompute_outlooks.py) ---------------------
     known_fields_file: Path = Field(
@@ -93,6 +104,14 @@ class Settings(BaseSettings):
         description="Concurrent scenes. Total connections are the product of this "
         "and s2_band_workers. Pushing that product past ~10 triggered S3 throttling "
         "and GDAL retry storms in testing, which cost far more than it saved.",
+    )
+    s2_read_timeout_s: int = Field(
+        default=30,
+        description="Total time one COG read may take (GDAL_HTTP_TIMEOUT). Enough for a "
+        "point read; a whole-field read pulls whole 1024 x 1024 tiles (~1.45 MB), which "
+        "at the ~12 kB/s us-west-2 delivered to Austria take two minutes, so "
+        "`build_pixels.py` raises it. Stalled connections are caught separately "
+        "(GDAL_HTTP_LOW_SPEED_*).",
     )
     s2_scale: float = 10000.0
     s2_offset: float = Field(

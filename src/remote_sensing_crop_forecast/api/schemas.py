@@ -281,6 +281,120 @@ class ForecastResponse(BaseModel):
     note: str
 
 
+class ForecastMapRequest(BaseModel):
+    geometry: dict[str, Any] = Field(
+        description="GeoJSON Polygon in WGS84: the field (its INVEKOS parcel) in the "
+        "season being forecast"
+    )
+    forecast_date: date = Field(
+        description="The day the forecast is made: only scenes up to it are read, and "
+        "the map runs from the step after it to the crop's season end."
+    )
+    snar_code: str | None = Field(
+        default=None,
+        description="AMA crop code of the parcel in that season; looked up in INVEKOS "
+        "at `lat`/`lon` when absent.",
+    )
+    lat: float | None = Field(
+        default=None,
+        ge=-90,
+        le=90,
+        description="The point whose parcels in earlier seasons make the field's "
+        "history (the zone map, the field forecast's memory); default a point inside "
+        "`geometry`.",
+    )
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+
+class MapProgress(BaseModel):
+    """One line of the stream while the map is computed."""
+
+    event: Literal["progress"] = "progress"
+    stage: Literal["parcels", "search", "read", "site", "forecast"]
+    done: int
+    total: int
+    message: str
+
+
+class Fan(BaseModel):
+    """A forecast on the map's `dates`: the median and the 10-90 % band."""
+
+    median: list[float]
+    lower: list[float]
+    upper: list[float]
+
+
+class MapPixel(BaseModel):
+    row: int
+    col: int
+    polygon: list[list[list[float]]] = Field(
+        description="The 10 m pixel clipped to the field boundary, as GeoJSON Polygon "
+        "ring coordinates."
+    )
+    interior: bool = Field(
+        description="False for a pixel in the edge strip: headland, tracks and hedge "
+        "shadow are not forecast, and the map draws them grey."
+    )
+    fan: Fan | None = Field(
+        description="The pixel's own forecast, by the season model on its own curve. "
+        "None on an edge pixel, and on an interior one with too little history: too few "
+        "clear readings of its own, as where the parcel grew this season. Nothing is "
+        "put in its place."
+    )
+
+
+class ForecastMapResult(BaseModel):
+    """The last line of the stream: the map."""
+
+    event: Literal["result"] = "result"
+    forecast_date: date
+    season: int
+    snar_code: str | None
+    crop_calendar: str
+    crop_label: str
+    dates: list[date]
+    field: Fan = Field(
+        description="The field forecast: the season model on the mean curve of the interior pixels."
+    )
+    pixel_mean: list[float] = Field(
+        description="The mean of the pixel forecasts' medians, which the map colours each "
+        "pixel against. Its level can differ from the field forecast's: the mean of the "
+        "forecasts is not the forecast of the mean."
+    )
+    calendar_median: list[float] = Field(
+        description="What this crop usually does on `dates`: the calendar's median LAI."
+    )
+    usual_peak: date = Field(
+        description="The day the crop's calendar peaks in this season, which may lie "
+        "before the forecast date; the map opens on the forecast date nearest to it."
+    )
+    rows: int
+    cols: int
+    cell_size_m: float
+    bounds: tuple[float, float, float, float]
+    edge_buffer_m: float
+    n_interior: int
+    n_forecast: int = Field(description="Interior pixels with a forecast of their own")
+    n_edge: int
+    pixels: list[MapPixel]
+    scene_count: int
+    seasons_read: list[int]
+    cached: bool = Field(
+        default=False, description="Whether this map was computed for an earlier request"
+    )
+    timings_s: dict[str, float] = Field(
+        description="Wall time per stage of this request, in seconds"
+    )
+    note: str
+    attributions: list[str]
+
+
+class MapFailure(BaseModel):
+    event: Literal["error"] = "error"
+    status: int
+    detail: str
+
+
 class HistoryResponse(BaseModel):
     """The field centre's earlier seasons, as the season forecast would use them."""
 

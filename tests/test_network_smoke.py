@@ -98,6 +98,20 @@ def test_invekos_returns_the_known_crop_rotation():
     assert all(p.area_ha and p.area_ha > 0 for p in parcels)
 
 
+def test_the_forecast_map_finds_the_parcel_of_every_season():
+    """The forecast map's history: the parcel at the point per season, with geometry."""
+    from shapely.geometry import Point, shape
+
+    from remote_sensing_crop_forecast.pixels import season_parcels
+
+    parcels = season_parcels(InvekosSource(), **MARCHFELD, years=(2023, 2024))
+    point = Point(MARCHFELD["lon"], MARCHFELD["lat"])
+    for year, parcel in parcels.items():
+        assert parcel is not None, f"no parcel in {year}"
+        assert parcel.snar_code in {"138", "173"}
+        assert shape(parcel.geometry).covers(point)
+
+
 def test_invekos_publishes_the_collections_we_depend_on():
     collections = InvekosSource().available_collections()
     assert "i009501:invekos_schlaege_2024_2_polygon" in collections

@@ -8,9 +8,13 @@ interface Props {
   metric: string
   domain: [number, number]
   extent: number
+  /** Overrides the scale's title, e.g. for the forecast map. */
+  title?: string
+  /** Overrides the line under a deviation ramp. */
+  note?: string
 }
 
-export function Legend({ mode, metric, domain, extent }: Props) {
+export function Legend({ mode, metric, domain, extent, title, note }: Props) {
   const info = metricInfo(metric)
   const stops = legendStops(mode, domain, extent)
   // A deviation ramp can span a few hundredths late in the season; one decimal
@@ -20,9 +24,10 @@ export function Legend({ mode, metric, domain, extent }: Props) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-        {mode === 'absolute'
-          ? `${info.label}${info.unit ? ` (${info.unit})` : ''}`
-          : `${info.label} minus field mean`}
+        {title ??
+          (mode === 'absolute'
+            ? `${info.label}${info.unit ? ` (${info.unit})` : ''}`
+            : `${info.label} minus field mean`)}
       </span>
       <div style={{ display: 'flex', gap: 2 }}>
         {stops.map((stop, i) => (
@@ -49,7 +54,7 @@ export function Legend({ mode, metric, domain, extent }: Props) {
       </div>
       {mode === 'deviation' && (
         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          Red is below the field average — the pattern the seasonal signal hides.
+          {note ?? 'Red is below the field average — the pattern the seasonal signal hides.'}
         </span>
       )}
     </div>

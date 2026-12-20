@@ -198,3 +198,69 @@ export interface FieldHistory {
   errors: Record<string, string>;
   attributions: string[];
 }
+
+/** One line of `/api/forecast-map` while the map is computed. */
+export interface MapProgress {
+  event: "progress";
+  stage: "parcels" | "search" | "read" | "site" | "forecast";
+  done: number;
+  total: number;
+  message: string;
+}
+
+/** A forecast on the map's dates: the median and the 10-90 % band. */
+export interface Fan {
+  median: number[];
+  lower: number[];
+  upper: number[];
+}
+
+export interface MapPixel {
+  row: number;
+  col: number;
+  /** The 10 m pixel clipped to the field boundary. */
+  polygon: number[][][];
+  /** False in the edge strip: headland and tracks are not forecast, drawn grey. */
+  interior: boolean;
+  /**
+   * The pixel's own season forecast. Null at the edge, and on an interior pixel with too
+   * little history of its own: nothing is put in its place.
+   */
+  fan: Fan | null;
+}
+
+/** The last line of `/api/forecast-map`: a season forecast for every interior pixel. */
+export interface ForecastMap {
+  event: "result";
+  forecast_date: string;
+  season: number;
+  snar_code: string | null;
+  crop_calendar: string;
+  crop_label: string;
+  dates: string[];
+  /** The field forecast on `dates`: the season model on the field-mean curve. */
+  field: Fan;
+  /** Mean of the pixel forecasts' medians; its level can differ from the field's. */
+  pixel_mean: number[];
+  /** What the crop usually does on `dates`. */
+  calendar_median: number[];
+  /** The day the crop's calendar peaks this season; may lie before `dates`. */
+  usual_peak: string;
+  rows: number;
+  cols: number;
+  cell_size_m: number;
+  bounds: [number, number, number, number];
+  edge_buffer_m: number;
+  n_interior: number;
+  /** Interior pixels with a forecast of their own. */
+  n_forecast: number;
+  n_edge: number;
+  pixels: MapPixel[];
+  scene_count: number;
+  seasons_read: number[];
+  /** Whether the map was computed for an earlier request. */
+  cached: boolean;
+  timings_s: Record<string, number>;
+  note: string;
+  attributions: string[];
+}
