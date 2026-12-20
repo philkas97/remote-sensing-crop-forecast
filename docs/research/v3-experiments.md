@@ -1100,3 +1100,40 @@ uv run python scripts/experiments/v3_crop_dates.py dates --seasons test
 uv run --extra forecast python scripts/experiments/v3_crop_dates.py check --seasons test --device mps
 uv run python scripts/experiments/v3_event_scores.py --out data/experiments/v3_final/event_scores
 ```
+
+## T18 — Kontexte nur mit dem Wissen des Prognosetags (Fehlerkorrektur)
+
+**Der Fehler.** `build_feature_frame` hat Ausreißer (ADR-0005) über die ganze Reihe
+entfernt, bevor die Fenster geschnitten wurden. Ob eine Szene ein Ausreißer ist,
+entscheiden ihre beiden Nachbarn; bei der letzten Szene vor dem Prognosetag liegt der
+zweite Nachbar nach dem Prognosetag. Der Kontext enthielt damit eine Information aus der
+Zukunft, in Fit und Bewertung, seit v1. Eine obere Schranke: Bei 1123 der 25 151
+Testprognosen (4,5 %) hat der letzte Schritt vor dem Prognosetag Reflektanzen, aber
+keinen LAI. Die App hat die laufende Saison nie bereinigt; Bewertung und App stimmten
+also auch nicht überein.
+
+**Die Regel ab jetzt** (`quality.as_of`, eine für Fit, Backtest und App): Ein Kontext ist
+nur mit Szenen bis zum Prognosetag bereinigt; die letzte Szene hat noch keinen
+Nachfolger und bleibt stehen. Wahrheiten und Kalenderkurven bleiben mit der ganzen Reihe
+bereinigt, für jedes Modell gleich. Warnung, Kulturdaten und Ereignisse werden je
+Stichtag auf der Reihe gelesen, wie sie an diesem Tag bekannt war.
+
+**Die Daten.** `scripts/rebuild_series.py` baut jede gespeicherte Reihe aus dem
+Pixel-Cache nach, nach `data/asof/`, ohne ein Pixel zu laden (nur die Metadaten der
+27 378 Szenen über Österreich). Mit der alten Bereinigung stimmen alle neun bereinigten
+Spalten der 691 Felder auf allen 394 487 Schritten mit den gespeicherten überein
+(Toleranz 1e-6). Neu sind die Spalten `*_as_of`, der Wert eines Schritts, wie er an
+seinem Ende bekannt war.
+
+**Was neu gerechnet wird (festgelegt vor der Rechnung, 2026-12-20).** Mit den
+Argumenten aus [T16](#t16--letzte-läufe-und-auslieferung), nach
+`data/experiments/v3_final_asof/`: v2s Methode (`base`, dazu v2s ausgelieferter Fit als
+`crop_season_ref`), der Fit mit 203 neuen Feldern (`fields`) gegen `base`; dann mit dem
+Fit `fields` die Warnung mit ihrer ausgelieferten Regel (30-%-Rand, drei Szenen), die
+Kulturdaten mit ihren ausgelieferten Spannen, die Ereignisse und der Neustart nach einem
+Schnitt; zuletzt Warnung, Kulturdaten und Neustart mit v2s Methode. Das ist eine
+Fehlerkorrektur: Keine Regel, keine Schwelle, kein Merkmal und keine Kultur wird auf
+2024–2026 geändert oder neu gewählt. Fällt eine Auslieferungsregel jetzt anders aus,
+wird das berichtet und vom Nutzer entschieden. Das ausgelieferte Modell und die
+Zahlen werden nur ersetzt, wenn der Fit `fields` seine Datenregel (ADR-0014: gegen
+`base` nicht gesichert schlechter) weiter erfüllt.
