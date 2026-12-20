@@ -12,13 +12,17 @@ each pixel's own last reading, so the west half must come out below the east hal
 
 from __future__ import annotations
 
+import http.client
 import json
+import threading
+import time
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 from remote_sensing_crop_forecast.api import app as app_module
@@ -654,3 +658,54 @@ def test_a_map_made_before_the_first_scored_date_says_so(
     assert early["scored_from"] == "2025-04-15"
     assert "15 April 2025" in early["note"]
     assert _ask(client, forecast_date="2025-04-20")["scored_from"] is None
+
+
+# -- a client that goes away -------------------------------------------------------
+
+
+def test_the_work_stops_when_the_client_has_gone(
+    reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over a real server and socket: a test client never hangs up mid-stream."""
+    scenes_read: list[int] = []
+    ended = threading.Event()
+
+    def slow_extract(self: Any, *args: Any, progress: Any, **kwargs: Any) -> FieldGrid:
+        try:
+            for done in range(1, 401):  # 20 s
+                time.sleep(0.05)
+                scenes_read.append(done)
+                progress(done, 400)
+        finally:
+            ended.set()
+        raise AssertionError("read to the end")
+
+    monkeypatch.setattr(app_module.FieldExtractor, "extract", slow_extract)
+    server = uvicorn.Server(
+        uvicorn.Config(create_app(), host="127.0.0.1", port=0, log_level="error")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.02)
+    try:
+        port = server.servers[0].sockets[0].getsockname()[1]
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        payload = {"geometry": FIELD, "forecast_date": FORECAST_DATE, "snar_code": "138"}
+        connection.request(
+            "POST",
+            "/api/forecast-map",
+            body=json.dumps(payload),
+            headers={"content-type": "application/json"},
+        )
+        response = connection.getresponse()
+        while b'"read"' not in response.readline():
+            pass
+        response.close()
+        connection.close()
+
+        assert ended.wait(5), "still reading five seconds after the client hung up"
+        assert len(scenes_read) < 100
+    finally:
+        server.should_exit = True
+        thread.join(5)

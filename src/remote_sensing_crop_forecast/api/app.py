@@ -18,12 +18,13 @@ import math
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -1507,13 +1508,34 @@ def _map_plan(request: ForecastMapRequest) -> _MapPlan:
     return _MapPlan(request=request, season=season, lat=round(lat, 6), lon=round(lon, 6))
 
 
-def _stream(run: Callable[[Callable[[BaseModel], None]], BaseModel]) -> Iterator[str]:
-    """Run `run(emit)` in a thread; yield each event it emits, then its result."""
+class _ClientGone(Exception):
+    """Nobody is left to send the map to."""
+
+
+#: How often a stream without news checks whether its client is still there, in seconds.
+STREAM_POLL_S = 1.0
+
+
+async def _stream(run: Callable[[Callable[[BaseModel], None]], BaseModel]) -> AsyncIterator[str]:
+    """Run `run(emit)` in a thread; yield each event it emits, then its result.
+
+    When the client hangs up the server closes this generator, and the next `emit` raises
+    in the worker: it stops at its next step instead of reading on for minutes. What it
+    has read so far is in the cache for the next request.
+    """
     events: queue.Queue[BaseModel | None] = queue.Queue()
+    gone = threading.Event()
+
+    def emit(event: BaseModel) -> None:
+        if gone.is_set():
+            raise _ClientGone
+        events.put(event)
 
     def work() -> None:
         try:
-            events.put(run(events.put))
+            events.put(run(emit))
+        except _ClientGone:
+            logger.info("forecast map stopped: the client has gone")
         except (SourceError, ValueError, ShapelyError) as exc:
             events.put(MapFailure(status=422, detail=str(exc)))
         except Exception as exc:  # the stream has started: a 500 can only be a line
@@ -1523,8 +1545,17 @@ def _stream(run: Callable[[Callable[[BaseModel], None]], BaseModel]) -> Iterator
             events.put(None)
 
     threading.Thread(target=work, daemon=True).start()
-    while (event := events.get()) is not None:
-        yield event.model_dump_json() + "\n"
+    try:
+        while True:
+            try:
+                event = await run_in_threadpool(events.get, timeout=STREAM_POLL_S)
+            except queue.Empty:
+                continue
+            if event is None:
+                return
+            yield event.model_dump_json() + "\n"
+    finally:
+        gone.set()
 
 
 def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> ForecastMapResult:

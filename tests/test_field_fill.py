@@ -7,7 +7,8 @@ a fit season. Offline: the STAC client is a stub, the window reads are stubbed.
 
 from __future__ import annotations
 
-from datetime import date
+import time
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
@@ -166,3 +167,30 @@ def test_a_field_read_counts_the_reads_the_network_lost():
     assert extractor.extract(box, *span, cell_size_m=10.0, metrics=["lai"]).lost_reads == 2
     network_down[0] = False
     assert extractor.extract(box, *span, cell_size_m=10.0, metrics=["lai"]).lost_reads == 0
+
+
+def test_a_field_read_leaves_its_remaining_scenes_when_progress_raises():
+    """How the forecast map stops once its client has hung up."""
+    scenes = [_item(C1, (date(2021, 1, 1) + timedelta(days=day)).isoformat()) for day in range(200)]
+    extractor, _ = _extractor(None, {C1: scenes})
+    read: list[str] = []
+
+    def slow(item, bounds, shape, wanted):
+        read.append(item["id"])
+        time.sleep(0.01)
+
+    extractor._scene_metrics = slow
+    box = {
+        "type": "Polygon",
+        "coordinates": [[[16.70, 48.20], [16.701, 48.20], [16.701, 48.201], [16.70, 48.201]]],
+    }
+
+    def hung_up(done: int, total: int) -> None:
+        raise RuntimeError("gone")
+
+    with pytest.raises(RuntimeError, match="gone"):
+        extractor.extract(
+            box, date(2021, 1, 1), date(2021, 12, 31), cell_size_m=10.0, progress=hung_up
+        )
+
+    assert 0 < len(read) < 50
