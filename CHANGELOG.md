@@ -36,6 +36,19 @@ fitted on the new fields too and improved more than the forecast.
 - 300 field-seasons labelled for management events, by one labeller, an AI agent
   (`docs/results/event_labels.csv`).
 
+### Fixed
+
+- **The forecast map** takes its season from the crop's calendar, so maize, soybean,
+  beet, potato and grassland keep their map after 1 August. It starts from the same last
+  clear scene as the field forecast. After a detected cut or harvest there is no map, and
+  the API and the web app say why. It names every source it reads, and it stops reading
+  once its client has gone.
+- **The departure alert and the crop dates** no longer depend on the horizon shown: both
+  are read to the season end. There is no alert before the crop's first scored forecast
+  date, and a forecast made earlier than that says that none so early was tested.
+- **A winter crop in November** belongs to the season just sown, for the weather
+  features as for the calendar.
+
 ### Opt-in, off in the shipped model
 
 Each failed its rule (ADR-0014, ADR-0016) and ships as code:
