@@ -849,6 +849,10 @@ def _season_response(
             f" Computed by the weekly precompute on {precomputed_at:%d %B %Y}, from the "
             f"same latest scene as this series."
         )
+    if outlook.scored_from is not None:
+        note += _early_note(label, outlook.scored_from)
+        if request.metric == CORRECTION_TARGET:
+            note += " There is no hint whether the field runs below its forecast until then."
     note += _event_note(outlook)
     season_end = date(grid_dates[-1].year, *profile.calendar.horizon_end)
     harvest = next((event for event in outlook.events if event.reaction == "end"), None)
@@ -910,6 +914,7 @@ def _season_response(
         ],
         alert=None if outlook.alert is None else _alert_response(outlook.alert),
         season_ended=None if harvest is None else harvest.occurred,
+        scored_from=outlook.scored_from,
         note=note,
     )
 

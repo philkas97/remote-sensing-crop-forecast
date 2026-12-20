@@ -259,7 +259,14 @@ class ForecastResponse(BaseModel):
         default=None,
         description="The departure alert (season forecast of LAI): a hint that the field "
         "runs below its forecast, not a warning to act on. Comes with its precision, "
-        "recall and lift on the test seasons; `null` where there is none.",
+        "recall and lift on the test seasons; `null` where there is none, as before "
+        "`scored_from`.",
+    )
+    scored_from: date | None = Field(
+        default=None,
+        description="Set when the forecast was made before the first date of this season "
+        "that forecasts were scored from: that date. How well such a forecast does is not "
+        "known, and there is no departure alert yet.",
     )
     season_ended: date | None = Field(
         default=None,

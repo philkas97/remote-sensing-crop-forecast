@@ -13,7 +13,8 @@ re-sowing and an unexplained drop are only listed. The crop dates (peak, maturit
 harvest with their 10-90 % range, `crop_dates.py`) are read off the season's clear
 scenes and the fan, LAI only. The departure alert (`departure.read_departure`, LAI
 only) holds the season's clear scenes against the outlooks this function gave as of
-earlier grid steps.
+earlier grid steps, from the first scored origin on: before it there is no alert. Alert
+and crop dates are read off the forecast to the season end, whatever horizon is shown.
 
 Pure: nothing here fetches. Weather and soil ride in the series as covariates on the
 same grid, the way the training windows carried them.
@@ -93,8 +94,9 @@ class FieldSeries:
 class OutlookSettings:
     """How the outlook forecasts.
 
-    `horizon` is a number of steps, or `None` for "to the crop's season end", capped
-    at `max_horizon` so a 1-day step cannot turn into a year of TiRex-2 steps.
+    `horizon` is the number of steps returned, or `None` for "to the crop's season end",
+    at most `max_horizon`. The alert and the crop dates do not depend on either: they are
+    read off the forecast to the season end.
     `act_on_events` off reads and lists the events but forecasts as v2 did, as if
     nothing had happened: the base the restart is scored against (v3 T7).
     """
@@ -115,7 +117,9 @@ class FieldOutlook:
     `calendar_median` is the crop's usual value on the same dates (NaN where the
     calendar has none). `corrected` says whether the learned correction ran or the
     anchored calendar alone; `memory_seasons` how many earlier seasons of the field
-    it compared with their crops' calendars.
+    it compared with their crops' calendars. `scored_from` is set when the outlook was
+    made before the first date of its season that forecasts were scored from; there is no
+    alert then.
     """
 
     as_of: date
@@ -129,6 +133,7 @@ class FieldOutlook:
     crop_dates: tuple[CropDate, ...] = ()
     alert: DepartureAlert | None = None
     productivity: float | None = None
+    scored_from: date | None = None
 
     @property
     def median(self) -> np.ndarray:
@@ -165,28 +170,50 @@ def field_outlook(
 
     The departure alert (LAI only, else `None`) compares the season's clear scenes
     with the outlooks as of earlier grid steps, each computed here as this function
-    would have computed it then.
+    would have computed it then, from the first scored origin on.
 
     Raises `NoCalendarError` when the crop or metric has no calendar and
     `OffSeasonError` when the forecast falls where the calendar has no value.
     """
     settings = settings or OutlookSettings()
-    outlook, dates, values, reading = _outlook(
-        series, snar_code, model, as_of, crop_history, settings, tirex
+
+    def to_season_end(day: date) -> tuple[FieldOutlook, list[date], np.ndarray, EventReading]:
+        return _outlook(series, snar_code, model, day, crop_history, settings, tirex)
+
+    season, dates, values, reading = to_season_end(as_of)
+    profile = model.profile_for(snar_code)
+    assert profile is not None  # `_outlook` raised otherwise
+    shown = min(settings.horizon or len(season.dates), settings.max_horizon)
+    outlook = season
+    if shown > len(season.dates) and not reading.ended:
+        outlook, *_ = _outlook(
+            series, snar_code, model, as_of, crop_history, settings, tirex, horizon=shown
+        )
+    outlook = dataclasses.replace(
+        season,
+        dates=outlook.dates[:shown],
+        fan=outlook.fan[:, :shown],
+        calendar_median=outlook.calendar_median[:shown],
     )
-    if settings.metric != EVENT_TARGET:
+    if not np.isfinite(outlook.fan).all():
+        raise OffSeasonError(
+            f"the forecast dates lie outside the {profile.calendar.label.lower()} season, "
+            "where its calendar has no data"
+        )
+    if settings.metric != EVENT_TARGET or outlook.scored_from is not None:
         return outlook
+    step = timedelta(days=settings.step_days)
+    first_scored = profile.calendar.first_scored_origin(dates[-1])
     edge_index = int(np.flatnonzero(np.isclose(QUANTILE_LEVELS, settings.alert.edge))[0])
 
     def edge_as_of(k: int) -> EdgeForecast | None:
-        try:
-            before, *_ = _outlook(series, snar_code, model, dates[k], crop_history, settings, tirex)
-        except (NoCalendarError, OffSeasonError):
+        # A forecast as of step `k` starts with the step after it. The alert was scored
+        # with forecasts from the first named origin on, so no earlier one counts.
+        if dates[k] + step < first_scored:
             return None
+        before, *_ = to_season_end(dates[k])
         return dict(zip(before.dates, before.fan[edge_index].tolist(), strict=True))
 
-    profile = model.profile_for(snar_code)
-    assert profile is not None  # `_outlook` raised otherwise
     alert = read_departure(
         dates,
         values,
@@ -206,9 +233,11 @@ def _outlook(
     crop_history: Mapping[int, str] | None,
     settings: OutlookSettings,
     tirex: Any | None,
+    horizon: int | None = None,
 ) -> tuple[FieldOutlook, list[date], np.ndarray, EventReading]:
-    """The outlook without its alert, with the series as of `as_of` (before any scenes
-    are hidden) and what the event rules read in it."""
+    """The outlook to the crop's season end (or `horizon` steps) without its alert, with
+    the series as of `as_of` (before any scenes are hidden) and what the event rules read
+    in it. The fan is NaN where the crop's calendar has no value."""
     profile = model.profile_for(snar_code)
     if profile is None or settings.metric not in profile.climatology.tables:
         raise NoCalendarError(f"no {settings.metric} calendar for SNAR {snar_code!r}")
@@ -221,6 +250,7 @@ def _outlook(
         else EventReading()
     )
     reading = listed if settings.act_on_events else EventReading()
+    scored_from = profile.calendar.not_scored_before(dates[-1] + step)
     values = reading.visible(dates, observed_values, profile.calendar.autumn_sown)
     if reading.ended:
         ended = FieldOutlook(
@@ -233,11 +263,11 @@ def _outlook(
             memory_seasons=0,
             events=listed.events,
             crop_dates=read_crop_dates(dates, values, profile, listed.events),
+            scored_from=scored_from,
         )
         return ended, dates, observed_values, listed
-    horizon = settings.horizon or _steps_to_season_end(
-        dates[-1], profile.calendar.horizon_end, step, settings.max_horizon
-    )
+    if horizon is None:
+        horizon = _steps_to_season_end(dates[-1], profile.calendar.horizon_end, step)
     observed = np.isfinite(values).astype(float)
     real = [dates[-1] + step * (i + 1) for i in range(horizon)]
     timestamps = pd.DatetimeIndex([pd.Timestamp(d) for d in [*dates, *real]])
@@ -259,11 +289,6 @@ def _outlook(
 
     forecaster = CropSeasonForecaster(model, tirex)
     fan = forecaster.predict(window)[0]
-    if not np.isfinite(fan).all():
-        raise OffSeasonError(
-            f"the forecast dates lie outside the {profile.calendar.label.lower()} season, "
-            "where its calendar has no data"
-        )
     _, memory_seasons = field_memory(
         window, window.crop_history, model.climatologies(), settings.metric
     )
@@ -280,9 +305,10 @@ def _outlook(
         events=listed.events,
         crop_dates=(
             read_crop_dates(dates, values, profile, listed.events, real, fan)
-            if settings.metric == EVENT_TARGET
+            if settings.metric == EVENT_TARGET and np.isfinite(fan).all()
             else ()
         ),
+        scored_from=scored_from,
     )
     return outlook, dates, observed_values, listed
 
@@ -321,15 +347,13 @@ def _floats(values: Sequence[float | None]) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
-def _steps_to_season_end(
-    last: date, horizon_end: tuple[int, int], step: timedelta, max_horizon: int
-) -> int:
-    """Steps from `last` to the crop's season end in that year, at most `max_horizon`;
-    `AFTER_SEASON_STEPS` when the season is already over."""
+def _steps_to_season_end(last: date, horizon_end: tuple[int, int], step: timedelta) -> int:
+    """Steps from `last` to the crop's season end in that year; `AFTER_SEASON_STEPS` when
+    the season is already over."""
     end = date(last.year, *horizon_end)
     if end <= last:
         return AFTER_SEASON_STEPS
-    return min(max_horizon, max(1, -(-(end - last).days // step.days)))
+    return max(1, -(-(end - last).days // step.days))
 
 
 def interpolate_interior(values: np.ndarray) -> np.ndarray:

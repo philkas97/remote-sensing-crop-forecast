@@ -15,6 +15,7 @@ from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from remote_sensing_crop_forecast.forecast.baselines import SeasonalClimatology
 from remote_sensing_crop_forecast.forecast.departure import AlertRule
@@ -188,3 +189,41 @@ def test_the_alert_compares_with_forecasts_made_on_what_was_known_then():
     without = _outlook(struck, SOYBEAN, model, date(2024, 7, 9))
     assert np.array_equal(then.fan, ended.fan)
     assert np.array_equal(now.fan, without.fan)
+
+
+@pytest.mark.parametrize("settings", [{"horizon": 2}, {"horizon": 48}, {"max_horizon": 3}])
+def test_the_horizon_shown_changes_neither_the_alert_nor_the_crop_dates(settings):
+    stall = {**STALLED, "2024-07-14": 2.5, "2024-07-19": 2.5, "2024-07-24": 2.5}
+    model = _model("soybean", _soy_shape)
+    series = _field(_soy_shape, "2024-07-24", stall)
+    day = date(2024, 7, 24)
+
+    whole = field_outlook(series, SOYBEAN, model, day)
+    shown = field_outlook(series, SOYBEAN, model, day, settings=OutlookSettings(**settings))
+
+    assert whole.alert is not None and whole.alert.active
+    assert shown.alert == whole.alert
+    assert [d.name for d in whole.crop_dates] == ["peak", "maturity", "harvest"]
+    assert shown.crop_dates == whole.crop_dates
+    steps = min(len(shown.dates), len(whole.dates))
+    assert len(shown.dates) == next(iter(settings.values()))
+    np.testing.assert_allclose(shown.fan[:, :steps], whole.fan[:, :steps])
+
+
+def test_there_is_no_alert_before_the_first_scored_date():
+    # Grassland is scored from 1 May. This sward stands still from mid-April.
+    still = {d.isoformat(): 0.4 for d in _grid("2024-03-01", "2024-06-30") if d.month >= 4}
+    model = _model("grassland_forage", _grass_shape)
+
+    def alert_on(day: str) -> FieldOutlook:
+        return _outlook(_field(_grass_shape, day, still), GRASS, model, date.fromisoformat(day))
+
+    early = alert_on("2024-04-25")
+    assert early.alert is None
+    assert early.scored_from == date(2024, 5, 1)
+    # From then on only forecasts made on or after that date can raise it, as in the
+    # replay that scored it (`evaluate.first_alerts`).
+    later = alert_on("2024-05-25")
+    assert later.scored_from is None
+    assert later.alert is not None and later.alert.active
+    assert later.alert.since is not None and later.alert.since >= date(2024, 5, 1)

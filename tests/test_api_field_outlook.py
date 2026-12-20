@@ -204,3 +204,36 @@ def test_the_last_scene_is_never_called_haze(soybean):
 
     assert dipped["context"][-1] == 0.6
     assert dipped["baseline"][0] == 0.6
+
+
+def test_before_the_first_scored_date_there_is_no_alert_and_the_response_says_why(soybean):
+    # Soybean forecasts were scored from 1 June on.
+    body = _post(_request("2024-05-10"))
+
+    assert body["dates"] and body["alert"] is None
+    assert body["scored_from"] == "2024-06-01"
+    assert "scored from 1 June 2024 on" in body["note"]
+    assert "no hint" in body["note"]
+    assert _post(_request("2024-07-09"))["scored_from"] is None
+
+
+def test_the_outlook_is_the_same_at_every_display_horizon(soybean):
+    stall = {"2024-07-04": 2.6, "2024-07-09": 2.5, "2024-07-14": 2.5}
+    request = _request("2024-07-14", stall)
+    whole = _post(request)
+    short = _post(request.model_copy(update={"horizon": 2}))
+
+    assert len(short["dates"]) == 2 and short["median"] == whole["median"][:2]
+    assert whole["alert"]["active"] is True
+    assert short["alert"] == whole["alert"]
+    assert short["crop_dates"] == whole["crop_dates"]
+
+
+def test_the_precompute_keeps_the_first_scored_date(soybean):
+    request = _request("2024-05-10")
+    field = KnownField(name="soy", parcel_id="AT-308", lat=48.2, lon=16.7, snar_code=SOYBEAN)
+    run_precompute([field], soybean, request_for=lambda _: request, now=datetime.now(UTC))
+    served = _post(request)
+
+    assert served["precomputed_at"] is not None
+    assert served["scored_from"] == "2024-06-01" and served["alert"] is None

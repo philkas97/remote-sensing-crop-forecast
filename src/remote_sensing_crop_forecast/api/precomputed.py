@@ -272,6 +272,7 @@ def outlook_to_dict(outlook: FieldOutlook) -> dict[str, Any]:
             "below_edge": outlook.alert.below_edge,
         },
         "productivity": outlook.productivity,
+        "scored_from": None if outlook.scored_from is None else outlook.scored_from.isoformat(),
     }
 
 
@@ -315,6 +316,9 @@ def outlook_from_dict(raw: dict[str, Any]) -> FieldOutlook:
             below_edge=alert.get("below_edge"),
         ),
         productivity=raw.get("productivity"),
+        scored_from=None
+        if raw.get("scored_from") is None
+        else date.fromisoformat(raw["scored_from"]),
     )
 
 
@@ -365,7 +369,8 @@ _FINGERPRINTS: weakref.WeakKeyDictionary[CropSeasonModel, str] = weakref.WeakKey
 
 def model_fingerprint(model: CropSeasonModel) -> str:
     """`CropSeasonModel.fingerprint`, computed once per loaded model: a refitted model
-    never serves outlooks or maps computed with the one before it."""
+    never serves outlooks or maps computed with the one before it. (Files written before
+    the as-of rule carry a shorter hash and are not served either.)"""
     cached = _FINGERPRINTS.get(model)
     if cached is None:
         cached = _FINGERPRINTS[model] = model.fingerprint()
