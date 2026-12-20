@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { outlookAsOf } from './outlook'
+import { earlyLine, outlookAsOf } from './outlook'
 import type { Forecast } from './types'
 
 describe('outlookAsOf', () => {
@@ -14,5 +14,18 @@ describe('outlookAsOf', () => {
     expect(outlookAsOf({ hindcast_from: '2026-05-15' } as Forecast, dates, [3.4, 2.5, 2.7])).toBe(
       '2026-05-15',
     )
+  })
+})
+
+describe('earlyLine', () => {
+  it('says from when forecasts were scored when this one is earlier', () => {
+    expect(earlyLine({ scored_from: '2026-06-01' } as Forecast)).toBe(
+      'Forecasts of this crop were scored from 1 Jun 2026 on. How well one made this early ' +
+        'does is not known, and there is no hint yet whether the field runs below it.',
+    )
+  })
+
+  it('says nothing from that date on', () => {
+    expect(earlyLine({ scored_from: null } as Forecast)).toBeNull()
   })
 })

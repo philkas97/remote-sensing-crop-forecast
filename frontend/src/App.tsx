@@ -23,6 +23,7 @@ import {
   mapForecastDate,
   pixelDepartures,
   pixelForecast,
+  shownAttributions,
 } from "./lib/forecastMap";
 import {
   downloadCells,
@@ -912,7 +913,10 @@ export default function App() {
               color: "var(--text-muted)",
             }}
           >
-            {(grid?.attributions ?? parcels?.attributions ?? []).map((line) => (
+            {shownAttributions(
+              grid?.attributions ?? parcels?.attributions ?? [],
+              mapData,
+            ).map((line) => (
               <div key={line}>{line}</div>
             ))}
           </footer>

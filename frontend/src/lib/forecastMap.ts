@@ -23,17 +23,34 @@ export function progressLine(progress: MapProgress): string {
 /**
  * The day the map is made on: the field forecast's, so the map and the fan in the
  * chart start together — its hindcast date, else the last observation it saw. None
- * when a harvest has ended the season: the field forecast is empty then, and so is the map.
+ * after a harvest, when the season is over, and after a cut: the server refuses both
+ * maps, and asking would read eight seasons first.
  */
 export function mapForecastDate(forecast: Forecast, observedDates: string[]): string | null {
-  if (forecast.season_ended) return null
+  if (forecast.season_ended || lastCut(forecast)) return null
   return forecast.hindcast_from ?? observedDates[observedDates.length - 1]
+}
+
+/** The day of the season's last cut the forecast restarted from, if there was one. */
+function lastCut(forecast: Forecast | null): string | null {
+  return forecast?.events?.filter((e) => e.reaction === 'restart').at(-1)?.occurred ?? null
+}
+
+/** The sources on screen: the field's, and with a map those its forecasts read. */
+export function shownAttributions(field: string[], map: ForecastMap | null): string[] {
+  return [...new Set([...field, ...(map?.attributions ?? [])])]
 }
 
 /** What the panel says while no map was asked for: how to get one, or why there is none. */
 export function beforeMapLine(forecast: Forecast | null): string {
   if (forecast?.season_ended)
     return `No forecast map: the harvest on ${longDate(forecast.season_ended)} ended the season.`
+  const cut = lastCut(forecast)
+  if (cut)
+    return (
+      `No forecast map after the cut on ${longDate(cut)}: the field forecast starts again from ` +
+      'the cut sward, but a forecast of every pixel after a cut has not been tested.'
+    )
   return (
     'Forecast the field mean of LAI below; a forecast for every 10 m pixel of the field ' +
     'follows in the background.'
@@ -132,6 +149,7 @@ export function pixelForecast(
     crop_dates: null,
     alert: null,
     season_ended: null,
+    scored_from: null,
     note: map.note,
   }
 }

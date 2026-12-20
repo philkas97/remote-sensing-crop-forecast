@@ -14,6 +14,7 @@ import {
   EVENT_LABELS,
   REACTION_LABELS,
   daysBetween,
+  earlyLine,
   longDate,
 } from "../lib/outlook";
 
@@ -25,7 +26,8 @@ export function OutlookPanel({
   asOf: string | null;
 }) {
   const { events, crop_dates: cropDates, alert, season_ended: ended } = forecast;
-  if (!events && !cropDates && !alert) return null;
+  const early = earlyLine(forecast);
+  if (!events && !cropDates && !alert && !early) return null;
 
   return (
     <div
@@ -52,6 +54,12 @@ export function OutlookPanel({
         <Block title="Season over">
           Harvest detected on {longDate(ended)}. There is nothing left to
           forecast.
+        </Block>
+      )}
+
+      {early && (
+        <Block title="Earlier than any tested forecast">
+          <div style={{ maxWidth: 460 }}>{early}</div>
         </Block>
       )}
 

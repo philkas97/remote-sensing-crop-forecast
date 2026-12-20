@@ -49,6 +49,16 @@ export function outlookAsOf(
   return dates.filter((_, i) => (values[i] ?? null) !== null).at(-1) ?? null;
 }
 
+/** What to say of a forecast made before any that was scored; null for the others. */
+export function earlyLine(forecast: Forecast): string | null {
+  if (!forecast.scored_from) return null;
+  return (
+    `Forecasts of this crop were scored from ${longDate(forecast.scored_from)} on. How well ` +
+    "one made this early does is not known, and there is no hint yet whether the field runs " +
+    "below it."
+  );
+}
+
 /** Days between two ISO dates. */
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);

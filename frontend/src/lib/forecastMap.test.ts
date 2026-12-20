@@ -9,6 +9,7 @@ import {
   pixelKind,
   progressLine,
   readMapStream,
+  shownAttributions,
 } from './forecastMap'
 import type { Forecast, ForecastMap, MapProgress } from './types'
 
@@ -138,6 +139,16 @@ describe('pixelKind', () => {
   })
 })
 
+/** Two cuts this season: the last one is the field the forecast starts from. */
+const afterACut = {
+  hindcast_from: null,
+  season_ended: null,
+  events: [
+    { type: 'cut', occurred: '2025-05-12', detected: '2025-05-17', reaction: 'restart' },
+    { type: 'cut', occurred: '2025-06-08', detected: '2025-06-18', reaction: 'restart' },
+  ],
+} as Forecast
+
 describe('mapForecastDate', () => {
   const observed = ['2025-03-02', '2025-04-11', '2025-06-20', '2025-10-23']
 
@@ -154,6 +165,19 @@ describe('mapForecastDate', () => {
 
     expect(mapForecastDate(ended, observed)).toBeNull()
   })
+
+  it('is none after a cut: the field forecast restarts from it, the pixels do not', () => {
+    expect(mapForecastDate(afterACut, observed)).toBeNull()
+  })
+
+  it('stays after a flag the forecast does not act on', () => {
+    const flagged = {
+      hindcast_from: null,
+      events: [{ type: 'unexplained_drop', occurred: '2025-05-20', detected: '2025-05-25', reaction: 'flag' }],
+    } as Forecast
+
+    expect(mapForecastDate(flagged, observed)).toBe('2025-10-23')
+  })
 })
 
 describe('beforeMapLine', () => {
@@ -166,6 +190,27 @@ describe('beforeMapLine', () => {
     const line = beforeMapLine({ season_ended: '2026-07-13' } as Forecast)
 
     expect(line).toBe('No forecast map: the harvest on 13 Jul 2026 ended the season.')
+  })
+
+  it('promises none after a cut, and says why', () => {
+    expect(beforeMapLine(afterACut)).toBe(
+      'No forecast map after the cut on 8 Jun 2025: the field forecast starts again from ' +
+        'the cut sward, but a forecast of every pixel after a cut has not been tested.',
+    )
+  })
+})
+
+describe('shownAttributions', () => {
+  it('adds the sources the map reads to the field’s, each once', () => {
+    const map = { attributions: ['Sentinel', 'Weather data: GeoSphere Austria', 'Soil map: BFW'] }
+
+    expect(shownAttributions(['Sentinel', 'AMA'], map as ForecastMap)).toEqual([
+      'Sentinel',
+      'AMA',
+      'Weather data: GeoSphere Austria',
+      'Soil map: BFW',
+    ])
+    expect(shownAttributions(['Sentinel'], null)).toEqual(['Sentinel'])
   })
 })
 

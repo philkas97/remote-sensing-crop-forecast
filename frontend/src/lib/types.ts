@@ -106,6 +106,11 @@ export interface Forecast {
    * then no forecast (`dates` and the fan are empty).
    */
   season_ended: string | null;
+  /**
+   * Set when the forecast was made before the first date of its season that forecasts
+   * were scored from: that date. There is no departure alert yet.
+   */
+  scored_from: string | null;
   note: string;
 }
 
@@ -261,6 +266,8 @@ export interface ForecastMap {
   /** Whether the map was computed for an earlier request. */
   cached: boolean;
   timings_s: Record<string, number>;
+  /** Set when the map was made before the first scored date of its season: that date. */
+  scored_from: string | null;
   note: string;
   attributions: string[];
 }
