@@ -89,18 +89,27 @@ class GeoSphereSource(HttpSource):
     def fetch_forecast(
         self, query: PointQuery, parameters: list[str] | None = None
     ) -> WeatherSeries:
-        """AROME numerical forecast at the point.
+        """AROME numerical forecast at the point, hourly, ~60 h ahead.
 
         This is the source of *future* covariates: TiRex-2 accepts known-future
         inputs, and a real weather forecast is exactly that.
+
+        Parameters are `nwp-v2`'s. `tp` is the precipitation of the hour up to its
+        stamp, not a running total, and `ssrd` a flux in W m-2. A resource GeoSphere no
+        longer issues still answers HTTP 200, without hours: that is an error here, so a
+        retired feed is noticed instead of read as "no forecast for these dates".
         """
-        return self._fetch_timeseries(
+        resource = self.settings.geosphere_forecast_resource
+        series = self._fetch_timeseries(
             query,
-            self.settings.geosphere_forecast_resource,
-            parameters or ["t2m", "rr_acc", "grad"],
+            resource,
+            parameters or ["2t", "tp", "ssrd"],
             mode="forecast",
             with_dates=False,
         )
+        if not series.timestamps:
+            raise SourceError(f"GeoSphere returned no forecast hours for {resource}")
+        return series
 
     def fetch_radiation(self, query: PointQuery) -> WeatherSeries:
         """Daily global horizontal irradiance at 100 m, in MJ m-2.
@@ -304,7 +313,7 @@ def growing_degree_days(
 def _normalise_unit(unit: str) -> str:
     """Map provider unit spellings onto one vocabulary.
 
-    SPARTACUS/INCA spell it "degC"; AROME (`nwp-v1`) spells the same unit "degree
+    SPARTACUS/INCA spell it "degC"; AROME (`nwp-v2`) spells the same unit "degree
     Celsius" — verified live, see docs/research/data-sources.md #2.1.
     """
     return {

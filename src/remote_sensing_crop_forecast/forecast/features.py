@@ -115,7 +115,7 @@ WATER_BALANCE_COVARIATES = (
 )
 
 #: Genuinely known ahead of time. Calendar terms are known by definition; the weather
-#: entries are only legitimate when supplied by a forecast (GeoSphere `nwp-v1`), which
+#: entries are only legitimate when supplied by a forecast (GeoSphere `nwp-v2`), which
 #: is why they are off by default rather than silently included.
 DEFAULT_FUTURE_COVARIATES = ("doy_sin", "doy_cos")
 

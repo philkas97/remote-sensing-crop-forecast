@@ -1160,50 +1160,50 @@ def _calendar_covariates(grid_dates: list[date], horizon: int, step: timedelta) 
     return np.vstack([np.sin(angle), np.cos(angle)])
 
 
-#: AROME parameters used as real future covariates. Kept small and cheap: temperature
-#: and accumulated precipitation are the two variables most directly tied to
-#: near-term canopy development.
-FORECAST_WEATHER_PARAMETERS = ("t2m", "rr_acc")
+#: AROME parameters (`nwp-v2`) used as real future covariates, and the name each goes out
+#: under. Kept small and cheap: temperature and precipitation are the two variables most
+#: directly tied to near-term canopy development. The names are those of `nwp-v1`, whose
+#: covariates meant the same: the bin's mean temperature in degC and its rain in mm.
+FORECAST_WEATHER_PARAMETERS = {"2t": "forecast_t2m", "tp": "forecast_rr_acc"}
 
-#: Those of the above that arrive accumulated since the forecast's reference time
-#: rather than per step, and so must be differenced rather than summed.
-ACCUMULATED_FORECAST_PARAMETERS = frozenset({"rr_acc"})
+#: Those of the above that are an amount over the hour up to their time stamp, and so add
+#: up; the others are readings of that instant and average.
+HOURLY_AMOUNT_PARAMETERS = frozenset({"tp"})
 
 
-def rise_per_bin(totals: list[float | None]) -> list[float]:
-    """Per-bin increments of a cumulative series such as AROME's `rr_acc`.
+def forecast_per_bin(
+    series: WeatherSeries, bin_starts: list[date], step: timedelta
+) -> dict[str, list[float]]:
+    """AROME's hours on the forecast grid, by covariate name; NaN where none reach a bin.
 
-    `rr_acc` is precipitation accumulated since the forecast's reference time, not a
-    per-step total — docs/research/data-sources.md calls it "akkumulierter
-    Niederschlag", and a live series is monotone non-decreasing. Summing its samples
-    would add cumulative readings to one another, yielding a figure that grows with
-    elapsed forecast hours whether or not it rains; the rain that fell within a bin is
-    the *rise* in the accumulation across it.
-
-    SPARTACUS `RR`, aggregated in `_weather_covariates`, genuinely is a per-day total,
-    so the plain `sum` there is correct — the near-identical meaning of the two names
-    is what makes this easy to get wrong.
-
-    A bin with no samples is NaN and leaves the baseline untouched, so the next bin
-    with data measures its rise from the last bin that had any. A *fall* means the
-    series crossed into a newer issuance that restarted its counter, so the baseline
-    resets rather than reporting negative rainfall.
+    `tp` is the precipitation of the last forecast interval, one hour, so a bin's rain is
+    the plain sum of its hours (`nwp-v1` published `rr_acc`, a running total that had to
+    be differenced). Its stamp ends the hour: the one of 00:00 fell on the day before.
     """
-    row: list[float] = []
-    baseline: float | None = None
-    for total in totals:
-        if total is None:
-            row.append(float("nan"))
+    rows: dict[str, list[float]] = {}
+    for parameter, name in FORECAST_WEATHER_PARAMETERS.items():
+        values = series.variables.get(parameter)
+        if values is None:
             continue
-        if baseline is None or total < baseline:
-            # No baseline yet (the first bin carrying data), or a fall — the series
-            # crossed into a newer issuance that restarted its counter. Either way the
-            # accumulation is measured from zero.
-            row.append(total)
-        else:
-            row.append(total - baseline)
-        baseline = total
-    return row
+        amount = parameter in HOURLY_AMOUNT_PARAMETERS
+        by_day: dict[date, list[float]] = {}
+        for stamp, value in zip(series.timestamps, values, strict=True):
+            if value is not None:
+                day = (stamp - timedelta(hours=1) if amount else stamp).date()
+                by_day.setdefault(day, []).append(value)
+        row: list[float] = []
+        for start in bin_starts:
+            hours = [
+                value
+                for offset in range(step.days)
+                for value in by_day.get(start + timedelta(days=offset), [])
+            ]
+            if not hours:
+                row.append(float("nan"))
+            else:
+                row.append(sum(hours) if amount else sum(hours) / len(hours))
+        rows[name] = row
+    return rows
 
 
 def _forecast_weather_covariates(
@@ -1211,7 +1211,7 @@ def _forecast_weather_covariates(
 ) -> tuple[Any, list[str]]:
     """Real AROME forecast values as future covariates, where the forecast reaches.
 
-    AROME (`nwp-v1`) covers only ~60h ahead, refreshed every 3h — far short of a
+    AROME (`nwp-v2`) covers only ~60h ahead, refreshed every 3h — far short of a
     multi-week horizon. This is therefore the one place in the pipeline that puts a
     real future weather value into a future covariate, and only for grid steps the
     forecast actually spans; every other step (all of context, and horizon steps
@@ -1248,42 +1248,11 @@ def _forecast_weather_covariates(
         logger.warning("forecast weather covariates unavailable: %s", exc)
         return None, []
 
-    if not series.timestamps:
-        return None, []
-
     future_dates = [grid_dates[-1] + step * (i + 1) for i in range(horizon)]
-    all_dates = grid_dates + future_dates
-
-    by_day: dict[date, list[int]] = {}
-    for index, stamp in enumerate(series.timestamps):
-        by_day.setdefault(stamp.date(), []).append(index)
-
-    rows: list[list[float]] = []
-    names: list[str] = []
-    for name in FORECAST_WEATHER_PARAMETERS:
-        values = series.variables.get(name)
-        if values is None:
-            continue
-        buckets: list[list[float]] = []
-        for bin_start in all_dates:
-            bucket: list[float] = []
-            for offset in range(step.days):
-                for i in by_day.get(bin_start + timedelta(days=offset), []):
-                    value = values[i]
-                    if value is not None:
-                        bucket.append(float(value))
-            buckets.append(bucket)
-
-        if name in ACCUMULATED_FORECAST_PARAMETERS:
-            row = rise_per_bin([max(b) if b else None for b in buckets])
-        else:
-            row = [sum(b) / len(b) if b else float("nan") for b in buckets]
-        rows.append(row)
-        names.append(f"forecast_{name}")
-
-    if not rows or not any(np.isfinite(v) for row in rows for v in row):
+    rows = forecast_per_bin(series, grid_dates + future_dates, step)
+    if not any(np.isfinite(v) for row in rows.values() for v in row):
         return None, []
-    return np.asarray(rows, dtype=float), names
+    return np.asarray(list(rows.values()), dtype=float), list(rows)
 
 
 #: Seasons of the field centre's history `/api/history` fetches by default.

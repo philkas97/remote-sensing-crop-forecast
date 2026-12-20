@@ -50,16 +50,17 @@ def test_geosphere_advertises_the_parameters_we_request(query):
 
 
 def test_geosphere_forecast_returns_an_arome_series(query):
-    """AROME (nwp-v1): a rolling ~60h horizon, refreshed every 3h, not a historical
+    """AROME (nwp-v2): a rolling ~60h horizon, refreshed every 3h, not a historical
     archive — `query.start`/`query.end` are ignored (`with_dates=False`). See
     docs/research/data-sources.md #2.1 for the verified parameter list and horizon."""
     series = GeoSphereSource().fetch_forecast(query)
     assert 1 <= len(series.timestamps) <= 61
-    assert set(series.variables) >= {"t2m", "rr_acc", "grad"}
-    temperatures = [v for v in series.variables["t2m"] if v is not None]
+    assert set(series.variables) >= {"2t", "tp", "ssrd"}
+    temperatures = [v for v in series.variables["2t"] if v is not None]
     assert temperatures, "no forecast temperature values"
     assert all(-40.0 < v < 45.0 for v in temperatures), "implausible forecast temperature"
-    assert series.units["t2m"] == "degC"
+    assert series.units["2t"] == "degC"
+    assert (series.units["tp"], series.units["ssrd"]) == ("mm", "W m-2")
 
 
 def test_open_meteo_returns_agronomic_variables(query):

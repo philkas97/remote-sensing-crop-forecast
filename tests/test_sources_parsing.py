@@ -7,9 +7,11 @@ unit/scaling conversions inside them are the likeliest place for a silent bug.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
-from remote_sensing_crop_forecast.models import SceneClass
+from remote_sensing_crop_forecast.models import PointQuery, SceneClass
 from remote_sensing_crop_forecast.sources.crop import (
     CROP_GROUPS,
     InvekosSource,
@@ -24,6 +26,8 @@ from remote_sensing_crop_forecast.sources.weather import (
 )
 
 # --- GeoSphere ------------------------------------------------------------------
+QUERY = PointQuery(lat=48.2, lon=16.6, start=date(2026, 12, 15), end=date(2026, 12, 20))
+
 # Shape captured from spartacus-v3-1d-1km, including its float noise.
 GEOSPHERE_PAYLOAD = {
     "timestamps": ["2024-05-01T00:00+00:00", "2024-05-02T00:00+00:00"],
@@ -67,6 +71,53 @@ def test_geosphere_raises_when_no_feature_is_returned():
 
     with pytest.raises(SourceError):
         GeoSphereSource._parse({"timestamps": [], "features": []}, "r")
+
+
+class _AnsweringGeoSphere(GeoSphereSource):
+    """GeoSphere answering every request with one payload, and noting the requests."""
+
+    def __init__(self, payload: dict[str, object]) -> None:
+        super().__init__()
+        self.payload = payload
+        self.requests: list[tuple[str, dict[str, object]]] = []
+
+    def get_json(self, url, params=None, *, cache_key=None):  # type: ignore[override]
+        self.requests.append((url, dict(params or {})))
+        return self.payload
+
+
+def _forecast_payload(timestamps: list[str], **data: list[float]) -> dict[str, object]:
+    units = {"2t": "degree Celsius", "tp": "kg m-2", "ssrd": "W m-2"}
+    parameters = {k: {"name": k, "unit": units[k], "data": v} for k, v in data.items()}
+    return {
+        "reference_time": "2026-12-20T00:00+00:00",
+        "timestamps": timestamps,
+        "features": [{"properties": {"parameters": parameters}}],
+    }
+
+
+def test_geosphere_forecast_asks_nwp_v2_and_returns_its_hours():
+    stamps = ["2026-12-20T06:00+00:00", "2026-12-20T07:00+00:00"]
+    source = _AnsweringGeoSphere(_forecast_payload(stamps, **{"2t": [8.0, 8.1], "tp": [0.0, 0.2]}))
+
+    series = source.fetch_forecast(QUERY)
+
+    ((url, params),) = source.requests
+    assert url.endswith("/timeseries/forecast/nwp-v2-1h-1km")
+    assert params["parameters"] == "2t,tp,ssrd"
+    assert series.variables == {"2t": [8.0, 8.1], "tp": [0.0, 0.2]}
+    assert (series.units["2t"], series.units["tp"]) == ("degC", "mm")
+
+
+def test_geosphere_forecast_without_a_single_hour_is_an_error_not_an_empty_series():
+    """What `nwp-v1` has answered since GeoSphere stopped issuing it on 2026-11-04:
+    HTTP 200 and no hours. Read as an empty series it went unnoticed for weeks."""
+    from remote_sensing_crop_forecast.sources.base import SourceError
+
+    source = _AnsweringGeoSphere(_forecast_payload([], **{"2t": [], "tp": [], "ssrd": []}))
+
+    with pytest.raises(SourceError, match="no forecast hours"):
+        source.fetch_forecast(QUERY)
 
 
 # --- Open-Meteo -----------------------------------------------------------------

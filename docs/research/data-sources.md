@@ -128,7 +128,7 @@ Relevante Ressourcen:
 | `inca-v1-1h-1km` | stündlich, 1 km | ab 2011 | T, RH, Wind, Niederschlag, Globalstrahlung |
 | `snowgrid_cl-v2-1d-1km` | täglich, 1 km | lang | Schneehöhe/-wasserwert |
 | `apolis-v2-1d-100m` | täglich, **100 m** | lang | Globalstrahlung u.a. |
-| `nwp-v1-1h-2500m` | stündlich, 2.5 km | Forecast, ~60 h | `t2m`, `rr_acc`, `grad` u.a. — **✅ verifiziert** |
+| `nwp-v2-1h-1km` | stündlich, 1 km | Forecast, ~60 h | `2t`, `tp`, `ssrd` u.a. — **✅ verifiziert** (löst `nwp-v1-1h-2500m` ab, seit 2026-11-04 ohne neue Läufe) |
 | `nowcast-v1-15min-1km` | 15 min, 1 km | Forecast | INCA-Nowcast |
 
 **Verifiziert 2026-09-05/07 und im Datensatz v3 im Einsatz:**
@@ -152,38 +152,51 @@ nicht); 10 m ist WMO-Standard und die dokumentierte Annahme in
 `drought.wind_at_2m`, nicht eine Messung.
 
 Das ist die beste frei verfügbare Wetterquelle für Österreich — 1 km statt ERA5's
-~25 km, und mit `nwp-v1` haben wir für die Prediction auch **echte Zukunfts-Kovariaten**
+~25 km, und mit `nwp-v2` haben wir für die Prediction auch **echte Zukunfts-Kovariaten**
 (TiRex-2 kann `future_covariates` nutzen!).
 
 Achtung Einheiten: `RR` kommt als `kg m-2` (= mm), Temperaturen als `degC`.
 Die Werte haben Float-Rauschen (`14.200000211596487`) → runden.
 
-#### `nwp-v1-1h-2500m` (AROME-Vorhersage) — verifiziert 2026-08-26
-
-War bis dahin nur als Zeile in der Ressourcentabelle eingetragen, nie mit einem
-echten Request geprüft; `GeoSphereSource.fetch_forecast()` (`sources/weather.py`)
-existierte bereits, aber unbenutzt, mit ungetesteten (zufällig richtigen)
-Parameternamen. Live nachgeholt:
+#### `nwp-v2-1h-1km` (AROME-Vorhersage) — verifiziert 2026-12-20
 
 ```
-GET /timeseries/forecast/nwp-v1-1h-2500m/metadata
-GET /timeseries/forecast/nwp-v1-1h-2500m?parameters=t2m,rr_acc,grad&lat_lon=48.22,16.70&output_format=geojson
+GET /timeseries/forecast/nwp-v2-1h-1km/metadata
+GET /timeseries/forecast/nwp-v2-1h-1km?parameters=2t,tp,ssrd&lat_lon=48.2,16.6&output_format=geojson
 ```
 
+- **Warum v2:** GeoSphere rechnet `nwp-v1-1h-2500m` seit 2026-11-04 03 UTC nicht mehr
+  (`last_forecast_reftime` in dessen Metadaten). Die Ressource antwortet weiter mit HTTP
+  200, aber mit leerem `timestamps` und leeren `data`. `fetch_forecast()` behandelt eine
+  Antwort ohne Stunden deshalb als Fehler; vorher fiel der Ausfall nicht auf.
 - **Kein `start`/`end`** — anders als `historical`, liefert `forecast` immer die
-  aktuelle Vorhersage ab jetzt. `GeoSphereSource.fetch_forecast()` ruft deshalb mit
-  `with_dates=False` auf.
+  aktuelle Vorhersage ab jetzt (Abruf 06 UTC, Reftime 00 UTC: 55 Stunden ab 06 UTC).
+  `GeoSphereSource.fetch_forecast()` ruft deshalb mit `with_dates=False` auf.
 - **Horizont: 61 Stundenschritte (~60 h)**, Reftime alle 3 h neu (00/03/06/…/21 UTC).
   Kein Forecast-Archiv — ein Offline-Backtest über vergangene Vorhersagen ist damit
   nicht möglich, nur ein Live-Einsatz.
-- Coverage-Bbox: ca. 42.98–51.82° N, 5.50–22.10° E (weiteres Alpenvorland, nicht nur AT).
-- Alle Parameter der Metadata-Antwort: `cape, cin, grad, mnt2m, mxt2m, rain_acc,
-  rh2m, rr_acc, snow_acc, snowlmt, sp, sundur_acc, sy, t2m, tcc, u10m, ugust, v10m,
-  vgust`. Wir nutzen `t2m` (2 m Temperatur), `rr_acc` (akkumulierter Niederschlag),
-  `grad` (akkumulierte Globalstrahlung).
-- **Einheiten weichen von SPARTACUS/INCA ab:** `t2m` kommt als `"degree Celsius"`
-  (nicht `"degC"`), `rr_acc` als `"kg m-2"` (= mm, gleich wie SPARTACUS), `grad` als
-  `"Ws m-2"`. `_normalise_unit()` wurde um die AROME-Schreibweise ergänzt.
+- Coverage-Bbox: ca. 43.00–51.50° N, 5.03–22.57° E (weiteres Alpenvorland, nicht nur AT).
+- Alle Parameter der Metadata-Antwort: `10fg, 10u, 10v, 2r, 2t, cape, msl, pt, rain, sf,
+  snowlmt, ssrd, sund, sy, tcc, tp`.
+- **Nicht nur umbenannt — die Summen laufen nicht mehr ab Vorhersagestart:**
+
+  | v1 | v2 | Bedeutung in v2 |
+  |---|---|---|
+  | `t2m`, `degree Celsius` | `2t`, `degree Celsius` | Momentanwert, unverändert |
+  | `rr_acc`, `kg m-2`, ab Vorhersagestart aufsummiert | `tp`, `kg m-2` | Niederschlag (flüssig und fest) **des letzten Intervalls**, also der Stunde bis zum Zeitstempel |
+  | `grad`, `Ws m-2`, aufsummiert | `ssrd`, `W m-2` | Globalstrahlung als Fluss; die Metadaten sagen nicht, ob Momentanwert oder Stundenmittel |
+
+  An den Werten geprüft (47.0° N, 13.0° E, Reftime 2026-12-20 00 UTC): `tp` steigt und
+  fällt (… 10.355, 5.984, 1.578, 0.453 …), eine laufende Summe könnte nicht fallen; `ssrd` ist
+  nachts 0 und mittags am größten.
+- **Aggregation:** Regen je Schritt ist die Summe der Stundenwerte, nicht mehr die
+  Differenz einer laufenden Summe; die Stunde mit Stempel 00:00 zählt zum Vortag
+  (`api/app.py::forecast_per_bin`). Die API nennt die Kovariaten weiter `forecast_t2m`
+  und `forecast_rr_acc`: Bedeutung und Einheit je Schritt (Mittel in °C, Summe in mm)
+  sind gleich geblieben. `ssrd` steht in der Standardliste von `fetch_forecast()`; die App
+  fragt nur `2t` und `tp` ab.
+- **Einheiten weichen von SPARTACUS/INCA ab:** `2t` kommt als `"degree Celsius"`
+  (nicht `"degC"`); `_normalise_unit()` bildet beides auf `degC` ab.
 - **Cache-Falle:** `fetch_forecast()` hat mangels `start`/`end` sonst denselben
   Cache-Key über den ganzen 3h-Reissue-Zyklus hinweg — bei der Standard-TTL von
   30 Tagen würde eine Stunden alte Vorhersage beliebig lange weiterserviert. Der
@@ -502,7 +515,7 @@ solche Zellen werden übersprungen, nicht als Null gezählt.
 - 38.4 M aktive Parameter univariat, +44.1 M für multivariat
 - **Entscheidend für uns:** unterstützt `past_covariates` *und* `future_covariates`.
   Damit können wir NDVI-Historie als Target und Wetter (inkl. AROME-Forecast aus
-  GeoSphere `nwp-v1`) als bekannte Zukunfts-Kovariate füttern.
+  GeoSphere `nwp-v2`) als bekannte Zukunfts-Kovariate füttern.
 - Zero-Shot brauchbar, Finetuning möglich → deckt beide Projektphasen.
 
 Minimalbeispiel:

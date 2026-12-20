@@ -46,7 +46,7 @@ Konfiguriert über `FeatureSpec` — ein Experiment ändert ein Feld, keinen Cod
   ET0, VPD, Bodenfeuchte
 - **Future covariates**: nur echt vorab bekannte Größen — Kalenderterme
   (sin/cos des Tags im Jahr). Wetter gehört hier **nur** hinein, wenn es aus einer
-  Vorhersage stammt (GeoSphere `nwp-v1`), nicht aus der Reanalyse. Sonst verrät man
+  Vorhersage stammt (GeoSphere `nwp-v2`), nicht aus der Reanalyse. Sonst verrät man
   dem Modell das Wetter von morgen.
 
 ## Ergebnisse
@@ -210,7 +210,7 @@ Punkt 1 zahlt sich aus, die Punkte 2 und 4 nicht. Siehe "Stand der Umsetzung" un
    zeigt, was Training bringt.
 2. **Kultur als Kovariate.** Der SNAR-Code ist bekannt und determiniert die
    Kurvenform stark. Mais und Winterweizen haben gegenläufige Phänologie.
-3. **Echte Wetter-Forecasts als Future Covariates.** GeoSphere `nwp-v1` liefert
+3. **Echte Wetter-Forecasts als Future Covariates.** GeoSphere `nwp-v2` liefert
    AROME. Das ist die einzige ehrliche Quelle für Zukunftsinformation und der
    Mechanismus, für den TiRex-2 `future_covariates` überhaupt hat.
 4. **Wachstumsgradtage statt Kalendertage.** Phänologie folgt akkumulierter Wärme,
@@ -736,7 +736,7 @@ sechs 2018er Fenstern mit. Folgenlos für diesen Vergleich, weil beide Arme dies
   `collect(..., include_radar=True)`. `scripts/backtest.py --radar-covariates`.
   **Gemessen wirkungslos** (siehe oben) — das Flag bleibt, weil die Messung ohne es
   nicht wiederholbar wäre, nicht weil sie etwas ergeben hätte.
-- **Echte Wetter-Forecasts:** `GeoSphereSource.fetch_forecast()` (AROME `nwp-v1`),
+- **Echte Wetter-Forecasts:** `GeoSphereSource.fetch_forecast()` (AROME `nwp-v2`),
   live verifiziert (siehe `docs/research/data-sources.md` §2.1). **Nur in der
   Live-API** (`/api/forecast`), nicht im Offline-Backtest: der Forecast deckt ~60 h
   ab, nicht die 30 Tage dieses Horizonts, und GeoSphere führt kein Archiv vergangener

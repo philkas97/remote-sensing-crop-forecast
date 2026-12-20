@@ -6,14 +6,17 @@ to, so its job is to reject nonsense clearly rather than pass it down to the lib
 
 from __future__ import annotations
 
+import math
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from remote_sensing_crop_forecast.api.app import create_app, rise_per_bin
+from remote_sensing_crop_forecast.api.app import create_app, forecast_per_bin
 from remote_sensing_crop_forecast.api.schemas import MAX_HORIZON
 from remote_sensing_crop_forecast.field import FieldGrid, GridCell
+from remote_sensing_crop_forecast.models import WeatherSeries
 
 
 @pytest.fixture
@@ -522,43 +525,59 @@ def test_the_automatic_horizon_is_capped(client: TestClient, monkeypatch):
     assert f"stops after {MAX_HORIZON} steps" in body["note"]
 
 
-class TestRisePerBin:
-    """`rr_acc` arrives accumulated, so it must be differenced rather than summed.
+class TestForecastPerBin:
+    """AROME `nwp-v2` hours onto the forecast grid: temperature averages, rain adds up.
 
-    Kept offline and next to the API tests because the live AROME test above only
-    asserts that covariates are *present* — it cannot tell a correct rainfall figure
-    from a running total, which is exactly how summing a cumulative series went
-    unnoticed.
+    `tp` is the precipitation *of the last hour*, where `nwp-v1`'s `rr_acc` ran on from
+    the reference time. Kept offline because the live AROME test above only asserts that
+    covariates are *present*: it cannot tell a rainfall total from a misread one. The
+    hours are from a live response for 47.0 N, 13.0 E (reference time 2026-12-20 00 UTC).
     """
 
-    def test_differences_a_cumulative_series(self):
-        # 5 mm fell during the first bin, another 10 mm during the second, none after.
-        assert rise_per_bin([5.0, 15.0, 15.0]) == [5.0, 10.0, 0.0]
+    HOURS = (datetime(2026, 12, 20, 18, tzinfo=UTC), 8)
+    TEMPERATURE = (-4.4, -4.3, -5.1, -5.8, -6.2, -6.1, -6.0, -6.1)
+    RAIN = (0.453, 0.133, 0.117, 0.055, 0.016, 0.055, 0.008, 0.0)
 
-    def test_dry_forecast_stays_flat_instead_of_growing_with_elapsed_hours(self):
-        # The failure this guards: summing cumulative samples made every later bin
-        # larger than the last whether or not it rained.
-        assert rise_per_bin([2.0, 2.0, 2.0, 2.0]) == [2.0, 0.0, 0.0, 0.0]
+    def _series(self, **variables: list[float | None]) -> WeatherSeries:
+        first, n = self.HOURS
+        return WeatherSeries(
+            source="geosphere",
+            resource="nwp-v2-1h-1km",
+            timestamps=[first + timedelta(hours=h) for h in range(n)],
+            variables=variables or {"2t": list(self.TEMPERATURE), "tp": list(self.RAIN)},
+            units={},
+        )
 
-    def test_first_bin_measures_from_the_reference_time(self):
-        assert rise_per_bin([3.5]) == [3.5]
+    def _rows(
+        self, series: WeatherSeries, *days: int, step_days: int = 1
+    ) -> dict[str, list[float]]:
+        starts = [date(2026, 12, day) for day in days]
+        return forecast_per_bin(series, starts, timedelta(days=step_days))
 
-    def test_empty_bin_is_nan_and_does_not_advance_the_baseline(self):
-        import math
+    def test_rain_is_the_sum_of_its_hours_and_temperature_their_mean(self):
+        rows = self._rows(self._series(), 20, step_days=5)
 
-        row = rise_per_bin([4.0, None, 6.0])
-        assert row[0] == 4.0
-        assert math.isnan(row[1])
-        assert row[2] == 2.0, "the rise is measured from the last bin that had data"
+        assert rows["forecast_rr_acc"] == pytest.approx([0.837])
+        assert rows["forecast_t2m"] == pytest.approx([-5.5])
 
-    def test_a_restarted_accumulation_never_yields_negative_rainfall(self):
-        # A newer AROME issuance resets the counter mid-series.
-        row = rise_per_bin([12.0, 1.0, 3.0])
-        assert row == [12.0, 1.0, 2.0]
-        assert all(v >= 0 for v in row)
+    def test_the_hour_ending_at_midnight_rained_on_the_day_before(self):
+        rows = self._rows(self._series(), 20, 21)
 
-    def test_no_bins(self):
-        assert rise_per_bin([]) == []
+        # 18 to 24 h stamps, the last one 00:00 on the 21st; then the one of 01:00.
+        assert rows["forecast_rr_acc"] == pytest.approx([0.837, 0.0])
+        # A temperature is of its own instant: 00:00 belongs to the 21st.
+        assert rows["forecast_t2m"] == pytest.approx([-5.3166667, -6.05])
+
+    def test_a_day_the_forecast_does_not_reach_is_nan_not_dry(self):
+        rows = self._rows(self._series(), 19, 20, 25)
+
+        assert [math.isnan(v) for v in rows["forecast_rr_acc"]] == [True, False, True]
+        assert [math.isnan(v) for v in rows["forecast_t2m"]] == [True, False, True]
+
+    def test_a_missing_hour_is_left_out(self):
+        rows = self._rows(self._series(tp=[1.0, None, 2.0, 0, 0, 0, 0, 0]), 20)
+
+        assert rows == {"forecast_rr_acc": [3.0]}
 
 
 # -- the field's history and site, for the correction ------------------------------

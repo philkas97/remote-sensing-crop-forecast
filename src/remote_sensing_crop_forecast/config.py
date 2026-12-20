@@ -123,7 +123,10 @@ class Settings(BaseSettings):
     geosphere_url: str = "https://dataset.api.hub.geosphere.at/v1"
     geosphere_daily_resource: str = "spartacus-v3-1d-1km"
     geosphere_hourly_resource: str = "inca-v1-1h-1km"
-    geosphere_forecast_resource: str = "nwp-v1-1h-2500m"
+    #: AROME. `nwp-v1-1h-2500m` has had no issuance since 2026-11-04 and answers HTTP 200
+    #: without hours; v2 names and accumulates its parameters differently
+    #: (docs/research/data-sources.md 2.1).
+    geosphere_forecast_resource: str = "nwp-v2-1h-1km"
     #: Daily global radiation at 100 m. Verified live 2026-09-05: `DIF` + `DIR_hori`
     #: in kWh m-2, 2012-06-11 to present. This is what replaced Open-Meteo's
     #: `shortwave_radiation_sum` — four times finer and without a daily quota, which
