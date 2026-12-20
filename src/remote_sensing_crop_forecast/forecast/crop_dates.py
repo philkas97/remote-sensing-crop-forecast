@@ -60,7 +60,7 @@ from remote_sensing_crop_forecast.forecast.events import (
     read_events,
 )
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX, QUANTILE_LEVELS
-from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, spike_mask
+from remote_sensing_crop_forecast.forecast.quality import clear_scenes
 
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.season_model import CropProfile
@@ -139,7 +139,7 @@ def read_crop_dates(
     # From 1 January of the harvest year: a winter crop's autumn canopy is not its
     # peak (it was the season's highest in 29 of 901 fit-season winter-crop seasons).
     harvest_year = marks.season_start.year + int(profile.calendar.autumn_sown)
-    observed = _clear_scenes(dates, values, date(harvest_year, 1, 1))
+    observed = clear_scenes(dates, values, date(harvest_year, 1, 1))
     curves = _curves(observed, forecast_dates, fan)
     median = curves[MEDIAN_INDEX] if fan is not None and len(forecast_dates) else curves[0]
     if not median or not np.isfinite(marks.baseline):
@@ -222,17 +222,6 @@ def crop_dates_as_of(
 
 
 Curve = list[tuple[date, float]]
-
-
-def _clear_scenes(dates: Sequence[date], values: np.ndarray, start: date) -> Curve:
-    """The season's clear scenes, haze spikes removed (ADR-0005)."""
-    values = np.asarray(values, dtype=float)
-    spikes = spike_mask(values, min_absolute_deviation=DEFAULT_MIN_DEVIATION[EVENT_TARGET])
-    return [
-        (day, float(value))
-        for day, value, spike in zip(dates, values, spikes, strict=True)
-        if day >= start and np.isfinite(value) and not spike
-    ]
 
 
 def _curves(observed: Curve, forecast_dates: Sequence[date], fan: np.ndarray | None) -> list[Curve]:

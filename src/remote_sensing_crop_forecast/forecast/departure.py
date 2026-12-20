@@ -55,7 +55,7 @@ from datetime import date
 import numpy as np
 
 from remote_sensing_crop_forecast.forecast.events import EventReading
-from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, spike_mask
+from remote_sensing_crop_forecast.forecast.quality import clear_steps
 
 #: The band edge of a forecast made as of one grid step: its value per forecast date.
 EdgeForecast = Mapping[date, float]
@@ -133,14 +133,10 @@ def read_departure(
     restarts = [event.detected for event in reading.events if event.restarted]
     made_after = max(restarts, default=None)
     values = np.asarray(values, dtype=float)
-    spikes = spike_mask(values, min_absolute_deviation=DEFAULT_MIN_DEVIATION["lai"])
     clear = [
         i
-        for i, day in enumerate(dates)
-        if day >= season_start
-        and (made_after is None or day > made_after)
-        and np.isfinite(values[i])
-        and not spikes[i]
+        for i in clear_steps(dates, values, season_start)
+        if made_after is None or dates[i] > made_after
     ]
     if len(clear) < rule.count:
         return INACTIVE

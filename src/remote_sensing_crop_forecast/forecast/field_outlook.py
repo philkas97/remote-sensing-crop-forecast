@@ -47,7 +47,6 @@ from remote_sensing_crop_forecast.forecast.events import (
     Event,
     EventReading,
     read_events,
-    season_start,
 )
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX, QUANTILE_LEVELS
 from remote_sensing_crop_forecast.forecast.season_model import (
@@ -193,7 +192,7 @@ def field_outlook(
         values,
         edge_as_of,
         reading,
-        season_start=season_start(dates[-1], profile.calendar.autumn_sown),
+        season_start=profile.calendar.season_began(dates[-1]),
         rule=settings.alert,
     )
     return dataclasses.replace(outlook, alert=alert)

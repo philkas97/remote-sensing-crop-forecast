@@ -16,7 +16,6 @@ first three (v3 practical T4, T8, T9) and the API serves them as the live path d
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -365,15 +364,11 @@ _FINGERPRINTS: weakref.WeakKeyDictionary[CropSeasonModel, str] = weakref.WeakKey
 
 
 def model_fingerprint(model: CropSeasonModel) -> str:
-    """A short hash of the fitted model, so a refitted model never serves outlooks
-    computed with the one before it. Its creation date is left out."""
+    """`CropSeasonModel.fingerprint`, computed once per loaded model: a refitted model
+    never serves outlooks or maps computed with the one before it."""
     cached = _FINGERPRINTS.get(model)
     if cached is None:
-        payload = model.to_dict()
-        payload.pop("created", None)
-        text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        cached = hashlib.sha256(text.encode()).hexdigest()[:16]
-        _FINGERPRINTS[model] = cached
+        cached = _FINGERPRINTS[model] = model.fingerprint()
     return cached
 
 

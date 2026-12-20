@@ -29,6 +29,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from remote_sensing_crop_forecast.forecast import crops
+
 #: Development cardinal temperatures (Tmin, Topt, Tmax), degC. Wheat from Wang & Engel
 #: (1998); the others rounded from crop-model defaults (APSIM, WOFOST, CERES).
 CARDINAL: dict[str, tuple[float, float, float]] = {
@@ -93,9 +95,11 @@ def day_length(latitude: float, day_of_year: np.ndarray) -> np.ndarray:
 
 
 def season_start(crop: str, when: pd.Timestamp) -> pd.Timestamp:
-    """1 October before the harvest year for winter crops, else 1 March."""
+    """Where development is counted from: a winter crop's season start
+    (`crops.season_start`), else 1 March. A spring crop's season opens on 1 January, but
+    nothing it could develop from is in the ground in January."""
     if crop in WINTER:
-        return pd.Timestamp(when.year - 1, 10, 1)
+        return pd.Timestamp(crops.season_start(when.date(), autumn_sown=True))
     return pd.Timestamp(when.year, 3, 1)
 
 

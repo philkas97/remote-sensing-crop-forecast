@@ -26,9 +26,19 @@ from __future__ import annotations
 
 from calendar import monthrange
 from dataclasses import dataclass
+from datetime import date
 
 #: `(label, (month, day))`, the form `evaluate.load_origin_windows` takes.
 Origin = tuple[str, tuple[int, int]]
+
+
+def season_start(day: date, autumn_sown: bool) -> date:
+    """The first day of the crop season `day` lies in: 1 October before the harvest year
+    for an autumn-sown crop, else 1 January. In November a winter crop's season is the
+    one just sown, not the one harvested in summer."""
+    if not autumn_sown:
+        return date(day.year, 1, 1)
+    return date(day.year if day.month >= 10 else day.year - 1, 10, 1)
 
 
 @dataclass(frozen=True)
@@ -58,6 +68,16 @@ class CropCalendar:
     @property
     def season_start_previous_year(self) -> bool:
         return self.autumn_sown
+
+    def season_began(self, day: date) -> date:
+        """First day of this crop's season that `day` lies in (`season_start`)."""
+        return season_start(day, self.autumn_sown)
+
+    def first_scored_origin(self, day: date) -> date:
+        """The first date of the season `day` lies in that a forecast was scored from:
+        the backtest starts at the first named origin."""
+        harvest_year = self.season_began(day).year + int(self.season_start_previous_year)
+        return date(harvest_year, *self.origins[0][1])
 
     @property
     def season_end(self) -> tuple[int, int]:
@@ -226,4 +246,4 @@ def calendar_for(snar_code: str | None) -> CropCalendar | None:
     return CROP_CALENDARS[key] if key else None
 
 
-__all__ = ["CROP_CALENDARS", "CropCalendar", "Origin", "calendar_for"]
+__all__ = ["CROP_CALENDARS", "CropCalendar", "Origin", "calendar_for", "season_start"]

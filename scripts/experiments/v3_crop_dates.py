@@ -69,14 +69,13 @@ from remote_sensing_crop_forecast.forecast.crop_dates import (
     date_names,
     observed_crop_dates,
 )
-from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS
+from remote_sensing_crop_forecast.forecast.crops import CROP_CALENDARS, season_start
 from remote_sensing_crop_forecast.forecast.dataset import ForecastWindow
 from remote_sensing_crop_forecast.forecast.evaluate import (
     crop_date_errors,
     load_origin_windows,
     require_as_of,
 )
-from remote_sensing_crop_forecast.forecast.events import season_start
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.field_outlook import (
     AlertRule,

@@ -69,8 +69,9 @@ from remote_sensing_crop_forecast.forecast.crop_cycle import (
     detect_cycle,
     detect_emergence,
 )
+from remote_sensing_crop_forecast.forecast.crops import season_start
 from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
-from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, spike_mask
+from remote_sensing_crop_forecast.forecast.quality import DEFAULT_MIN_DEVIATION, clear_scenes
 
 if TYPE_CHECKING:
     from remote_sensing_crop_forecast.forecast.season_model import CropProfile
@@ -218,14 +219,6 @@ def calendar_marks(profile: CropProfile, day: date) -> CalendarMarks:
     )
 
 
-def season_start(day: date, autumn_sown: bool) -> date:
-    """The first day of the crop season `day` lies in: 1 October before the harvest
-    year for an autumn-sown crop, else 1 January (`CropCalendar.season_start`)."""
-    if not autumn_sown:
-        return date(day.year, 1, 1)
-    return date(day.year if day.month >= 10 else day.year - 1, 10, 1)
-
-
 def read_events(
     dates: Sequence[date],
     values: np.ndarray,
@@ -236,7 +229,7 @@ def read_events(
     (NaN where no clear scene fell), up to its last step."""
     rules = rules or EventRules()
     marks = calendar_marks(profile, dates[-1])
-    seen = _clear_scenes(dates, values, marks.season_start)
+    seen = clear_scenes(dates, values, marks.season_start)
     drops = _sustained_drops(seen, rules)
     if profile.calendar.multi_cut:
         cuts = [Event("cut", seen[i][0], seen[j][0], "restart") for i, j in drops]
@@ -272,19 +265,6 @@ def read_events(
     if harvest is not None:
         events.append(Event("harvest", stand[harvest[0]][0], stand[harvest[1]][0], "end"))
     return EventReading(tuple(events), ended=harvest is not None)
-
-
-def _clear_scenes(
-    dates: Sequence[date], values: np.ndarray, start: date
-) -> list[tuple[date, float]]:
-    """The season's clear scenes, haze spikes removed (ADR-0005)."""
-    values = np.asarray(values, dtype=float)
-    spikes = spike_mask(values, min_absolute_deviation=DEFAULT_MIN_DEVIATION["lai"])
-    return [
-        (day, float(value))
-        for day, value, spike in zip(dates, values, spikes, strict=True)
-        if day >= start and np.isfinite(value) and not spike
-    ]
 
 
 def _sustained_drops(seen: list[tuple[date, float]], rules: EventRules) -> list[tuple[int, int]]:
@@ -362,5 +342,4 @@ __all__ = [
     "Reaction",
     "calendar_marks",
     "read_events",
-    "season_start",
 ]

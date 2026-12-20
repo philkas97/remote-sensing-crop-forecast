@@ -23,6 +23,7 @@ import pandas as pd
 from remote_sensing_crop_forecast.collect import PointCollector
 from remote_sensing_crop_forecast.forecast.baselines import DEFAULT_BASELINES, Baseline
 from remote_sensing_crop_forecast.forecast.crop_cycle import cycle_bounds, season_bounds
+from remote_sensing_crop_forecast.forecast.crops import season_start
 from remote_sensing_crop_forecast.forecast.dataset import (
     ForecastWindow,
     build_windows,
@@ -36,7 +37,7 @@ from remote_sensing_crop_forecast.forecast.departure import (
     EdgeForecast,
     read_departure,
 )
-from remote_sensing_crop_forecast.forecast.events import read_events, season_start
+from remote_sensing_crop_forecast.forecast.events import read_events
 from remote_sensing_crop_forecast.forecast.features import FeatureSpec
 from remote_sensing_crop_forecast.forecast.metrics import evaluate_forecast
 from remote_sensing_crop_forecast.forecast.quality import AS_OF_SUFFIX, as_of

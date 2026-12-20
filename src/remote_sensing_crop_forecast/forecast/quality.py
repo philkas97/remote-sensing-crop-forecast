@@ -39,6 +39,9 @@ fit, the backtests and the app; truths keep the whole record, the same for every
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date
+
 import numpy as np
 import pandas as pd
 
@@ -198,10 +201,28 @@ def as_of(values: np.ndarray, known: np.ndarray) -> np.ndarray:
     return out
 
 
+def clear_steps(dates: Sequence[date], values: np.ndarray, start: date) -> list[int]:
+    """The steps from `start` on with a clear LAI scene: observed and not a haze spike
+    among the series' other scenes, those before `start` included."""
+    values = np.asarray(values, dtype=float)
+    spikes = spike_mask(values, min_absolute_deviation=DEFAULT_MIN_DEVIATION["lai"])
+    clear = np.isfinite(values) & ~spikes
+    return [i for i, day in enumerate(dates) if day >= start and clear[i]]
+
+
+def clear_scenes(
+    dates: Sequence[date], values: np.ndarray, start: date
+) -> list[tuple[date, float]]:
+    """`clear_steps` as `(day, LAI)`: what the events, crop dates and alert are read off."""
+    return [(dates[i], float(values[i])) for i in clear_steps(dates, values, start)]
+
+
 __all__ = [
     "AS_OF_SUFFIX",
     "DEFAULT_MIN_DEVIATION",
     "as_of",
+    "clear_scenes",
+    "clear_steps",
     "despike",
     "despike_frame",
     "known_at_step_end",

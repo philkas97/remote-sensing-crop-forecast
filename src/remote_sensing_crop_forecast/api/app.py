@@ -1575,7 +1575,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
         "point": [plan.lat, plan.lon],
         "snar_code": snar_code,
         "forecast_date": request.forecast_date.isoformat(),
-        "model": _model_fingerprint(model),
+        "model": model_fingerprint(model),
         "residual_model": getattr(tirex, "checkpoint", None),
     }
     # Like a scene search: a map made a week after its forecast date is final, one made
@@ -1699,12 +1699,6 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
 
 def _map_cache() -> JsonCache:
     return JsonCache()
-
-
-@functools.lru_cache(maxsize=2)
-def _model_fingerprint(model: CropSeasonModel) -> str:
-    """The model's fingerprint, computed once per loaded model."""
-    return model.fingerprint()
 
 
 def _fan(quantiles: Any) -> Fan:

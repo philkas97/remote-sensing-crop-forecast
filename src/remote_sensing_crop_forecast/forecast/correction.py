@@ -255,10 +255,7 @@ def field_memory(
 
 def season_start(crop: str, origin: pd.Timestamp) -> pd.Timestamp:
     """Where `crop`'s season began, for a forecast made on `origin`."""
-    calendar = CROP_CALENDARS[crop]
-    month, day = calendar.season_start
-    year = origin.year - 1 if calendar.season_start_previous_year else origin.year
-    return pd.Timestamp(year, month, day)
+    return pd.Timestamp(CROP_CALENDARS[crop].season_began(origin.date()))
 
 
 def site_features(window: ForecastWindow, crop: str) -> dict[str, float]:
