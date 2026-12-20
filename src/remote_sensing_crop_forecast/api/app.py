@@ -918,10 +918,11 @@ def _alert_response(alert: DepartureAlert) -> AlertResponse:
         f"before the season end."
     )
     if alert.active and alert.since is not None and alert.below_edge is not None:
+        gap = "less than 0.1" if alert.below_edge < 0.1 else f"{alert.below_edge:.1f}"
         note = (
             f"A hint, not a finding: since {_day(alert.since)} the field has run below "
             f"the band the forecast gave it before; the last clear scene lies "
-            f"{alert.below_edge:.1f} LAI below its {AlertRule().edge:.0%} edge. " + worth
+            f"{gap} LAI below its {AlertRule().edge:.0%} edge. " + worth
         )
     else:
         note = "The field runs inside its band. The alert is only a hint: " + (

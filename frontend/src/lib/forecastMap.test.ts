@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  beforeMapLine,
   defaultMapDateIndex,
   mapForecastDate,
   pixelDepartures,
@@ -152,6 +153,19 @@ describe('mapForecastDate', () => {
     const ended = { hindcast_from: null, season_ended: '2025-06-18' } as Forecast
 
     expect(mapForecastDate(ended, observed)).toBeNull()
+  })
+})
+
+describe('beforeMapLine', () => {
+  it('says how to get a map while none was asked for', () => {
+    expect(beforeMapLine(null)).toMatch(/^Forecast the field mean of LAI below/)
+    expect(beforeMapLine({ season_ended: null } as Forecast)).toMatch(/follows in the background/)
+  })
+
+  it('promises none after a harvest, and says why', () => {
+    const line = beforeMapLine({ season_ended: '2026-07-13' } as Forecast)
+
+    expect(line).toBe('No forecast map: the harvest on 13 Jul 2026 ended the season.')
   })
 })
 

@@ -17,7 +17,7 @@ Integration branch: `v3/practical`.
 | T9 | Departure alert in the field outlook + precision, recall, lead time | T1, T2 | done (precision 0.19, recall 0.45, lift 1.26 after T17: ships as a hint, user 2026-12-19) |
 | T10 | Productivity index test against official yields | — | done (failed: not shipped) |
 | T11 | More fields for weak crops: sample and collect | — | done (39 + 60 + 40 fields collected; gaps being filled, see T16) |
-| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done (explorer drawing not yet checked in a browser) |
+| T12 | API fields and field explorer: events, dates, alert | T4, T8, T9 | done (explorer checked in a browser on `v3/integration`, 2026-12-20) |
 | T13 | Weekly precompute for known fields, served by the API | T1 | done |
 | T14 | Radar in event detection, only if Q16's criterion holds | T7 | done (not needed: delay 11 d, cloud share 44 %) |
 | T15 | TiRex-2 adapter fine-tune shared over crops | T2, T3 | done (2026-12-19: no significant gain, +0.2 % [−0.2; 0.6]; not shipped, v2 without the adapter stays) |
@@ -258,9 +258,9 @@ needed no change (format 1 already held the fields); a served outlook carries th
 same fields as a live one. The explorer sends `parcel_id` for the field mean (not
 for a cell), draws events as marked rules on the curve, crop dates as range bars,
 the alert as a tint from `since`, and lists all three under the chart (in English,
-as the explorer is). Tests: `tests/test_api_field_outlook.py`. Not checked in a
-browser: the frontend builds and lints; the API response was checked live on site
-5f67d4d54699 (grain maize 2025).
+as the explorer is). Tests: `tests/test_api_field_outlook.py`. The API response was checked live on
+site 5f67d4d54699 (grain maize 2025); the explorer in headless Chrome on `v3/integration`
+(winter wheat 2026: alert, crop dates, harvest; no cut or unexplained drop was drawn).
 
 ## T13 — Weekly precompute
 

@@ -9,9 +9,9 @@
 
 import { useEffect, useState } from 'react'
 
-import { pixelDepartures, pixelKind, progressLine } from '../lib/forecastMap'
+import { beforeMapLine, pixelDepartures, pixelKind, progressLine } from '../lib/forecastMap'
 import { EDGE_FILL, NO_DATA_FILL } from '../lib/scales'
-import type { ForecastMap, MapPixel, MapProgress } from '../lib/types'
+import type { Forecast, ForecastMap, MapPixel, MapProgress } from '../lib/types'
 import { Legend } from './Legend'
 
 export interface ForecastMapState {
@@ -26,6 +26,8 @@ export interface ForecastMapState {
 
 interface Props {
   state: ForecastMapState | null
+  /** The field forecast on screen: after a harvest there is no map to wait for. */
+  fieldForecast: Forecast | null
   shown: boolean
   onShow: (show: boolean) => void
   dateIndex: number
@@ -36,6 +38,7 @@ interface Props {
 
 export function ForecastMapPanel({
   state,
+  fieldForecast,
   shown,
   onShow,
   dateIndex,
@@ -81,8 +84,7 @@ export function ForecastMapPanel({
 
       {state === null && (
         <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          Forecast the field mean of LAI below; a forecast for every 10 m pixel of the field
-          follows in the background.
+          {beforeMapLine(fieldForecast)}
         </span>
       )}
 

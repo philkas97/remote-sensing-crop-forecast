@@ -1,6 +1,6 @@
 /** Words and dates for the field outlook: events, crop dates, the departure alert. */
 
-import type { CropDate, OutlookEvent } from "./types";
+import type { CropDate, Forecast, OutlookEvent } from "./types";
 
 export const EVENT_LABELS: Record<OutlookEvent["type"], string> = {
   cut: "Cut",
@@ -37,6 +37,16 @@ export function longDate(iso: string): string {
     timeZone: "UTC",
   });
   return `${day} ${name} ${year}`;
+}
+
+/** The day the outlook stands on: its hindcast date, else the last clear scene it saw. */
+export function outlookAsOf(
+  forecast: Forecast,
+  dates: string[],
+  values: (number | null)[],
+): string | null {
+  if (forecast.hindcast_from) return forecast.hindcast_from;
+  return dates.filter((_, i) => (values[i] ?? null) !== null).at(-1) ?? null;
 }
 
 /** Days between two ISO dates. */

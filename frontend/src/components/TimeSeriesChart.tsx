@@ -86,7 +86,7 @@ export function TimeSeriesChart({
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={`${info.label} over time for the selected field`}
-        style={{ display: 'block', touchAction: 'none' }}
+        style={{ display: 'block', touchAction: 'pan-y' }}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect()

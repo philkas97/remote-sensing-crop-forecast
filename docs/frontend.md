@@ -112,7 +112,7 @@ so the chart shows what the forecast would have said and what happened. The note
 under the chart names the date; the API returns it as `hindcast_from`.
 
 **The field outlook** comes with every LAI forecast to the season end and is listed
-under the chart. Management events the rules read in the curve so far stand as marked
+under the chart, with the day it stands on. Management events the rules read in the curve so far stand as marked
 rules on it; after a cut the forecast has restarted from the new level, after a harvest
 there is none and the note says the season has ended; a re-sowing or an unexplained drop
 is only flagged, with the advice to check the field. Expected dates for peak, maturity
@@ -128,7 +128,11 @@ minus the mean of the pixel forecasts on the slider's date; red falls behind the
 the field. The panel also shows the field forecast, whose level can differ from that mean.
 Clicking a pixel draws its own fan in the chart. Grey is the edge strip, which is not
 forecast. Dark pixels have too little history of their own, as where the parcel grew this
-season: they get no forecast, and nothing stands in for it.
+season: they get no forecast, and nothing stands in for it. After a detected harvest no map
+is asked for. The map reads no events: a cut restarts the field forecast, not the pixels'.
+
+**On a narrow screen** (up to 800 px) the map, the panel and the chart stand in one column
+and the page scrolls; wider, the chart row takes at most 60 % of the height.
 
 **The table view** is the accessible twin of the grid — a continuous colour encoding
 must never be the only way to read a value.

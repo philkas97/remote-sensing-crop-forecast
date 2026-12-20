@@ -58,6 +58,7 @@ import {
 } from "./components/ForecastMapPanel";
 import { Legend } from "./components/Legend";
 import { OutlookPanel } from "./components/OutlookPanel";
+import { outlookAsOf } from "./lib/outlook";
 import { Timeline } from "./components/Timeline";
 import { TimeSeriesChart } from "./components/TimeSeriesChart";
 
@@ -536,7 +537,7 @@ export default function App() {
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="explorer">
       <header
         style={{
           display: "flex",
@@ -652,8 +653,8 @@ export default function App() {
         </span>
       </header>
 
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-        <main style={{ position: "relative", flex: 1, minWidth: 0 }}>
+      <div className="explorer-body">
+        <main className="explorer-map">
           <FieldMap
             parcels={parcels}
             selectedParcel={selectedParcel}
@@ -692,13 +693,10 @@ export default function App() {
         </main>
 
         <aside
+          className="explorer-side"
           style={{
-            width: 520,
-            flexShrink: 0,
-            overflowY: "auto",
             padding: 16,
             background: "var(--surface-1)",
-            borderLeft: "1px solid var(--border)",
             display: "flex",
             flexDirection: "column",
             gap: 16,
@@ -801,6 +799,7 @@ export default function App() {
 
           {tab === "field" && grid && grid.dates.length > 0 && (
             <ForecastMapPanel
+              fieldForecast={forecast}
               state={forecastMap}
               shown={forecastMapShown}
               onShow={(show) => {
@@ -925,11 +924,11 @@ export default function App() {
           band and the spread between cells were both unreadable. */}
       {grid && grid.dates.length > 0 && chartHeight > 0 && (
         <section
+          className="explorer-chart"
           style={{
             borderTop: "1px solid var(--border)",
             background: "var(--surface-1)",
             padding: "10px 16px 12px",
-            flexShrink: 0,
           }}
         >
           <div
@@ -1064,11 +1063,6 @@ export default function App() {
               </button>
             </p>
           )}
-          {/* Like the note above, the outlook is the field's: it steps aside while a
-              pixel's fan is in the chart. */}
-          {forecast && !pixelChartForecast && (
-            <OutlookPanel forecast={forecast} />
-          )}
           {pixelChartForecast && mapData && selectedPixel && (
             <p
               style={{
@@ -1084,7 +1078,18 @@ export default function App() {
               · {mapData.crop_label}, from {mapData.forecast_date}: the season
               model on this pixel's own curve. Click it again on the map to go
               back to the field forecast.
+              {forecast && " The outlook below is the field's."}
             </p>
+          )}
+          {forecast && (
+            <OutlookPanel
+              forecast={forecast}
+              asOf={outlookAsOf(
+                forecast,
+                grid.dates,
+                (selectedCell?.metrics ?? grid.field_mean)[metric] ?? [],
+              )}
+            />
           )}
         </section>
       )}

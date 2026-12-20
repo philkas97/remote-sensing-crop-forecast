@@ -17,7 +17,13 @@ import {
   longDate,
 } from "../lib/outlook";
 
-export function OutlookPanel({ forecast }: { forecast: Forecast }) {
+export function OutlookPanel({
+  forecast,
+  asOf,
+}: {
+  forecast: Forecast;
+  asOf: string | null;
+}) {
   const { events, crop_dates: cropDates, alert, season_ended: ended } = forecast;
   if (!events && !cropDates && !alert) return null;
 
@@ -25,7 +31,7 @@ export function OutlookPanel({ forecast }: { forecast: Forecast }) {
     <div
       style={{
         display: "flex",
-        gap: 24,
+        gap: "8px 24px",
         flexWrap: "wrap",
         alignItems: "flex-start",
         margin: "8px 0 0",
@@ -33,6 +39,15 @@ export function OutlookPanel({ forecast }: { forecast: Forecast }) {
         color: "var(--text-secondary)",
       }}
     >
+      {asOf && (
+        <div style={{ width: "100%" }}>
+          Field outlook as of{" "}
+          <strong style={{ color: "var(--text-primary)" }}>
+            {longDate(asOf)}
+          </strong>
+        </div>
+      )}
+
       {ended && (
         <Block title="Season over">
           Harvest detected on {longDate(ended)}. There is nothing left to
@@ -67,6 +82,7 @@ export function OutlookPanel({ forecast }: { forecast: Forecast }) {
                       paddingRight: 10,
                       color: "var(--text-primary)",
                       fontVariantNumeric: "tabular-nums",
+                      whiteSpace: "nowrap",
                     }}
                   >
                     {longDate(d.expected)}

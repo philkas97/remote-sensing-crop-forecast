@@ -7,6 +7,7 @@
  */
 
 import { ApiError } from './apiError'
+import { longDate } from './outlook'
 import type { Forecast, ForecastMap, MapPixel, MapProgress } from './types'
 
 /** The stream's stages, in the order the server runs them. */
@@ -27,6 +28,16 @@ export function progressLine(progress: MapProgress): string {
 export function mapForecastDate(forecast: Forecast, observedDates: string[]): string | null {
   if (forecast.season_ended) return null
   return forecast.hindcast_from ?? observedDates[observedDates.length - 1]
+}
+
+/** What the panel says while no map was asked for: how to get one, or why there is none. */
+export function beforeMapLine(forecast: Forecast | null): string {
+  if (forecast?.season_ended)
+    return `No forecast map: the harvest on ${longDate(forecast.season_ended)} ended the season.`
+  return (
+    'Forecast the field mean of LAI below; a forecast for every 10 m pixel of the field ' +
+    'follows in the background.'
+  )
 }
 
 /**

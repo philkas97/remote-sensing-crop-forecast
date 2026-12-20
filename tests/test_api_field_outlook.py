@@ -103,6 +103,18 @@ def test_a_field_below_its_band_raises_the_alert_with_since_when(soybean):
     assert "1.19 times" in alert["note"]
 
 
+def test_a_field_just_under_the_edge_is_not_said_to_lie_nothing_below_it(soybean):
+    stall = {"2024-07-04": 2.6, "2024-07-09": 2.5, "2024-07-14": 2.5}
+    gap = _post(_request("2024-07-14", stall))["alert"]["below_edge"]
+
+    stall["2024-07-14"] = round(2.5 + gap - 0.02, 3)
+    alert = _post(_request("2024-07-14", stall))["alert"]
+
+    assert alert["active"] is True
+    assert 0 < alert["below_edge"] < 0.05
+    assert "less than 0.1 LAI below its 30% edge" in alert["note"]
+
+
 def test_after_a_harvest_the_api_says_the_season_has_ended(soybean):
     harvest = {"2024-08-23": 0.4, "2024-08-28": 0.4}
     body = _post(_request("2024-08-28", harvest))

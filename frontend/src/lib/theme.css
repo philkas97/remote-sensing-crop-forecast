@@ -107,3 +107,69 @@ input {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+/*
+ * The explorer's layout. On a wide screen it fills the window: the map and the side
+ * panel above, the chart with the field outlook below. The chart row scrolls inside
+ * itself once it would take more than its share, so the map stays usable.
+ */
+.explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.explorer-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.explorer-map {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.explorer-side {
+  width: 520px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+}
+
+.explorer-chart {
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow-y: auto;
+}
+
+/*
+ * Too narrow for map and panel side by side: one column, and the page scrolls. The map
+ * leaves a strip of the window free, or a finger on it could never scroll on.
+ */
+@media (max-width: 800px) {
+  .explorer {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .explorer-body {
+    flex-direction: column;
+  }
+
+  .explorer-map {
+    flex: none;
+    height: 55vh;
+  }
+
+  .explorer-side {
+    width: auto;
+    border-left: none;
+  }
+
+  .explorer-chart {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
