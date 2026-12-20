@@ -623,6 +623,18 @@ def test_grid_origins_are_labelled_by_days_after_the_last_named_origin(tmp_path)
     assert labels[-1] == "jun15+40"
 
 
+def test_a_new_field_is_recognised_when_its_coordinate_ends_in_a_rounding_tie():
+    """Python's `round` and pandas' `.round` disagree on a sixth decimal of 5."""
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast.evaluate import at_sites
+
+    places = [(47.469415, 16.456715), (48.35225, 15.790035), (48.73123, 15.341685)]
+    scored = pd.DataFrame(places, columns=["lat", "lon"])
+
+    assert at_sites(scored, places).all()
+
+
 def test_a_new_fields_windows_are_told_apart_from_the_fields_scored_before():
     """New fields join the fit, but the headline stays on the fields scored before
     (T16): the score rows of the new ones are recognised by their coordinates."""

@@ -601,11 +601,23 @@ def named_origins(results: pd.DataFrame) -> pd.DataFrame:
     return results[results["label"].map(is_named_origin)]
 
 
+#: Degrees within which two coordinates are the same field (~1 m).
+COORDINATE_TOLERANCE = 1e-5
+
+
 def at_sites(results: pd.DataFrame, coordinates: Iterable[tuple[float, float]]) -> pd.Series:
-    """Which score rows belong to fields at these `(lat, lon)`, to 5 decimals (~1 m)."""
-    wanted = {(round(lat, 5), round(lon, 5)) for lat, lon in coordinates}
-    places = zip(results["lat"].round(5), results["lon"].round(5), strict=True)
-    return pd.Series([place in wanted for place in places], index=results.index, dtype=bool)
+    """Which score rows belong to fields at these `(lat, lon)`, to 5 decimals (~1 m).
+
+    Compared by distance, not by rounded value: `round` and pandas' `.round` disagree on
+    a tie, and 14 of v3's 203 new fields have a 5 as their sixth decimal.
+    """
+    wanted = np.asarray(list(coordinates), dtype=float).reshape(-1, 2)
+    places = results[["lat", "lon"]].drop_duplicates()
+    gaps = np.abs(places.to_numpy(dtype=float)[:, None, :] - wanted[None, :, :])
+    near = (gaps < COORDINATE_TOLERANCE).all(axis=2).any(axis=1)
+    found = set(places[near].itertuples(index=False, name=None))
+    rows = results[["lat", "lon"]].itertuples(index=False, name=None)
+    return pd.Series([row in found for row in rows], index=results.index, dtype=bool)
 
 
 def gains_over(results: pd.DataFrame, model: str, references: Sequence[str]) -> pd.DataFrame:
