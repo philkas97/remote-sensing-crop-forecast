@@ -7,8 +7,9 @@ Written by `scripts/crop_backtest.py`; do not edit by hand. Scores are on the
 |---|---|
 | `crop_season_summary.csv` | Mean MAE, CRPS and 80 % coverage per crop (`crop_key`), forecast date (`label`) and model; `n` forecasts each |
 | `crop_season_paired.csv` | The season forecaster against each reference on the same forecasts: `gain_pct` with its 95 % bootstrap interval (`ci_low_pct`, `ci_high_pct`) |
-| `crop_season_fit.csv` | Per crop: curves the calendar was fitted on, fit and test windows, anchoring timescale |
+| `crop_season_fit.csv` | Per crop: curves the calendar was fitted on, fit and test windows (test: every date, the new fields included), anchoring timescale |
 | `crop_season_all_origins.csv` | The season forecaster against each reference (`vs`) on every 5-day forecast date: pooled, per season and per crop, with a bootstrap over field-seasons |
+| `crop_season_new_fields.csv` | The same on the fields v3 added to the fit (`--extra-sites`); they are in none of the other tables |
 
 Event labels (v3, ticket T5), from `scripts/event_labels.py`:
 

@@ -191,6 +191,6 @@
   <text class="fg s" x="24" y="526">so the trees never learn from a calendar that already knew the answer.</text>
   <text class="mu s" x="24" y="542">2022 is filled in from the older Sentinel-2 processing, harmonised.</text>
   <text class="fg s" x="596" y="510">Test seasons: scored once,</text>
-  <text class="fg s" x="596" y="526">3416 forecasts on 479 fields.</text>
+  <text class="fg s" x="596" y="526">25 151 forecasts on 479 fields.</text>
   <text class="mu s" x="596" y="542">The shipped model is refitted on all eight.</text>
 </svg>

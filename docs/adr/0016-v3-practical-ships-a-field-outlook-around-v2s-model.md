@@ -1,0 +1,55 @@
+# ADR-0016: v3 ships a field outlook around v2's model, refitted on more fields
+
+Status: accepted — 2026-12-20 (v3 practical package, T16)
+
+## Context
+
+v3 set out to make the season forecast usable on any day and to derive from it what
+people decide with (ADR-0015). Each change had its rule before its run (ADR-0014): a
+capability must not be worse, a feature or method must gain, data must not be
+significantly worse. All were scored on the test seasons 2024–2026, paired, with a
+bootstrap over field-seasons (`docs/research/v3-experiments.md`).
+
+Model changes, gain in MAE over the model before [95 %]:
+
+- Correction and band refitted on every 5-day origin: −0.1 % [−0.8, 0.5] on all
+  origins, −0.7 % [−1.3, −0.2] on the old ones; three crops worse. **Failed.**
+- A band per crop and lead time: CRPS +0.8 %, silage maize worse. **Failed.**
+- A TiRex-2 adapter shared over the crops: +0.2 % [−0.2, 0.6]; 2025 worse. **Failed.**
+- A productivity index: year-to-year r 0.35 and 0.45 against a bar of 0.5. **Failed.**
+- Peas and field beans under their codes since 2023: 0.00 %. **Passed** as data.
+- 203 more fields in the fit: +0.7 % [0.1, 1.2] on all origins, +0.6 % [0.0, 1.1] on
+  the old ones. Spring cereals −2.2 % [−4.7, −0.3], 2025 −0.9 % [−1.8, −0.1] on the old
+  origins. **Passed** as data.
+
+Products:
+
+- Restart after a cut: +1.6 % [0.4, 2.9]. Restart after a re-sowing: −85 %.
+- Crop dates with a range, and a departure alert that is right 1.26 times as often as
+  chance.
+
+## Decision
+
+- The shipped model is v2's method, fitted on its three named origins per crop with the
+  203 extra fields and the new codes. Its features, its band method and TiRex-2 are
+  unchanged.
+- The data rule reads the pooled result, as for 2022 in ADR-0012, where soybean lost
+  6.4 %. Spring cereals and 2025 are named wherever the gain is.
+- The headline is the score on every origin. The old origins stay next to it.
+- Only a cut restarts a forecast, a harvest ends it. Re-sowings and unexplained drops
+  are flags.
+- The departure alert ships as a hint, with its numbers next to it, by the user's
+  decision of 2026-12-19.
+- What failed stays in the code switched off (`--all-origins`, `--band-by-lead`,
+  `--adapter`) or is dropped (the index). None is re-decided on 2024–2026.
+
+## Consequences
+
+- The anchored calendar gains more from the new fields than the forecaster does, so the
+  headline gain is below v2's although the forecasts are slightly more accurate.
+- More fitting fields did not significantly help the crops they were drawn for. The next
+  thing small crops need is test seasons.
+- The three test seasons have now been used for three releases. 2027 is the first
+  season none of the choices was made on.
+- Every product is scored apart from the LAI error, and a change to the model means
+  scoring them again.

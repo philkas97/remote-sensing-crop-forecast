@@ -1,6 +1,8 @@
 # ADR-0012: v2 ships more data, not new features
 
-Status: accepted — 2026-12-11 (release v2)
+Status: accepted — 2026-12-11 (release v2). The fine-tune deferred here was reopened
+once for v3, as one adapter shared over the crops, and failed the same rule
+([ADR-0016](0016-v3-practical-ships-a-field-outlook-around-v2s-model.md)); 2027 decides next.
 
 ## Context
 

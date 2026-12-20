@@ -35,3 +35,6 @@ part by part, each by its own rule.
 The old forecast dates stay a guard. The figures published for v1 and v2 cannot
 silently get worse behind a new headline figure on all origins. What counts as a
 capability has to be named in the spec before the run, not after.
+
+How the rule came out for each change of the v3 practical package is in
+[ADR-0016](0016-v3-practical-ships-a-field-outlook-around-v2s-model.md).
