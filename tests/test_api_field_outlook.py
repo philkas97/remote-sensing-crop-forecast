@@ -59,9 +59,9 @@ def _post(request: ForecastRequest) -> dict:
 
 
 #: The shipped alert rule's test-season scores, `docs/research/v3-experiments.md`, T16
-#: (the shipped fit): precision 0.174, recall 0.476, lead 81 days, 1.19 times as often right
+#: (the shipped fit): precision 0.172, recall 0.494, lead 81 days, 1.17 times as often right
 #: as fields picked at random.
-PRECISION, RECALL, LEAD_DAYS, LIFT = 0.174, 0.476, 81, 1.19
+PRECISION, RECALL, LEAD_DAYS, LIFT = 0.172, 0.494, 81, 1.17
 
 
 def test_a_usual_field_gets_its_crop_dates_an_inactive_alert_and_no_events(soybean):
@@ -100,7 +100,7 @@ def test_a_field_below_its_band_raises_the_alert_with_since_when(soybean):
     assert "4 July" in alert["note"]
     # It reads as a hint first, with what it is worth against chance (user, 2026-12-19).
     assert alert["note"].startswith("A hint, not a finding")
-    assert "1.19 times" in alert["note"]
+    assert "1.17 times" in alert["note"]
 
 
 def test_a_field_just_under_the_edge_is_not_said_to_lie_nothing_below_it(soybean):

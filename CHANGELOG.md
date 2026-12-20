@@ -16,14 +16,14 @@ forecast.
 - **Field outlook** (`forecast/field_outlook.py`, ADR-0015): one entry point for a field
   on an as-of date, read by the API, the web app and the weekly precompute.
   - *Management events*: cuts (found 28 of 36) and harvests (207 of 248) from the curve.
-    A cut restarts the forecast (+1.6 % [0.4, 2.9] MAE afterwards), a harvest ends it.
+    A cut restarts the forecast (+2.4 % [1.5, 3.5] MAE afterwards), a harvest ends it.
     Re-sowings (0 of 17) and unexplained drops (2 of 15) are flagged only.
-  - *Crop dates* for peak, maturity and harvest, each with a range: 0.6 to 0.9 days
+  - *Crop dates* for peak, maturity and harvest, each with a range: 0.6 to 1.0 days
     closer than the calendar (harvest 8.1 days off against 9.0). The harvest range holds
     82 % of the dates after a wider choice on the fit seasons.
   - *Departure alert*, **a hint, not a warning to act on**: precision 0.17 [0.14, 0.21],
-    recall 0.48 [0.40, 0.56], 81 days before the season end, 1.19 times as often right as
-    picking fields at random [1.01, 1.36].
+    recall 0.49 [0.42, 0.57], 81 days before the season end, 1.17 times as often right as
+    picking fields at random [1.00, 1.34].
 - **Scores on every forecast date**, not only three per crop
   (`crop_backtest.py --score-all-origins`, `docs/results/crop_season_all_origins.csv`).
 - **203 more fields in the fit**, drawn for peas and field beans, potato and rapeseed.
@@ -83,6 +83,15 @@ The season forecaster is 4.8 % [3.6, 5.9] more accurate than v1 on the same held
 forecasts (CRPS 5.0 % [3.9, 6.0]), better in each test season 2024, 2025 and 2026, and
 no crop is significantly worse. Against the anchored crop calendar it now gains 16 %
 [15, 17] on 3416 forecasts (v1: 13 % on 1994).
+
+> **Correction, 2026-12-20.** These figures were measured with a fault: whether the last
+> scene before a forecast date counted as a haze spike depended on the scene after it.
+> v1's had it too. Fitted and scored again without it, v2's method is 4.4 % [3.4, 5.4]
+> more accurate than v1's on the same 2021 forecasts (CRPS 5.2 % [4.2, 6.1]), still
+> better in each season and with no crop significantly worse in MAE (soybean's CRPS is,
+> −3.2 % [−6.4, −0.1]). Against the anchored calendar it gains 15.5 % [14.3, 16.7]
+> instead of 15.7 % [14.5, 17.0] on the 3416 forecasts. The optional features and the
+> rejected ideas below were not measured again.
 
 ### Shipped
 

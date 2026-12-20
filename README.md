@@ -24,9 +24,10 @@ how its crop will develop until harvest, for thirteen crops, with
 ![Four winter-wheat fields the model never saw, forecast in mid-April: grey dots are Sentinel-2 leaf area before the forecast date, the blue line and band are the season forecast built on TiRex-2, the dashed orange line is what winter wheat usually does, and crosses are what actually happened. Below, mean error over all 3,428 held-out forecasts: 0.90 for the usual crop curve, 0.79 adjusted to the field, 0.67 for the season forecaster, 15 % lower.](docs/figures/showcase.png)
 
 *Four winter-wheat fields the model never saw, forecast in mid-April 2024 and 2025. These
-are **picked** good cases, two below and two above the usual curve (46 of 133 fields
-pass the filter in [`scripts/make_showcase.py`](scripts/make_showcase.py); the median
-field's error is 0.63, against 0.22–0.46 here). The bars are the honest part: mean
+are **picked** good cases, two below and two above the usual curve (42 of 133 fields
+pass the filter in [`scripts/make_showcase.py`](scripts/make_showcase.py), but the last
+one drawn no longer does: 13 of its 15 observations lie in the band; the median field's
+error is 0.64, against 0.25–0.43 here). The bars are the honest part: mean
 error over every held-out forecast of all 13 crops. Typical cases, one per crop, are
 under [Results](#results); forecasts that failed are under
 [Where it fails](#where-it-fails).*
@@ -220,8 +221,7 @@ field outlook derives these from the forecast and the observed curve in one plac
 ([`forecast/field_outlook.py`](src/remote_sensing_crop_forecast/forecast/field_outlook.py),
 [ADR-0015](docs/adr/0015-lai-target-products-derived.md)); the API, the web app and the
 weekly precompute all read it there. Every threshold was set on the 2019–2023 seasons
-and kept when the model was refitted on more fields; the scores are the refitted
-model's, except the gain after a cut, which was measured with v2's fit. All numbers, in German:
+and kept when the model was refitted; the scores are the shipped model's. All numbers, in German:
 [`docs/research/v3-experiments.md`](docs/research/v3-experiments.md).
 
 **Crop dates.** Peak is the day of the highest LAI, maturity the first day below half of
@@ -230,9 +230,9 @@ it, harvest the collapse of the canopy. Scored in days on every forecast date of
 
 | date | forecasts (field-seasons) | error, forecast | error, calendar | gain [95 %] | range holds |
 |---|---|---|---|---|---|
-| Harvest | 12 111 (778) | **8.1 days** | 9.0 | **0.9 [0.7, 1.2]** | 82 % |
-| Maturity | 13 834 (889) | **8.4 days** | 9.1 | **0.6 [0.4, 0.9]** | 85 % |
-| Peak | 9879 (1043) | **14.2 days** | 14.8 | **0.6 [0.3, 1.0]** | 85 % |
+| Harvest | 12 105 (778) | **8.1 days** | 9.0 | **1.0 [0.7, 1.2]** | 82 % |
+| Maturity | 13 829 (889) | **8.5 days** | 9.2 | **0.6 [0.4, 0.9]** | 84 % |
+| Peak | 9877 (1043) | **14.2 days** | 14.9 | **0.7 [0.4, 1.0]** | 85 % |
 
 The gain over the crop calendar is real but small. The range is meant to hold 80 % of
 the true dates; for harvest it is about three weeks wide. Grassland gets no dates, sugar
@@ -243,12 +243,12 @@ from the curve. They were scored against 332 hand labels on 300 field-seasons:
 
 | event | found, all labels | found, high- and medium-confidence labels | what the forecast does |
 |---|---|---|---|
-| Cut (grassland) | 28 of 36, 78 % [62, 90] | 24 of 29, 83 % [65, 97] | restarts from the new level: +1.6 % [0.4, 2.9] MAE afterwards |
+| Cut (grassland) | 28 of 36, 78 % [62, 90] | 24 of 29, 83 % [65, 97] | restarts from the new level: +2.4 % [1.5, 3.5] MAE afterwards |
 | Harvest | 207 of 248, 83 % [78, 88] | 95 of 114, 83 % [75, 90] | ends |
 | Re-sowing, bare field | 0 of 17 | 0 of 16 | nothing, flag only |
 | Unexplained drop | 2 of 15 | 2 of 9 | nothing, flag only |
 
-An event is reported 11 days [9, 12] after it happened (median), and 45 % of that delay
+An event is reported 11 days [9, 12] after it happened (median), and 44 % of that delay
 is cloud. One labeller, an AI agent, made all labels from the curves and satellite
 images; the project owner looked through a sample and accepted the labels as a whole,
 without a verdict per case. Nearly half are marked low-confidence, because the curve
@@ -262,7 +262,7 @@ field-seasons of 2024–2026:
 
 | precision | recall | median lead | against fields picked at random |
 |---|---|---|---|
-| 0.17 [0.14, 0.21] | 0.48 [0.40, 0.56] | 81 days [77, 83] before the season end | 1.19 times as often right [1.01, 1.36] |
+| 0.17 [0.14, 0.21] | 0.49 [0.42, 0.57] | 81 days [77, 84] before the season end | 1.17 times as often right [1.00, 1.34] |
 
 It caught just under half of the seasons that ended in the lowest tenth of their crop,
 but five of six alerts were for a season that did not, and it was barely better than
@@ -322,7 +322,7 @@ and a beet canopy that peaked and fell weeks early. Drawn by
   a re-sowing is only flagged. The soybean field in the figure above would fail the
   same way today.
 - **Grain maize harvest comes earlier than forecast**, by 11 days on average in
-  2024–2026, although its range holds 78 % of the dates. Silage maize peaks are 34 days
+  2024–2026, although its range holds 77 % of the dates. Silage maize peaks are 34 days
   off, with the calendar just as far.
 
 ### The crop calendars
@@ -406,7 +406,7 @@ a new *capability* ships if nothing gets significantly worse.
 |---|---|---|
 | Correction and band refitted on every 5-day step | −0.1 % [−0.8, 0.5] on every date, **−0.7 % [−1.3, −0.2]** on the old dates; grain maize, sugar beet, potato worse | off (`--all-origins`) |
 | A band per crop and lead time, fitted on every date | CRPS +0.8 % [0.7, 0.9], silage maize −0.3 % [−0.4, −0.3]; 4 of 13 crops hold 75–85 %, as before | off |
-| **Restart after a cut** | **+1.6 % [0.4, 2.9]** on 1063 forecasts after a cut | shipped |
+| **Restart after a cut** | **+2.4 % [1.5, 3.5]** on 1063 forecasts after a cut (corrected, shipped fit; +1.6 % [0.4, 2.9] before) | shipped |
 | Restart after a re-sowing | −85 % [−197, −5] on 86 forecasts | off, flagged only |
 | **Harvest range from the 20/80 % edges**, chosen out of fold on the fit seasons | holds 84 % instead of 68 % with v2's fit, 82 % with the shipped one | shipped |
 | A TiRex-2 fine-tune: one small adapter shared by all crops | +0.2 % [−0.2, 0.6]; 2024 +1.4 %, 2025 −0.9 % | off (`--adapter`) |

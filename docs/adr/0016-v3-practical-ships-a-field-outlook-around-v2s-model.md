@@ -25,9 +25,10 @@ Model changes, gain in MAE over the model before [95 %]:
 
 Products:
 
-- Restart after a cut: +1.6 % [0.4, 2.9]. Restart after a re-sowing: −85 %.
-- Crop dates with a range, and a departure alert that is right 1.19 times [1.01, 1.36] as
-  often as chance with the shipped fit (1.26 with v2's).
+- Restart after a cut: +2.4 % [1.5, 3.5] (+1.6 % [0.4, 2.9] when decided). Restart after a re-sowing: −85 %.
+- Crop dates with a range, and a departure alert that is right 1.17 times [1.00, 1.34] as
+  often as chance with the shipped fit (1.24 with v2's method; 1.19 and 1.26 when
+  decided).
 
 ## Decision
 
@@ -54,3 +55,16 @@ Products:
   season none of the choices was made on.
 - Every product is scored apart from the LAI error, and a change to the model means
   scoring them again.
+
+## Amendment 2026-12-20: contexts as of the forecast date
+
+Every score above was first measured with contexts whose last scene had been judged by
+the scene after it (ADR-0005, amendment). Fit, backtest and products were run again
+without that, with the same rules, thresholds, features and crops (T18 in
+`docs/research/v3-experiments.md`). The figures for the 203 fields, the restart after a
+cut and the alert are the new ones; the rest, the failed candidates and the re-sowing
+restart, were not run again and stand as decided.
+
+No ship rule came out differently. Two results are weaker than when the user decided: the
+203 fields no longer gain significantly on every origin, and the alert's lift over chance
+only just excludes 1 (lower bound 1.004).

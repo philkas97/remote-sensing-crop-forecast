@@ -32,6 +32,7 @@ stehen außerdem je mit einer Zeile in der Tabelle unten, gemessen an v2 (Lauf
 | 4 | TiRex-2-Adapter, über die Kulturen geteilt ([T15](#t15--tirex-2-adapter-über-die-kulturen-geteilt)) | Macht ein auf den Fit-Saisonen trainierter Adapter die Saisonprognose besser als v2? | alle Termine +0,2 % [−0,2; 0,6], alte Termine +0,1 % [−0,4; 0,5]; 2024 **+1,4 %**, 2025 **−0,9 %** gesichert schlechter; keine Kultur gesichert schlechter | **verfehlt** (Merkmalsregel: kein gesicherter Gewinn); ausgeliefert bleibt TiRex-2 ohne Adapter |
 | 5 | Ackerbohnen und Erbsen unter den Codes ab 2023 ([T16](#endläufe-neue-codes-und-neue-felder)) | v2 neu gefittet auf der neuen Zuordnung (T17): wie v2? | alle Termine −0,00 % [−0,01; 0,00], alte Termine 0,00 % [−0,01; 0,01]; 12 Testprognosen der Hülsenfrüchte mehr | **erfüllt** (Datenregel); Basis für Zeile 6 |
 | 6 | 203 neue Felder im Fit ([T16](#endläufe-neue-codes-und-neue-felder)) | Hülsenfrüchte, Kartoffel und Raps nachgesammelt: nicht schlechter auf den alten Feldern? | alle Termine **+0,7 %** [0,1; 1,2], alte Termine **+0,6 %** [0,0; 1,1]; 2025 −0,7 % [−1,5; 0,2] (alte Termine **−0,9 %** gesichert schlechter); **Sommergetreide −2,2 %** [−4,7; −0,3] gesichert schlechter | **erfüllt** (Datenregel); **ausgeliefert** |
+| 7 | Zeile 6 ohne Wissen aus der Zukunft im Kontext ([T18](#t18--kontexte-nur-mit-dem-wissen-des-prognosetags-fehlerkorrektur)) | Fehlerkorrektur: Hält die Datenregel noch? | alle Termine +0,1 % [−0,4; 0,7], alte Termine **+0,7 %** [0,2; 1,2]; 2025 **−1,7 %** [−2,6; −0,9], Sommergetreide **−2,0 %** [−4,3; −0,2] | **erfüllt** (Datenregel); ersetzt Zeile 6 im Paket. Die Zeilen 1 bis 5 sind nicht neu gerechnet |
 
 ## T2 — Prognose von jedem Tag
 
@@ -1144,3 +1145,58 @@ Zahlen werden nur ersetzt, wenn der Fit `fields` seine Datenregel (ADR-0014: geg
 `data/asof/sites` und `data/asof/wheat`, nur die benannten Termine) nach
 `data/experiments/v3_final_asof/v1`, und `base` wird auf dessen Fenstern mit ihm
 gepaart. Entschieden wird damit nichts.
+
+### Ergebnis (2026-12-20)
+
+Das Leck war klein und half jedem Modell etwas. Alte Zahlen aus T16, neue aus
+`data/experiments/v3_final_asof/`, gleiche Fenster, gleiche Bootstraps. v2s ausgelieferter
+Fit auf den neuen Kontexten und v2s Methode neu gefittet unterscheiden sich nicht (alle
+Termine +0,07 % [−0,16; 0,32], alte −0,21 % [−0,45; 0,04]).
+
+| MAE-Gewinn | mit dem Fehler | ohne |
+|---|---|---|
+| ausgelieferter Fit gegen den verankerten Kalender, alle Termine (25 151) | 14,0 % [12,3; 15,5] | **13,4 %** [11,7; 15,0] |
+| … alte Termine (3428) | 15,0 % [13,4; 16,6] | **14,9 %** [13,2; 16,4] |
+| … 2024 / 2025 / 2026, alle Termine | 13,8 / 10,2 / 22,9 % | 13,1 / 9,8 / 22,3 % |
+| … gegen TiRex-2 ohne Anpassung / Persistenz, alle Termine | 31,6 % / 60,7 % | 32,5 % / 60,7 % |
+| … MAE / CRPS / Abdeckung, alle Termine | 0,572 / 0,461 / 0,846 | 0,576 / 0,465 / 0,847 |
+| … neue Felder (12 041) | 18,2 % [15,7; 20,7] | 17,6 % [15,0; 20,1] |
+| v2s Methode gegen den verankerten Kalender, alle Termine | 14,6 % [12,9; 16,1] | 14,4 % [12,8; 16,0] |
+| … alte Termine | 15,8 % [14,1; 17,4] | 15,5 % [13,9; 17,0] |
+| v2 gegen v1, 2021 Fenster der v1-Sites | 4,8 % [3,6; 5,9] | 4,4 % [3,4; 5,4] |
+| … CRPS | 5,0 % [3,9; 6,0] | 5,2 % [4,2; 6,1] |
+| **203 neue Felder gegen v2s Methode, alle Termine** | +0,7 % [0,1; 1,2] | **+0,1 %** [−0,4; 0,7] |
+| **… alte Termine** | +0,6 % [0,0; 1,1] | **+0,7 %** [0,2; 1,2] |
+| … 2025, alle Termine | −0,7 % [−1,5; 0,2] | **−1,7 %** [−2,6; −0,9] |
+| … Sommergetreide, alle Termine | −2,2 % [−4,7; −0,3] | −2,0 % [−4,3; −0,2] |
+
+| Produkte, ausgelieferter Fit | mit dem Fehler | ohne |
+|---|---|---|
+| Warnung: Präzision | 0,174 [0,140; 0,211] | 0,172 [0,139; 0,207] |
+| Warnung: Trefferquote | 0,476 [0,402; 0,556] | 0,494 [0,418; 0,572] |
+| Warnung: Vorlauf | 81 Tage [77; 83] | 81 Tage [77; 84] |
+| Warnung: Lift (v2s Methode) | 1,19 [1,01; 1,36] (1,26) | 1,17 [1,00; 1,34] (1,24) |
+| Ernte: MAE, Gewinn, Spanne hält | 8,1 Tage, +0,9 [0,7; 1,2], 0,82 | 8,1 Tage, +1,0 [0,7; 1,2], 0,82 |
+| Reife | 8,4 Tage, +0,6 [0,4; 0,9], 0,85 | 8,5 Tage, +0,6 [0,4; 0,9], 0,84 |
+| Höhepunkt | 14,2 Tage, +0,6 [0,3; 1,0], 0,85 | 14,2 Tage, +0,7 [0,4; 1,0], 0,85 |
+| Schnitt / Ernte gefunden | 28/36, 207/248 | 28/36, 207/248 |
+| Meldeverzug, davon Wolken | 11 Tage, 45 % | 11 Tage, 44 % |
+| Neustart nach Schnitt (1063 Fenster) | +1,6 % [0,4; 2,9] (v2s Fit) | **+2,4 %** [1,5; 3,5]; v2s Methode +1,4 % [0,4; 2,5] |
+
+Die Erkennung liest eine Saison einmal an ihrem Ende; dort fehlt keine spätere Szene,
+deshalb sind die Treffer gleich. Der Verzug ist Schritt für Schritt gelesen. Auf den
+benannten Terminen bringt der Neustart +0,7 % [−0,3; 1,8] (82 Fenster).
+
+**Urteil.** Keine Auslieferungsregel fällt anders aus: Die Datenregel (gepoolt nicht
+gesichert schlechter) hält auf allen und auf den alten Terminen, die Fähigkeitsregel für
+den Neustart nach einem Schnitt auch. Modell und Zahlen sind ersetzt. Schwächer als bei
+der Entscheidung: Der Gewinn der 203 Felder ist auf allen Terminen nicht mehr gesichert,
+2025 ist jetzt auf allen Terminen gesichert schlechter, und der Lift der Warnung liegt nur noch knapp
+über 1 (untere Grenze 1,004). Nicht neu gerechnet sind die Zeilen 1 bis 5 der Tabelle oben,
+der Neustart nach Neuansaat und die Wahl der Schwellen auf den Fit-Saisonen; sie tragen
+den Fehler noch.
+
+**Nachrechnen:** `data/experiments/v3_final_asof/run.sh` und `run2.sh`, die Argumente aus
+T16 mit `data/asof/…` statt `data/…`; v1: `crop_backtest.py --device mps --sites
+data/asof/sites data/asof/wheat`, danach `v3_compare_backtests.py v1/windows.csv
+base/windows.csv`.

@@ -110,7 +110,7 @@ class AlertSkill:
 #: reads them from there. It ships as a hint with these numbers next to it (user,
 #: 2026-12-19).
 SHIPPED_SKILL = AlertSkill(
-    precision=0.174, recall=0.476, lead_days=81, lift=1.19, seasons="2024-2026"
+    precision=0.172, recall=0.494, lead_days=81, lift=1.17, seasons="2024-2026"
 )
 
 
