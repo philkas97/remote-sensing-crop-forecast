@@ -18,9 +18,10 @@ Model changes, gain in MAE over the model before [95 %]:
 - A TiRex-2 adapter shared over the crops: +0.2 % [−0.2, 0.6]; 2025 worse. **Failed.**
 - A productivity index: year-to-year r 0.35 and 0.45 against a bar of 0.5. **Failed.**
 - Peas and field beans under their codes since 2023: 0.00 %. **Passed** as data.
-- 203 more fields in the fit: +0.7 % [0.1, 1.2] on all origins, +0.6 % [0.0, 1.1] on
-  the old ones. Spring cereals −2.2 % [−4.7, −0.3], 2025 −0.9 % [−1.8, −0.1] on the old
-  origins. **Passed** as data.
+- 203 more fields in the fit: +0.1 % [−0.4, 0.7] on all origins, +0.7 % [0.2, 1.2] on
+  the old ones. Spring cereals −2.0 % [−4.3, −0.2], 2025 −1.7 % [−2.6, −0.9].
+  **Passed** as data. (Before the as-of correction below: +0.7 % [0.1, 1.2] and +0.6 %
+  [0.0, 1.1].)
 
 Products:
 

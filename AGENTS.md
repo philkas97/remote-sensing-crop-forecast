@@ -177,10 +177,10 @@ contain HTTP calls or provider-specific field names. `indices.py` is pure — no
   climatology over both is the average of two crops never green at the same time.
   Measured over 13 crops and 25 151 held-out forecasts, one per 5-day step
   (`scripts/crop_backtest.py --score-all-origins`, seasons 2024-2026), the season
-  forecaster is 14 % [12, 16] better than the anchored calendar (each test season
+  forecaster is 13 % [12, 15] better than the anchored calendar (each test season
   significant on its own), 32 % better than zero-shot TiRex-2 and 61 % better than
   persistence; its 80 % band covers 85 %. On the 3428 forecasts from the three named
-  dates per crop: 15 % [13, 17]. A fixed TiRex-2 blend weight per
+  dates per crop: 15 % [13, 16]. A fixed TiRex-2 blend weight per
   date had gained only 1.6 %: the gain is in the *correction* (`forecast/correction.py`),
   which reads TiRex-2's two forecasts, the field's earlier seasons against their own
   crops' calendars and its last scenes. Its training rows must stay out of fold (each

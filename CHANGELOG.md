@@ -4,11 +4,12 @@
 
 v3 makes the forecast usable on any day and derives from it what people decide with. The
 season forecaster keeps v2's method and is fitted on 203 more fields. On v2's test
-fields it is 0.7 % [0.1, 1.2] more accurate than v2 on every forecast date (25 151
-forecasts) and 0.6 % [0.0, 1.1] on v2's three dates per crop (3428). Against the
-anchored crop calendar it gains 14 % [12, 16] on every date and 15 % [13, 17] on the old
-ones. v2 measured the same way gains 15 % [13, 16] and 16 % [14, 17]: the calendar is
-fitted on the new fields too and improved more than the forecast.
+fields it is as accurate as v2's method on every forecast date (+0.1 % [−0.4, 0.7],
+25 151 forecasts) and 0.7 % [0.2, 1.2] better on v2's three dates per crop (3428).
+Against the anchored crop calendar it gains 13 % [12, 15] on every date and 15 %
+[13, 16] on the old ones. v2's method measured the same way gains 14 % [13, 16] and 16 %
+[14, 17]: the calendar is fitted on the new fields too and improved more than the
+forecast.
 
 ### Shipped
 
@@ -26,8 +27,8 @@ fitted on the new fields too and improved more than the forecast.
 - **Scores on every forecast date**, not only three per crop
   (`crop_backtest.py --score-all-origins`, `docs/results/crop_season_all_origins.csv`).
 - **203 more fields in the fit**, drawn for peas and field beans, potato and rapeseed.
-  Spring cereals get significantly worse for them (−2.2 % [−4.7, −0.3]) and so does 2025
-  on the old dates (−0.9 % [−1.8, −0.1]). The three crops they were drawn for do not gain
+  2025 gets significantly worse for them (−1.7 % [−2.6, −0.9], old dates −0.9 %
+  [−1.8, −0.1]) and so do spring cereals (−2.0 % [−4.3, −0.2]). The three crops they were drawn for do not gain
   significantly. `--extra-sites` scores such fields apart
   (`docs/results/crop_season_new_fields.csv`).
 - **Peas and field beans under the registry's codes since 2023** (SNAR 211, 213, 214).
@@ -38,6 +39,12 @@ fitted on the new fields too and improved more than the forecast.
 
 ### Fixed
 
+- **No forecast is scored or fitted with a reading from after its date any more**
+  (ADR-0005). Whether the last scene before a forecast date was kept or struck as a haze
+  spike depended on the scene after it. This affected the fit and the scores of v1 and
+  v2 as well; the correction to 2.0.0's figures stands below that section's own. The app
+  now strikes spikes in the running season by the same rule. `scripts/rebuild_series.py`
+  rebuilds collected series from the pixel cache.
 - **The forecast map** takes its season from the crop's calendar, so maize, soybean,
   beet, potato and grassland keep their map after 1 August. It starts from the same last
   clear scene as the field forecast. After a detected cut or harvest there is no map, and

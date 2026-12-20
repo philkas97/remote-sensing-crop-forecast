@@ -88,27 +88,41 @@ can hold scenes from up to 3 days after the named date; no scored day is among t
 
 | model, all 13 crops pooled | MAE (LAI), every date | CRPS | 80 % band covers | MAE (LAI), named dates | CRPS | 80 % band covers |
 |---|---|---|---|---|---|---|
-| **Season forecaster** (anchored calendar + learned correction) | **0.57** | **0.46** | 85 % | **0.67** | **0.54** | 85 % |
-| Crop calendar, anchored at the field | 0.66 | 0.52 | 80 % | 0.79 | 0.62 | 79 % |
-| TiRex-2 on the departure from the calendar | 0.72 | 0.58 | 76 % | 0.86 | 0.69 | 74 % |
+| **Season forecaster** (anchored calendar + learned correction) | **0.58** | **0.46** | 85 % | **0.67** | **0.54** | 85 % |
+| Crop calendar, anchored at the field | 0.67 | 0.52 | 80 % | 0.79 | 0.62 | 79 % |
+| TiRex-2 on the departure from the calendar | 0.74 | 0.59 | 75 % | 0.88 | 0.70 | 74 % |
 | Crop calendar alone | 0.80 | 0.61 | 79 % | 0.90 | 0.68 | 80 % |
-| TiRex-2 zero-shot on the raw curve | 0.84 | 0.66 | 72 % | 1.05 | 0.83 | 70 % |
-| Persistence (last observation) | 1.45 | 1.45 | — | 1.75 | 1.75 | — |
+| TiRex-2 zero-shot on the raw curve | 0.85 | 0.68 | 71 % | 1.07 | 0.84 | 69 % |
+| Persistence (last observation) | 1.47 | 1.47 | — | 1.77 | 1.77 | — |
 
 Against the anchored crop calendar, the strongest baseline, the season forecaster is
-**14 % [12, 16] better on every date and 15 % [13, 17] on the named dates**. All
+**13 % [12, 15] better on every date and 15 % [13, 16] on the named dates**. All
 intervals are 95 %, from a paired bootstrap that resamples whole field-seasons. It is
 better in each test season on its own:
 
 | gain over the anchored calendar | every date | named dates |
 |---|---|---|
-| 2024 | +14 % [12, 16] | +13 % [10, 15] |
-| 2025 | +10 % [7, 13] | +13 % [10, 15] |
-| 2026 | +23 % [19, 26] | +25 % [21, 28] |
+| 2024 | +13 % [11, 15] | +12 % [10, 15] |
+| 2025 | +10 % [7, 12] | +13 % [10, 16] |
+| 2026 | +22 % [19, 26] | +24 % [21, 27] |
 
-On every date it is also 29 % [27, 31] better than the plain calendar, 32 % [30, 34]
+On every date it is also 28 % [26, 30] better than the plain calendar, 32 % [30, 35]
 better than zero-shot TiRex-2 and 61 % [59, 62] better than persistence. For sugar beet
-(+3 % [−7, 12]) and potato (+4 % [−7, 14]) the gain on every date is not significant.
+(+0.5 % [−10, 10]) and potato (+5 % [−8, 16]) the gain on every date is not significant.
+
+**What the backtest counts that the app does not serve.** The scores on every date
+ignore cuts and harvests. Of the 25 151 forecasts, 15.3 % were made after a detected
+harvest, where the app serves none, and 4.2 % after a detected cut, where the app
+restarts and the backtest does not (56 % of the grassland forecasts). On the named dates
+it is 3.8 % and 2.4 %.
+
+**Corrected on 2026-12-20.** Up to then the scores had a fault, in both earlier releases
+too: whether the last scene before a forecast date was kept or struck as a haze spike
+depended on the scene after it. Contexts now hold only what was known on the date. The
+model was refitted and scored again with no other change. The gain over the anchored
+calendar fell from 14.0 % to 13.4 % on every date and from 15.0 % to 14.9 % on the named
+ones. Figures from earlier releases and for what was tried and left out, below, were
+measured before the correction, unless a line says otherwise.
 
 **What changed in v3.** Two things in the data, none in the method:
 
@@ -116,18 +130,20 @@ better than zero-shot TiRex-2 and 61 % [59, 62] better than persistence. For sug
   since 2023, which the first two releases did not read. Their test site-years go from
   7 to 11. On the same forecasts this model is as good as v2's (0.00 % [−0.01, 0.00]).
 - **203 more fields in the fit**, drawn for peas and field beans, potato and rapeseed.
-  On the 479 fields above, the model is **0.7 % [0.1, 1.2] better** than without them on
-  every date and 0.6 % [0.0, 1.1] on the named ones. The gain is uneven: 2024 +1.5 %,
-  2026 +1.9 %, but 2025 −0.7 % [−1.5, 0.2] (named dates: −0.9 % [−1.8, −0.1]), and
-  **spring cereals are significantly worse, −2.2 % [−4.7, −0.3]**, about 0.01 LAI. The
-  crops the fields were drawn for did not gain significantly on every date: potato
-  −1.0 % [−5.1, 2.5], peas and field beans −1.2 % [−5.9, 1.7], rapeseed +2.2 %
-  [−0.3, 4.7].
+  On the 479 fields above, the model is as good as without them on every date (+0.1 %
+  [−0.4, 0.7]) and **0.7 % [0.2, 1.2] better** on the named ones. That is uneven: on
+  every date 2024 gains 1.1 % and 2026 2.2 %, but **2025 is significantly worse, −1.7 %
+  [−2.6, −0.9]**, and so are **spring cereals, −2.0 % [−4.3, −0.2]**, about 0.01 LAI.
+  The crops the fields were drawn for did not gain significantly: potato +0.6 %
+  [−2.9, 4.1], peas and field beans +0.8 % [−4.0, 4.1], rapeseed +0.6 % [−1.6, 2.8].
+  The fields ship because the rule for data asks that the pooled result is not
+  significantly worse.
 
-The gain over the anchored calendar is smaller than v2's 16 % although the forecast is
-slightly more accurate: the calendar is fitted on the new fields too, and improved more.
+The gain over the anchored calendar is smaller than v2's method reaches without the new
+fields (14 % [13, 16] on every date, 16 % [14, 17] on the named ones), although the
+forecast is no worse: the calendar is fitted on the new fields too, and improved more.
 The new fields are scored apart: on their own 12 041 forecasts (197 fields, 554
-field-seasons) the forecaster is 18 % [16, 21] better than the anchored calendar. All
+field-seasons) the forecaster is 18 % [15, 20] better than the anchored calendar. All
 changes: [CHANGELOG.md](CHANGELOG.md).
 
 The anchored calendar already does most of the work. The correction on top of it is
@@ -147,51 +163,51 @@ usually does. Crosses: what happened.*
 
 | crop | forecast date → season end | n | season forecaster | calendar, anchored | gain [95 %] | TiRex-2 zero-shot | persistence | 80 % band covers |
 |---|---|---|---|---|---|---|---|---|
-| Winter rye & triticale | 15.4. → 31.7. | 50 | **0.57** | 0.66 | **+14 % [+2, +26]** | 0.86 | 1.15 | 87 % |
-|  | 15.5. → 31.7. | 50 | **0.37** | 0.44 | **+16 % [+3, +28]** | 0.58 | 1.60 | 88 % |
-|  | 15.6. → 31.7. | 50 | **0.23** | 0.29 | **+19 % [+7, +31]** | 0.47 | 1.26 | 86 % |
-| Winter barley | 15.4. → 15.7. | 74 | **0.76** | 0.82 | +7 % [−1, +16] | 1.32 | 1.89 | 82 % |
-|  | 15.5. → 15.7. | 74 | **0.58** | 0.62 | +7 % [−1, +15] | 1.16 | 2.65 | 77 % |
-|  | 15.6. → 15.7. | 74 | **0.26** | 0.36 | **+28 % [+19, +37]** | 0.60 | 1.39 | 83 % |
-| Sunflower & oil pumpkin | 1.6. → 15.9. | 52 | **0.66** | 0.72 | **+7 % [+1, +13]** | 0.92 | 1.05 | 89 % |
-|  | 1.7. → 15.9. | 52 | **0.58** | 0.69 | **+16 % [+7, +24]** | 0.71 | 1.15 | 91 % |
-|  | 1.8. → 15.9. | 52 | **0.45** | 0.51 | **+12 % [+4, +20]** | 0.55 | 1.01 | 92 % |
-| Winter wheat | 15.4. → 31.7. | 359 | **0.68** | 0.90 | **+24 % [+20, +28]** | 1.17 | 1.56 | 85 % |
-|  | 15.5. → 31.7. | 359 | **0.53** | 0.72 | **+28 % [+23, +32]** | 0.81 | 1.83 | 84 % |
-|  | 15.6. → 31.7. | 359 | **0.28** | 0.37 | **+24 % [+20, +27]** | 0.85 | 2.19 | 86 % |
-| Spring cereals | 1.5. → 15.8. | 40 | **0.67** | 0.81 | **+17 % [+9, +26]** | 1.03 | 1.25 | 83 % |
-|  | 1.6. → 15.8. | 40 | **0.45** | 0.59 | **+23 % [+16, +30]** | 0.64 | 1.78 | 84 % |
-|  | 1.7. → 15.8. | 40 | **0.34** | 0.37 | +9 % [−1, +19] | 0.62 | 1.49 | 84 % |
-| Potato | 1.6. → 15.9. | 18 | **0.83** | 0.93 | **+11 % [+2, +22]** | 0.94 | 1.50 | 79 % |
-|  | 1.7. → 15.9. | 18 | 0.63 | 0.71 | +11 % [−2, +25] | **0.61** | 1.37 | 88 % |
-|  | 1.8. → 15.9. | 18 | 0.42 | **0.38** | −11 % [−31, +9] | 0.50 | 1.23 | 84 % |
-| Peas & field beans | 1.5. → 15.8. | 11 | **0.72** | 0.81 | +11 % [−1, +25] | 0.86 | 1.49 | 83 % |
-|  | 1.6. → 15.8. | 11 | **0.77** | 0.90 | **+14 % [+7, +24]** | 0.82 | 1.72 | 79 % |
-|  | 1.7. → 15.8. | 11 | **0.58** | 0.66 | **+13 % [+6, +22]** | 0.70 | 1.23 | 79 % |
-| Winter rapeseed | 15.3. → 15.7. | 29 | **0.82** | 0.88 | +6 % [−4, +17] | 1.78 | 1.88 | 86 % |
-|  | 15.4. → 15.7. | 29 | **0.72** | 0.82 | **+12 % [+0, +24]** | 1.19 | 1.56 | 90 % |
-|  | 15.5. → 15.7. | 29 | **0.65** | 0.72 | +10 % [−5, +23] | 1.10 | 2.04 | 85 % |
-| Soybean | 1.6. → 30.9. | 97 | **0.86** | 0.91 | **+6 % [+2, +10]** | 1.40 | 1.61 | 83 % |
-|  | 1.7. → 30.9. | 97 | **0.86** | 0.94 | **+8 % [+3, +13]** | 1.26 | 1.68 | 90 % |
-|  | 1.8. → 30.9. | 97 | **0.69** | 0.79 | **+13 % [+7, +19]** | 0.96 | 2.13 | 88 % |
-| Grain maize | 1.6. → 30.9. | 217 | **0.93** | 1.06 | **+12 % [+9, +16]** | 1.52 | 2.02 | 78 % |
-|  | 1.7. → 30.9. | 217 | **0.86** | 1.01 | **+14 % [+10, +19]** | 1.10 | 1.60 | 83 % |
-|  | 1.8. → 30.9. | 217 | **0.67** | 0.78 | **+13 % [+9, +18]** | 0.80 | 1.79 | 88 % |
-| Silage maize | 1.6. → 15.9. | 87 | **0.96** | 1.04 | **+8 % [+2, +14]** | 1.73 | 2.50 | 85 % |
-|  | 1.7. → 15.9. | 87 | **0.95** | 1.07 | **+11 % [+3, +20]** | 1.65 | 2.15 | 88 % |
-|  | 1.8. → 15.9. | 87 | **0.83** | 0.97 | **+15 % [+7, +22]** | 0.99 | 1.32 | 92 % |
-| Grassland & clover grass | 1.5. → 30.9. | 65 | **1.06** | 1.13 | **+6 % [+1, +12]** | 1.21 | 1.93 | 82 % |
-|  | 15.6. → 30.9. | 65 | **0.95** | 1.06 | **+10 % [+3, +17]** | 1.10 | 1.54 | 83 % |
-|  | 1.8. → 30.9. | 64 | **0.83** | 0.89 | **+7 % [+1, +13]** | 0.98 | 1.04 | 84 % |
-| Sugar beet | 1.6. → 15.10. | 44 | **1.18** | 1.22 | +4 % [−3, +11] | 1.81 | 2.21 | 78 % |
-|  | 1.7. → 15.10. | 44 | **0.99** | 1.12 | +11 % [−2, +24] | 1.50 | 1.46 | 85 % |
-|  | 1.8. → 15.10. | 44 | **0.87** | 1.00 | **+12 % [+1, +24]** | 0.95 | 1.38 | 84 % |
+| Winter rye & triticale | 15.4. → 31.7. | 50 | **0.56** | 0.66 | **+15 % [+3, +27]** | 0.86 | 1.15 | 87 % |
+|  | 15.5. → 31.7. | 50 | **0.37** | 0.44 | **+17 % [+3, +30]** | 0.59 | 1.63 | 87 % |
+|  | 15.6. → 31.7. | 50 | **0.23** | 0.29 | **+21 % [+8, +33]** | 0.47 | 1.26 | 87 % |
+| Winter barley | 15.4. → 15.7. | 74 | **0.77** | 0.82 | +6 % [−3, +14] | 1.32 | 1.89 | 82 % |
+|  | 15.5. → 15.7. | 74 | **0.59** | 0.63 | +7 % [−1, +15] | 1.28 | 2.64 | 78 % |
+|  | 15.6. → 15.7. | 74 | **0.26** | 0.36 | **+26 % [+17, +36]** | 0.60 | 1.41 | 81 % |
+| Sunflower & oil pumpkin | 1.6. → 15.9. | 52 | **0.66** | 0.72 | **+8 % [+2, +14]** | 0.96 | 1.09 | 88 % |
+|  | 1.7. → 15.9. | 52 | **0.58** | 0.69 | **+16 % [+7, +25]** | 0.70 | 1.13 | 92 % |
+|  | 1.8. → 15.9. | 52 | **0.45** | 0.51 | **+12 % [+3, +20]** | 0.69 | 1.16 | 93 % |
+| Winter wheat | 15.4. → 31.7. | 359 | **0.68** | 0.90 | **+25 % [+20, +29]** | 1.16 | 1.56 | 85 % |
+|  | 15.5. → 31.7. | 359 | **0.52** | 0.72 | **+28 % [+23, +33]** | 0.82 | 1.83 | 85 % |
+|  | 15.6. → 31.7. | 359 | **0.28** | 0.37 | **+24 % [+20, +28]** | 0.86 | 2.18 | 86 % |
+| Spring cereals | 1.5. → 15.8. | 40 | **0.66** | 0.81 | **+18 % [+8, +27]** | 1.03 | 1.25 | 84 % |
+|  | 1.6. → 15.8. | 40 | **0.46** | 0.59 | **+22 % [+15, +30]** | 0.64 | 1.81 | 85 % |
+|  | 1.7. → 15.8. | 40 | **0.35** | 0.37 | +7 % [−3, +18] | 0.61 | 1.53 | 82 % |
+| Potato | 1.6. → 15.9. | 18 | **0.84** | 0.93 | **+10 % [+1, +21]** | 0.94 | 1.50 | 81 % |
+|  | 1.7. → 15.9. | 18 | **0.64** | 0.71 | +9 % [−6, +25] | 0.80 | 1.38 | 91 % |
+|  | 1.8. → 15.9. | 18 | 0.43 | **0.38** | −13 % [−33, +7] | 0.52 | 1.24 | 85 % |
+| Peas & field beans | 1.5. → 15.8. | 11 | **0.72** | 0.81 | +11 % [−3, +26] | 0.86 | 1.49 | 81 % |
+|  | 1.6. → 15.8. | 11 | **0.77** | 0.90 | **+15 % [+8, +24]** | 0.81 | 1.72 | 74 % |
+|  | 1.7. → 15.8. | 11 | **0.57** | 0.66 | **+14 % [+6, +25]** | 0.70 | 1.23 | 80 % |
+| Winter rapeseed | 15.3. → 15.7. | 29 | **0.82** | 0.88 | +7 % [−4, +18] | 1.78 | 1.95 | 85 % |
+|  | 15.4. → 15.7. | 29 | **0.74** | 0.82 | +10 % [−2, +23] | 1.27 | 1.64 | 88 % |
+|  | 15.5. → 15.7. | 29 | **0.65** | 0.72 | +10 % [−4, +24] | 1.32 | 2.22 | 84 % |
+| Soybean | 1.6. → 30.9. | 97 | **0.86** | 0.91 | **+6 % [+2, +10]** | 1.40 | 1.61 | 85 % |
+|  | 1.7. → 30.9. | 97 | **0.87** | 0.94 | **+7 % [+2, +12]** | 1.27 | 1.68 | 91 % |
+|  | 1.8. → 30.9. | 97 | **0.69** | 0.78 | **+12 % [+6, +18]** | 1.03 | 2.19 | 90 % |
+| Grain maize | 1.6. → 30.9. | 217 | **0.93** | 1.06 | **+12 % [+8, +16]** | 1.52 | 2.02 | 77 % |
+|  | 1.7. → 30.9. | 217 | **0.86** | 1.01 | **+14 % [+9, +19]** | 1.10 | 1.61 | 83 % |
+|  | 1.8. → 30.9. | 217 | **0.69** | 0.78 | **+12 % [+7, +16]** | 0.81 | 1.82 | 87 % |
+| Silage maize | 1.6. → 15.9. | 87 | **0.95** | 1.04 | **+8 % [+3, +14]** | 1.73 | 2.46 | 85 % |
+|  | 1.7. → 15.9. | 87 | **0.94** | 1.07 | **+12 % [+4, +20]** | 1.67 | 2.17 | 89 % |
+|  | 1.8. → 15.9. | 87 | **0.83** | 0.98 | **+15 % [+7, +23]** | 1.06 | 1.36 | 92 % |
+| Grassland & clover grass | 1.5. → 30.9. | 65 | **1.06** | 1.13 | **+6 % [+1, +11]** | 1.23 | 1.92 | 84 % |
+|  | 15.6. → 30.9. | 65 | **0.95** | 1.06 | **+10 % [+3, +18]** | 1.09 | 1.51 | 83 % |
+|  | 1.8. → 30.9. | 64 | **0.83** | 0.90 | **+8 % [+1, +14]** | 0.99 | 1.10 | 83 % |
+| Sugar beet | 1.6. → 15.10. | 44 | **1.19** | 1.22 | +3 % [−4, +10] | 1.81 | 2.21 | 80 % |
+|  | 1.7. → 15.10. | 44 | **1.00** | 1.12 | +10 % [−4, +23] | 1.48 | 1.69 | 87 % |
+|  | 1.8. → 15.10. | 44 | **0.90** | 1.00 | +10 % [−2, +21] | 0.99 | 1.56 | 85 % |
 
 Mean absolute error of leaf area index (m² leaf per m² ground; a closed canopy is
 4–6) from each forecast date to the crop's season end, n site-years per date; the
 best value in each row is bold, as is a gain over the anchored calendar whose
 interval excludes zero. Every date is its own question — the horizons differ in
-length and in the part of the cycle they cross — so they are not averaged. 29 of the
+length and in the part of the cycle they cross — so they are not averaged. 27 of the
 39 dates are significantly better than the anchored calendar, none significantly
 worse. Peas and field beans have 11 test site-years per date: read their intervals
 as rough. CRPS, every date, the new fields and all pairings:
@@ -269,22 +285,23 @@ and a beet canopy that peaked and fell weeks early. Drawn by
 - **Sugar beet is still the hardest crop.** Beet keeps its canopy until a harvest
   that can fall anywhere from September to November, so its calendar is a poor
   reference. The forecaster has been better than zero-shot TiRex-2 on it since v2
-  (0.99 / 0.87 against 1.50 / 0.95 in July and August, 44 site-years each), but its
+  (1.00 / 0.90 against 1.48 / 0.99 in July and August, 44 site-years each), but its
   errors are the largest, and over every date it is not significantly better than the
   calendar.
 - **Small crops have small samples.** Peas and field beans have 11 test site-years per
   date, potato 18, rapeseed 29. The new fields raised what the model learns from, not
-  this count. On the new fields themselves potato gains 7 % [2, 13] and peas and field
-  beans 9 % [7, 12] over the anchored calendar.
-- **Some dates do not gain.** Potato on 1 August sits below zero (−11 % [−31, +9],
-  n = 18), though not significantly. Nine others gain with an interval that still
-  reaches zero, among them barley in April and May and sugar beet in June and July.
-- **The new fields did not help everyone.** Spring cereals are 2.2 % worse for them, and
-  2025 gained nothing (see above).
+  this count. On the new fields themselves potato gains 7 % [1, 13] and peas and field
+  beans 9 % [6, 12] over the anchored calendar.
+- **Some dates do not gain.** Potato on 1 August sits below zero (−13 % [−33, +7],
+  n = 18), though not significantly. Eleven others gain with an interval that still
+  reaches zero, among them rapeseed and sugar beet on all three dates and barley in April and May.
+- **The new fields did not help everyone.** Spring cereals are 2.0 % worse for them and
+  2025 is 1.7 % worse (see above).
 - **Some bands are too wide.** Calibrated per crop on the fit seasons and meant to hold
-  80 %, the band holds 92 % for sunflower and 87–88 % for silage maize, soybean,
-  rapeseed and rye on the test seasons. Six of 13 crops stay within 75–85 %; wheat and
-  sugar beet miss it by less than a point. The narrowest dates are barley on 15 May (77 %) and maize and beet on 1 June (78 %).
+  80 %, the band holds 92 % for sunflower and 87–89 % for silage maize, soybean,
+  rapeseed, rye and potato on the test seasons. Four of 13 crops stay within 75–85 %;
+  wheat and spring cereals miss it by less than a point. The narrowest dates are peas and
+  field beans on 1 June (74 %), maize on 1 June (77 %) and barley on 15 May (78 %).
 - **The test seasons ripened early.** 2024–2026 senesced earlier than the 2019–2023
   calendar expects, and the correction reads that from the fields' last scenes; part
   of its gain is that shift, which a calendar refitted on more seasons would partly
@@ -394,7 +411,7 @@ a new *capability* ships if nothing gets significantly worse.
 | **Harvest range from the 20/80 % edges**, chosen out of fold on the fit seasons | holds 84 % instead of 68 % with v2's fit, 82 % with the shipped one | shipped |
 | A TiRex-2 fine-tune: one small adapter shared by all crops | +0.2 % [−0.2, 0.6]; 2024 +1.4 %, 2025 −0.9 % | off (`--adapter`) |
 | **Peas and field beans under the registry's codes since 2023** | 0.00 % [−0.01, 0.00] on the same forecasts | shipped (data) |
-| **203 more fields** for peas and field beans, potato and rapeseed | **+0.7 % [0.1, 1.2]** on every date, +0.6 % [0.0, 1.1] on the old dates; 2025 −0.7 %, spring cereals −2.2 % [−4.7, −0.3] | shipped (data) |
+| **203 more fields** for peas and field beans, potato and rapeseed | +0.1 % [−0.4, 0.7] on every date, **+0.7 % [0.2, 1.2]** on the old dates; 2025 **−1.7 % [−2.6, −0.9]**, spring cereals −2.0 % [−4.3, −0.2] (corrected scores) | shipped (data) |
 | A productivity index (absorbed radiation) against the official yields | year-to-year r = 0.35 for winter wheat, 0.45 for grain maize; 0.5 was the bar set beforehand | dropped |
 | Sentinel-1 radar for event detection | not built: clouds cause 44 % of the delay, the bar was half | — |
 
