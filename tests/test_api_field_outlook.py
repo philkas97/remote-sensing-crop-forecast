@@ -20,17 +20,19 @@ from remote_sensing_crop_forecast.api import app as app_module
 from remote_sensing_crop_forecast.api.app import create_app
 from remote_sensing_crop_forecast.api.precomputed import KnownField, run_precompute
 from remote_sensing_crop_forecast.api.schemas import ForecastRequest
-from remote_sensing_crop_forecast.config import settings
+from remote_sensing_crop_forecast.config import Settings, settings
 
 SOYBEAN = "308"
 
 
 @pytest.fixture
 def soybean(monkeypatch, tmp_path):
-    """The soybean calendar, no TiRex-2, and an outlook file that does not exist yet."""
+    """The soybean calendar, no TiRex-2, an outlook file that does not exist yet, and the
+    departure alert switched on (v3 ships it off; these tests are of the alert itself)."""
     monkeypatch.setattr(app_module, "_season_model", _soy_model)
     monkeypatch.setattr(app_module, "_tirex", _no_tirex)
     monkeypatch.setattr(settings, "outlook_file", tmp_path / "outlooks.json")
+    monkeypatch.setattr(settings, "departure_alert", True)
     return tmp_path / "outlooks.json"
 
 
@@ -237,3 +239,38 @@ def test_the_precompute_keeps_the_first_scored_date(soybean):
 
     assert served["precomputed_at"] is not None
     assert served["scored_from"] == "2024-06-01" and served["alert"] is None
+
+
+def test_the_departure_alert_is_off_unless_switched_on(monkeypatch):
+    monkeypatch.delenv("RSCF_DEPARTURE_ALERT", raising=False)
+
+    assert Settings(_env_file=None).departure_alert is False
+
+
+def test_with_the_alert_off_a_field_below_its_band_gets_no_alert_and_no_word_of_one(
+    soybean, monkeypatch
+):
+    stall = {"2024-07-04": 2.6, "2024-07-09": 2.5, "2024-07-14": 2.5}
+    request = _request("2024-07-14", stall)
+    assert _post(request)["alert"]["active"] is True
+    monkeypatch.setattr(settings, "departure_alert", False)
+
+    body = _post(request)
+
+    assert body["alert"] is None
+    assert body["crop_dates"]  # the rest of the outlook is served as before
+    early = _post(_request("2024-05-10"))
+    assert early["scored_from"] == "2024-06-01" and "no hint" not in early["note"]
+
+
+def test_with_the_alert_off_a_precomputed_alert_is_not_served(soybean, monkeypatch):
+    stall = {"2024-07-04": 2.6, "2024-07-09": 2.5, "2024-07-14": 2.5}
+    request = _request("2024-07-14", stall)
+    field = KnownField(name="soy", parcel_id="AT-308", lat=48.2, lon=16.7, snar_code=SOYBEAN)
+    run_precompute([field], soybean, request_for=lambda _: request, now=datetime.now(UTC))
+    monkeypatch.setattr(settings, "departure_alert", False)
+
+    served = _post(request)
+
+    assert served["precomputed_at"] is not None
+    assert served["alert"] is None

@@ -16,8 +16,7 @@ how its crop will develop until harvest, for thirteen crops, with
   against the crop's own calendar, zero-shot TiRex-2 and persistence.
 - **A field outlook on top of it**: management events seen in the curve (a cut
   restarts the forecast, a harvest ends it), expected dates for peak, maturity and
-  harvest with a range in days, and a hint when a field runs below its forecast. Each
-  comes with its own [measured skill](#the-field-outlook).
+  harvest with a range in days. Each comes with its own [measured skill](#the-field-outlook).
 - **A forecast map** of which parts of a field will fall behind the rest, with a
   forecast for every 10 m pixel. [How good it is](#the-forecast-map) was measured on
   wheat sites only.
@@ -258,8 +257,9 @@ without a verdict per case. Nearly half are marked low-confidence, because the c
 does not say what happened.
 
 <!-- The README describes the departure alert here only. The numbers also live in
-     departure.SHIPPED_SKILL, which the API sends with every alert. -->
-**Departure alert: a hint, not a warning to act on.** It comes on when three clear
+     departure.SHIPPED_SKILL, which the API sends with every alert when it is on. -->
+**Departure alert: off in v3.** It is in the code but not served: `RSCF_DEPARTURE_ALERT=true`
+switches it on for the API, the web app and the weekly precompute. It comes on when three clear
 observations in a row lie below the 30 % edge of the forecast made before them. On 1114
 field-seasons of 2024–2026:
 
@@ -270,7 +270,8 @@ field-seasons of 2024–2026:
 It caught just under half of the seasons that ended in the lowest tenth of their crop,
 but five of six alerts were for a season that did not, and it was barely better than
 picking fields at random. In 2025 it was worse (precision 0.05, with 6 % bad seasons). Use it to choose where to
-look first. The web app and the API show it as a hint, with these numbers.
+look first, if at all. Switched on, the web app and the API show it as a hint, with these
+numbers.
 
 ### The forecast map
 

@@ -41,7 +41,8 @@ Products:
 - Only a cut restarts a forecast, a harvest ends it. Re-sowings and unexplained drops
   are flags.
 - The departure alert ships as a hint, with its numbers next to it, by the user's
-  decision of 2026-12-19.
+  decision of 2026-12-19. **Switched off by default since 2026-12-21** (see the
+  amendment below).
 - What failed stays in the code switched off (`--all-origins`, `--band-by-lead`,
   `--adapter`) or is dropped (the index). None is re-decided on 2024–2026.
 
@@ -68,3 +69,13 @@ restart, were not run again and stand as decided.
 No ship rule came out differently. Two results are weaker than when the user decided: the
 203 fields no longer gain significantly on every origin, and the alert's lift over chance
 only just excludes 1 (lower bound 1.004).
+
+## Amendment 2026-12-21: the departure alert is off
+
+On the corrected contexts the alert was right for 17 of 100 flagged field-seasons, where
+15 of 100 picked at random would have ended in the lowest tenth of their crop (lift 1.17
+[1.004, 1.34]). The user decided on 2026-12-21 that v3 does not serve it. Its code, its
+rule and its scores stay: `settings.departure_alert` (`RSCF_DEPARTURE_ALERT=true`) switches
+it on for the API, the web app and the weekly precompute, and `OutlookSettings` keeps it on
+for the backtests. With it off the response's `alert` is `null`, also for an outlook the
+precompute computed while it was on, and no note mentions it.

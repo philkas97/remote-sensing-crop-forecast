@@ -99,6 +99,8 @@ class OutlookSettings:
     read off the forecast to the season end.
     `act_on_events` off reads and lists the events but forecasts as v2 did, as if
     nothing had happened: the base the restart is scored against (v3 T7).
+    `departure_alert` off skips the alert (`FieldOutlook.alert` stays `None`); the API
+    turns it off unless `settings.departure_alert` asks for it.
     """
 
     metric: str = "lai"
@@ -106,6 +108,7 @@ class OutlookSettings:
     horizon: int | None = None
     max_horizon: int = 48
     act_on_events: bool = True
+    departure_alert: bool = True
     alert: AlertRule = field(default_factory=AlertRule)
 
 
@@ -200,7 +203,11 @@ def field_outlook(
             f"the forecast dates lie outside the {profile.calendar.label.lower()} season, "
             "where its calendar has no data"
         )
-    if settings.metric != EVENT_TARGET or outlook.scored_from is not None:
+    if (
+        not settings.departure_alert
+        or settings.metric != EVENT_TARGET
+        or outlook.scored_from is not None
+    ):
         return outlook
     step = timedelta(days=settings.step_days)
     first_scored = profile.calendar.first_scored_origin(dates[-1])

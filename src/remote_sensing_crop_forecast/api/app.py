@@ -693,6 +693,7 @@ def _live_outlook(
                 step_days=request.freq_days,
                 horizon=request.horizon or None,
                 max_horizon=MAX_HORIZON,
+                departure_alert=settings.departure_alert,
             ),
             tirex=tirex,
         )
@@ -852,7 +853,7 @@ def _season_response(
         )
     if outlook.scored_from is not None:
         note += _early_note(label, outlook.scored_from)
-        if request.metric == CORRECTION_TARGET:
+        if request.metric == CORRECTION_TARGET and settings.departure_alert:
             note += " There is no hint whether the field runs below its forecast until then."
     note += _event_note(outlook)
     season_end = date(grid_dates[-1].year, *profile.calendar.horizon_end)
@@ -913,7 +914,13 @@ def _season_response(
             )
             for crop_date in outlook.crop_dates
         ],
-        alert=None if outlook.alert is None else _alert_response(outlook.alert),
+        # Off unless switched on (`settings.departure_alert`), also for an outlook the
+        # weekly precompute computed while it was on.
+        alert=(
+            _alert_response(outlook.alert)
+            if outlook.alert is not None and settings.departure_alert
+            else None
+        ),
         season_ended=None if harvest is None else harvest.occurred,
         scored_from=outlook.scored_from,
         note=note,

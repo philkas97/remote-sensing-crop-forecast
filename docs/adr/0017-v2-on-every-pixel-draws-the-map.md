@@ -1,9 +1,8 @@
 # ADR-0017: The shipped v2 model, run on every pixel, draws the forecast map
 
-Status: accepted — 2026-12-19 (decided by the user after P8). **Open again since
-2026-12-20:** the comparison behind the decision did not hold on corrected curves, and the
-user is asked again (see "The comparison turned"). Until then the map runs as described
-here. Replaces, for the map, the split of [ADR-0013](0013-pixels-are-the-unit.md) into
+Status: accepted — 2026-12-19 (decided by the user after P8), confirmed 2026-12-21 after
+the comparison behind it did not hold on corrected curves (see "The comparison turned").
+Replaces, for the map, the split of [ADR-0013](0013-pixels-are-the-unit.md) into
 field forecast and deviation forecast. The rest of ADR-0013 stands.
 
 ## Context
@@ -76,10 +75,12 @@ split is better:
   context, refitted reference and field forecast). Which of them moved which figure is not
   known.
 
-**Open, for the user:** whether v2 per pixel keeps drawing the map or the split does. The
-map's code has not changed. v2 per pixel needs no second model; the split needs TiRex-2 once
-per field instead of once per pixel, but its deviation model has not been fitted on all
-seasons and the packaged model has no such part.
+**Decided again by the user, 2026-12-21: v2 per pixel keeps drawing the map in v3.** Neither
+method is significantly better over all cases, v2 per pixel is significantly better on the
+most common crop late in its season, and it is built, wired into the app and tested. The
+split would need its deviation model fitted on all seasons, packaged and checked again; it
+needs TiRex-2 once per field instead of once per pixel. It stays the candidate for a later
+release, above all for grain maize and winter barley, where it is better at the pattern.
 
 ## Consequences
 

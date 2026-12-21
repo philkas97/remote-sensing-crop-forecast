@@ -69,7 +69,9 @@ def _no_site(lat, lon, first_year, last_year):
     raise ValueError("no site data in tests")
 
 
-def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed):
+def test_the_precompute_writes_a_versioned_outlook_per_field(stubbed, monkeypatch):
+    # The alert is off in v3; switched on, its fields are in the format.
+    monkeypatch.setattr(settings, "departure_alert", True)
     entries = run_precompute([FIELD], stubbed, request_for=_request_for, now=NOW)
 
     raw = json.loads(stubbed.read_text())

@@ -260,7 +260,8 @@ class ForecastResponse(BaseModel):
         description="The departure alert (season forecast of LAI): a hint that the field "
         "runs below its forecast, not a warning to act on. Comes with its precision, "
         "recall and lift on the test seasons; `null` where there is none, as before "
-        "`scored_from`.",
+        "`scored_from`. Off by default (`RSCF_DEPARTURE_ALERT`): it picked fields that "
+        "end badly little more often than chance, so v3 does not serve it.",
     )
     scored_from: date | None = Field(
         default=None,

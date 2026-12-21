@@ -21,9 +21,10 @@ forecast.
   - *Crop dates* for peak, maturity and harvest, each with a range: 0.6 to 1.0 days
     closer than the calendar (harvest 8.1 days off against 9.0). The harvest range holds
     82 % of the dates after a wider choice on the fit seasons.
-  - *Departure alert*, **a hint, not a warning to act on**: precision 0.17 [0.14, 0.21],
-    recall 0.49 [0.42, 0.57], 81 days before the season end, 1.17 times as often right as
-    picking fields at random [1.00, 1.34].
+  - *Departure alert*, **off by default** (`RSCF_DEPARTURE_ALERT=true` switches it on,
+    ADR-0016): precision 0.17 [0.14, 0.21], recall 0.49 [0.42, 0.57], 81 days before the
+    season end, but only 1.17 times as often right as picking fields at random
+    [1.00, 1.34].
 - **Forecast map** (`/api/forecast-map`, `forecast/pixel_map.py`, ADR-0013, ADR-0017): a
   season forecast for every interior 10 m pixel of a field, from the pixel's own curve since
   2018, coloured by its distance from the mean of the pixel forecasts. A click shows the

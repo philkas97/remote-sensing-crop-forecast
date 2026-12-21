@@ -116,9 +116,10 @@ under the chart, with the day it stands on. Management events the rules read in 
 rules on it; after a cut the forecast has restarted from the new level, after a harvest
 there is none and the note says the season has ended; a re-sowing or an unexplained drop
 is only flagged, with the advice to check the field. Expected dates for peak, maturity
-and harvest are drawn as bars over their range. A grey tint marks the chart from
-the day the field fell below its forecast (the departure alert). It is a hint where to
-look first, not a warning, and the server's note says how often such a hint is right. How good each of these is:
+and harvest are drawn as bars over their range. With the departure alert
+switched on (`RSCF_DEPARTURE_ALERT=true`, off in v3), a grey tint marks the chart from the
+day the field fell below its forecast. It is a hint where to look first, not a warning, and
+the server's note says how often such a hint is right. How good each of these is:
 [README, the field outlook](../README.md#the-field-outlook).
 
 **The forecast map** follows a forecast of the field mean of LAI, in the background: the

@@ -25,9 +25,10 @@ die Zahlen der Wiederholung.** Die alten stehen daneben.
   Winterweizen ist über alle Termine kein Unterschied gesichert, weder beim Muster
   (−0,9 % [−4,0; 1,8]) noch beim Niveau (−0,6 % [−2,5; 1,2]). **Am 15. Juni bleibt v2 je
   Pixel beim Weizen gesichert besser**, beim Niveau um 7,4 % und beim Muster um 8,8 %.
-- **Offen: wer die Karte rechnet.** Der Nutzer hat am 2026-12-19 v2 je Pixel gewählt, weil
-  es das Muster besser traf. Dieser Grund hält über alle Fälle nicht mehr. Die Karte rechnet weiter mit v2
-  je Pixel, bis er neu entschieden hat (ADR-0017).
+- **Wer die Karte rechnet: weiter v2 je Pixel.** Am 2026-12-19 fiel die Wahl auf v2 je
+  Pixel, weil es das Muster besser traf. Dieser Grund hält über alle Fälle nicht mehr. Am
+  2026-12-21 wurde neu entschieden: v2 je Pixel bleibt für v3, weil keine Methode gesichert
+  besser ist und v2 je Pixel eingebaut und geprüft ist (ADR-0017).
 - Überanpassung an einzelne Felder ist nicht zu sehen: Auf Feldern, die das
   Abweichungsmodell nie sah, bleiben +14,2 % [12,6; 15,8] gegen die Zonenkarte.
 - Gerechnet wurde nur auf 117 Weizen-Sites. Kulturen unter 10 Testfeldern sind
@@ -288,9 +289,10 @@ besser, in keiner Saison gesichert schlechter.
 
 Die Karte rechnet das ausgelieferte Saisonmodell auf der eigenen Kurve jedes Pixels
 (ADR-0017). So hat es der Nutzer am 2026-12-19 nach den Zahlen von P8 entschieden. P8c hielt
-vor dem Lauf fest: Ist v2 je Pixel im Feld nicht mehr besser, entscheidet er neu. Das ist
-eingetreten, **die Entscheidung ist offen**. Auch sie fiele nach dem Blick auf 2024–2026;
-geprüft wird sie an 2027.
+vor dem Lauf fest: Ist v2 je Pixel im Feld nicht mehr besser, wird neu entschieden. Das ist
+eingetreten, und am 2026-12-21 blieb es bei v2 je Pixel. Auch diese Wahl fiel nach dem Blick
+auf 2024–2026; geprüft wird sie an 2027. Die Aufteilung bleibt Kandidat für ein späteres
+Release, vor allem für Körnermais und Wintergerste.
 
 Die Modelldatei im Paket hat keinen Abweichungsteil. `scripts/fit_deviation.py` bleibt als
 Code des Experiments; erprobt ist es auf vier Feldern, der volle Fit ist nicht gelaufen.

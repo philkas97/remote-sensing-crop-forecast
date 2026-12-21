@@ -16,7 +16,7 @@ first where there is code.
 | P6 | Backtest on pixels: field + deviation, v2 per pixel, field bootstrap | P3, P5 | done |
 | P7 | Within-field metrics at pixel and zone level | P6 | done |
 | P8 | Runs, overfitting checks, ship decision | P2, P6, P7 | done (2026-12-19, 117 wheat sites: passes the ship rule; the curves were faulty, figures superseded by P8c) |
-| P8b | The map is drawn by v2 on each pixel's own curve (user, 2026-12-19) | P8 | done (2026-12-19; whether it stays is open with the user, see P8c) |
+| P8b | The map is drawn by v2 on each pixel's own curve (user, 2026-12-19) | P8 | done (2026-12-19; kept by the user on 2026-12-21 after P8c) |
 | P8c | P8 again, on curves without readings from after the forecast date | P8, P8b | done (2026-12-20: the split passes the rule again, v2 per pixel is no longer better inside the field) |
 | P9 | Forecast map endpoint, timed on a 20 ha field | P5 | done (first request ~90 s, repeat 1.6 s after P9b; plan in P9b) |
 | P9b | Forecast map speed: cache scene search, weather and soil | P9 | done (repeat 1.6 s, fresh process 4.9 s) |
@@ -288,8 +288,8 @@ field model into `data/experiments/p8d_field_model`, pixel run into
 - The corrections were not run apart, so which one moved which figure is not known.
 - Old against new in full: `docs/research/pixel-forecast.md`; ADR-0017.
 
-Open, for the user: whether v2 per pixel keeps drawing the map or the split does. Nothing in
-the map's code was changed.
+Decided by the user, 2026-12-21: v2 per pixel keeps drawing the map in v3 (ADR-0017). Nothing
+in the map's code was changed.
 
 ## P9 — Forecast map endpoint
 

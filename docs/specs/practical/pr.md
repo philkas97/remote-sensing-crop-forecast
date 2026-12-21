@@ -1,11 +1,11 @@
 ## Summary
 
-v3, `v3/integration` against `release/v2`. The season forecaster keeps v2's method and is fitted on 203 more fields. Around it comes a field outlook (events, crop dates, departure alert) and a forecast map of every interior 10 m pixel. Contexts no longer hold anything from after the forecast date.
+v3, `v3/integration` against `release/v2`. The season forecaster keeps v2's method and is fitted on 203 more fields. Around it comes a field outlook (events, crop dates; the departure alert is in the code but off) and a forecast map of every interior 10 m pixel. Contexts no longer hold anything from after the forecast date.
 
-**Two decisions are open with the user and should be made before the merge:**
+**Decided by the user on 2026-12-21:**
 
-- [ ] **What draws the forecast map.** It runs the season model on each pixel's own curve. The user chose that because it got the pattern inside the field better than field forecast × learned deviation. On corrected curves it no longer does (+2.1 % [−0.0, 4.2] for the split). By crop it is mixed: the split is better on grain maize and winter barley, the map's method on winter wheat from 15 June (ADR-0017).
-- [ ] **Whether the departure alert ships.** It is in this branch as a hint. Precision 0.17 [0.14, 0.21], recall 0.49 [0.42, 0.57], 1.17 times as often right as picking fields at random [1.00, 1.34]. When it was accepted the last figure was 1.26.
+- **The forecast map stays v2 per pixel.** On corrected curves neither it nor the split (field forecast × learned deviation) is significantly better at the pattern overall (+2.1 % [−0.0, 4.2] for the split). The split is better on grain maize and winter barley, v2 per pixel on winter wheat from 15 June, and v2 per pixel is built and tested (ADR-0017). The split is a candidate for a later release.
+- **The departure alert is off.** Precision 0.17 [0.14, 0.21], recall 0.49 [0.42, 0.57], only 1.17 times as often right as picking fields at random [1.00, 1.34]. The code stays; `RSCF_DEPARTURE_ALERT=true` switches it on (ADR-0016, amendment).
 
 ```text
 /api/forecast, weekly precompute
@@ -13,10 +13,10 @@ v3, `v3/integration` against `release/v2`. The season forecaster keeps v2's meth
     read_events                 cut → restart · harvest → end · re-sowing, drop → flag only
     season model                v2's method, 203 more fields
     crop dates                  peak, maturity, harvest, each with a range
-    departure alert             hint                                        ← open
+    departure alert             off unless RSCF_DEPARTURE_ALERT=true
 /api/forecast-map (new)         streams its progress, finished maps kept on disk
   refused after a cut or harvest, with the reason
-  season model on every pixel's own curve                                   ← open
+  season model on every pixel's own curve
 ```
 
 ```diff
@@ -35,7 +35,8 @@ Test seasons 2024–2026, paired, 95 % bootstrap intervals.
 - **After a cut. Before:** the forecast ran on from the uncut sward. **After:** it restarts, +2.4 % [1.5, 3.5] on 1063 forecasts. 28 of 36 cuts and 207 of 248 harvests are found; none of 17 re-sown fields.
 - **Inside the field. Before:** one curve per field. **After:** on 117 wheat sites (918 field forecasts), the split has 21.3 % [19.6, 23.0] less pattern error than a uniform field and 14.6 % [13.0, 16.2] less than the zone map of earlier seasons. No crop is significantly worse. The map's own method was compared with the split only.
 - **Leak. Before:** a later scene could change a forecast. **After:** `test_a_reading_after_the_forecast_date_changes_no_forecast` holds for pixels and the field mean. `test_the_map_and_the_backtest_forecast_every_pixel_alike` ties the map to its backtest.
-- **Checks:** 882 tests pass (`pytest -m "not network"`), `ruff` and `mypy src` are clean. The network tests were not run for this text.
+- **Alert off.** `test_with_the_alert_off_a_field_below_its_band_gets_no_alert_and_no_word_of_one` and `test_with_the_alert_off_a_precomputed_alert_is_not_served`; the alert's own tests run with it switched on.
+- **Checks (2026-12-21):** 913 tests pass, network tests included; `ruff` and `mypy src` are clean; the frontend's 33 tests pass and it builds.
 
 No screenshot: the ones of the map are from before the last changes to the app.
 

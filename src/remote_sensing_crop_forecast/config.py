@@ -50,6 +50,15 @@ class Settings(BaseSettings):
         "a missing file means every forecast is computed live.",
     )
 
+    # --- Field outlook -----------------------------------------------------------
+    departure_alert: bool = Field(
+        default=False,
+        description="Serve the departure alert with season forecasts of LAI. Off in v3: "
+        "of the fields it flagged on the test seasons 17 % ended in the lowest tenth of "
+        "their crop, against 15 % of fields picked at random (ADR-0016). Rerun the "
+        "weekly precompute after switching it on.",
+    )
+
     # --- HTTP --------------------------------------------------------------------
     http_timeout: float = 60.0
     http_retries: int = 4

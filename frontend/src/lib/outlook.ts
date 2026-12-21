@@ -54,8 +54,7 @@ export function earlyLine(forecast: Forecast): string | null {
   if (!forecast.scored_from) return null;
   return (
     `Forecasts of this crop were scored from ${longDate(forecast.scored_from)} on. How well ` +
-    "one made this early does is not known, and there is no hint yet whether the field runs " +
-    "below it."
+    "one made this early does is not known."
   );
 }
 
