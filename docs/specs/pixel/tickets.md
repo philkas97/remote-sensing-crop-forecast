@@ -191,7 +191,7 @@ before that fix. The comparison that led to P8b did not hold in P8c's run.
 ## P8c — P8 again, on curves without readings from after the forecast date
 
 Status: done (2026-12-20). The result is at the end of this section. The map decision is open
-with the user.
+with the user. (Decided on 2026-12-21: v2 per pixel keeps drawing the map.)
 
 Found in P8b. `pixel_series._on_point_grid` interpolated every pixel and field-mean curve
 over the whole record, before the window is cut at the forecast date. The steps after the

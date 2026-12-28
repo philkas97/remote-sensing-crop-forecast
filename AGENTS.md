@@ -21,8 +21,9 @@ with TiRex-2.
 v2 fitted the same model on more data (2022, extra sites, 13 crops); every new
 feature tried for it ships switched off as a feature group (ADR-0010, ADR-0012). v3
 refits it on 203 more fields and puts the field outlook around it: events, crop dates,
-the departure alert as a hint (ADR-0015, ADR-0016), and a forecast map of every interior
-10 m pixel (ADR-0017; which of two methods draws it is open with the user).
+the departure alert (off by default, `RSCF_DEPARTURE_ALERT=true` switches it on; ADR-0015,
+ADR-0016), and a forecast map of every interior 10 m pixel, the season model run on each
+pixel's own curve (ADR-0017).
 `docs/research/v2-experiments.md`, `v3-experiments.md` and `pixel-forecast.md` are the
 record; a new input ships only by the rules in ADR-0014.
 
@@ -64,7 +65,7 @@ uv run python scripts/build_pixels.py      # v3: every site's parcel whole at 10
 uv run --extra train --extra forecast python scripts/pixel_backtest.py --device mps  # v3: pixel forecasts; inputs: docs/research/pixel-forecast.md
 uv run python scripts/zone_backtest.py    # within-field zones: relative, not absolute
 uv run python scripts/finetune.py --points data/dataset/points.jsonl  # global; --per-crop for one model per Kulturart
-uv run python scripts/validate_yield.py --points data/dataset/points.jsonl  # rank productivity metrics vs Eurostat
+uv run python scripts/validate_yield.py --sites data/sites data/wheat  # rank productivity metrics vs Eurostat
 uv run python scripts/evaluate_indices.py # rank indices by saturation
 uv run pytest -m "not network"   # unit tests, no external calls
 uv run pytest -m network         # live API smoke tests

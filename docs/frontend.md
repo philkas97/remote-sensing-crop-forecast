@@ -132,8 +132,8 @@ forecast. Dark pixels have too little history of their own, as where the parcel 
 season: they get no forecast, and nothing stands in for it. After a detected cut or harvest
 there is no map, and the panel says why: a harvest ends the season, and a forecast of every
 pixel after a cut has not been tested. How good the map is, and on which fields that was
-measured: [README, the forecast map](../README.md#the-forecast-map). Which method draws it
-is open again (ADR-0017).
+measured: [README, the forecast map](../README.md#the-forecast-map). Why the season model on
+each pixel draws it, and not field forecast × learned deviation: ADR-0017.
 
 **On a narrow screen** (up to 800 px) the map, the panel and the chart stand in one column
 and the page scrolls; wider, the chart row takes at most 60 % of the height.

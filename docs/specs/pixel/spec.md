@@ -7,8 +7,8 @@ Tickets: [tickets.md](tickets.md).
 **Amended 2026-12-19** ([ADR-0017](../../adr/0017-v2-on-every-pixel-draws-the-map.md),
 ticket P8b): the map runs v2 on every pixel's own curve and colours each pixel against the
 mean of the pixel forecasts. "Field forecast plus pixel deviation" below describes the
-experiment, not the shipped map. Since the corrected run of 2026-12-20 (P8c) it is open with
-the user which of the two draws the map.
+experiment, not the shipped map. After the corrected run of 2026-12-20 (P8c) the user decided
+on 2026-12-21 that v2 per pixel keeps drawing it.
 
 ## Problem
 

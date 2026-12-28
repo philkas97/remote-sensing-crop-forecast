@@ -46,8 +46,9 @@ uv run python scripts/precompute_outlooks.py --fields my_fields.json --year 2025
   step. JSON with `format: "rscf-field-outlooks"` and `format_version: 1`; per field its
   centre, parcel id, crop, the latest observation it saw, the model's fingerprint, and the
   outlook (`as_of`, `dates`, `quantiles`, `fan`, `calendar_median`, `corrected`,
-  `memory_seasons`, and `events`, `crop_dates`, `alert`, `productivity`, empty until those
-  products exist). New keys do not bump the version; readers ignore keys they do not know.
+  `memory_seasons`, `events`, `crop_dates`, `alert` and `productivity`). `alert` is `null`
+  unless the run has `RSCF_DEPARTURE_ALERT=true`; `productivity` stays empty, as the index
+  failed its test. New keys do not bump the version; readers ignore keys they do not know.
 - **When the API serves it** (`api/precomputed.py`, `fresh_entry`): a request to the
   season end (horizon 0) for the same parcel id or field centre (within ~10 m), crop,
   metric and step, whose as-of date and latest observation (date and value) are the ones

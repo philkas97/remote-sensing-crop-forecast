@@ -51,7 +51,7 @@ the field now is: from the new level after a cut; after harvest it ends.
 
 **Field outlook** — everything the project says about one field on one as-of date:
 the forecast fan to the season end, detected events, crop dates and the departure
-alert. One function computes it; the API, the weekly precompute and the backtest call
+alert (off by default where it is served). One function computes it; the API, the weekly precompute and the backtest call
 only that (ADR-0015).
 
 **Origin** — the date a forecast is made from. Since v3 every 5-day grid step of the
@@ -68,7 +68,9 @@ rule set on the fit seasons and shipped is three below the 30 % edge. It holds w
 the field stays below that forecast, and says since when. A cut or a harvest does not
 raise it; a flagged re-sowing, like an unexplained drop, may. Scored
 by precision, recall and lead time against seasons that end in the lowest tenth of their
-crop. Shipped as a hint where to look first: about one alert in six is right.
+crop. About one alert in six is right, little more often than for fields picked at random,
+so v3 does not serve it by default (`RSCF_DEPARTURE_ALERT=true` switches it on; ADR-0016).
+Switched on, it is shown as a hint where to look first.
 
 **Capability** — a change that makes the model usable where it was not, rather than
 more accurate where it was (any-day forecast, restart). Ships if not significantly
@@ -133,9 +135,8 @@ In scope now: forecasting growth curves with TiRex-2 — zero-shot evaluated aga
 baselines, and head-only fine-tuning measured against it on point-disjoint splits.
 
 Done: point-based data collection across the four domains, index and biophysical
-computation, time-series assembly, the backtest harness.
-
-In scope later: a backend and an interactive map frontend for inference.
+computation, time-series assembly, the backtest harness, and a backend with an
+interactive map frontend for inference.
 
 Out of scope: field-boundary delineation, yield estimation in absolute units, and
 anything requiring commercial imagery.

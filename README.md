@@ -299,9 +299,10 @@ level of the field is taken out of forecast and truth:
 Two methods were tested. The *split* has 21.3 % [19.6, 23.0] less pattern error than the
 uniform field and 14.6 % [13.0, 16.2] less than the zone map. The method behind the map was
 only compared with the split, on the same pixels, and over all crops the two do not differ
-significantly: pattern +2.1 % [−0.0, 4.2] for the split, level −0.7 % [−1.8, 0.4]. Which of
-the two draws the map is being decided again
-([ADR-0017](docs/adr/0017-v2-on-every-pixel-draws-the-map.md)). The scores are for v2's
+significantly: pattern +2.1 % [−0.0, 4.2] for the split, level −0.7 % [−1.8, 0.4]. The map
+keeps running the season model on each pixel, which is built and tested; the split is a
+candidate for a later release (decided on 2026-12-21,
+[ADR-0017](docs/adr/0017-v2-on-every-pixel-draws-the-map.md)). The scores are for v2's
 method fitted on 2019–2023; the shipped fit, with 203 more fields, was not scored on pixels.
 
 **How long it takes.** About 20 minutes for a field never read before, because eight

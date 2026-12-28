@@ -1002,6 +1002,9 @@ sie schwächer, siehe [Produkte mit dem ausgelieferten Fit](#produkte-mit-dem-au
 daran angepasst: Der Hinweistext beginnt mit „A hint, not a finding“ und nennt den Lift,
 und die Ansicht zeichnet ihn grau statt in der Farbe für Kritisches.
 
+Nachtrag, Entscheidung des Nutzers vom 2026-12-21: Die Warnung ist in v3 standardmäßig
+ausgeschaltet (`RSCF_DEPARTURE_ALERT=true` schaltet sie ein; ADR-0016, Nachtrag).
+
 ### Erntespanne: Wahl (festgelegt vor der Rechnung, 2026-12-19)
 
 T8 ließ offen, ob die Spanne des Erntedatums breiter werden soll: Auf den Testsaisonen

@@ -34,7 +34,8 @@ forecast.
     21.3 % [19.6, 23.0] less pattern error than a uniform field and 14.6 % [13.0, 16.2]
     less than the zone map of earlier seasons. The map runs the season model on each pixel
     instead; over all crops the two do not differ significantly (+2.1 % [−0.0, 4.2] for the
-    split). Which of them draws the map is being decided again.
+    split). The map stays with the season model on each pixel (decided on 2026-12-21); the
+    split is a candidate for a later release.
   - *Time*: about 20 minutes for a field never read before, one to two minutes for a new
     forecast date on a 22 ha field, about a second for the same date again.
   - *No map* after a detected cut or harvest; the API and the web app say why.
