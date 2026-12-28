@@ -50,6 +50,7 @@ from remote_sensing_crop_forecast.config import Settings
 from remote_sensing_crop_forecast.config import settings as default_settings
 from remote_sensing_crop_forecast.models import CropParcel, PointQuery
 from remote_sensing_crop_forecast.sources import InvekosSource, NutsRegion, NutsSource
+from remote_sensing_crop_forecast.sources.base import SourceError
 from remote_sensing_crop_forecast.sources.crop import crop_group, distance_to_boundary_m
 
 logger = logging.getLogger(__name__)
@@ -357,7 +358,12 @@ class ParcelSampler:
         half = self.bbox_deg / 2
         bbox = (lon - half, lat - half, lon + half, lat + half)
         started = time.monotonic()
-        parcels = self.invekos.list_parcels(bbox, year, limit=self.page_size)
+        try:
+            parcels = self.invekos.list_parcels(bbox, year, limit=self.page_size)
+        except SourceError as exc:  # this draw's loss; a long sampling run goes on
+            logger.warning("INVEKOS unavailable for %s %d: %s", region.nuts3, year, exc)
+            self.queries += 1
+            return True
         elapsed = time.monotonic() - started
         self.queries += 1
         if elapsed > 5.0:

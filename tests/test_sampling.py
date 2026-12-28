@@ -20,6 +20,7 @@ from remote_sensing_crop_forecast.sampling import (
     draw_sample,
     point_id,
 )
+from remote_sensing_crop_forecast.sources.base import SourceError
 from remote_sensing_crop_forecast.sources.nuts import NutsRegion
 
 #: ~1.1 km square near Marchfeld — big enough that a 30 m edge buffer leaves room.
@@ -199,3 +200,14 @@ def test_a_field_drawn_once_is_not_drawn_again_in_another_year(sampler):
 
     instance.invekos.parcels = [parcel("105", parcel_id="2023-b")]
     assert instance.draw(REGION, 2023, "maize", stratum="test", max_queries=3) is None
+
+
+def test_an_invekos_outage_costs_a_draw_not_the_run(sampler):
+    instance = sampler([parcel("105")])
+
+    def down(bbox, year, **kwargs):
+        raise SourceError("503 from INVEKOS")
+
+    instance.invekos.list_parcels = down
+
+    assert instance.draw(REGION, 2024, "maize", stratum="test", max_queries=2) is None

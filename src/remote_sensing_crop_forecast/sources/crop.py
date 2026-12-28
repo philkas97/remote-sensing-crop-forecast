@@ -20,7 +20,7 @@ from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
 
 from remote_sensing_crop_forecast.models import CropParcel, PointQuery
-from remote_sensing_crop_forecast.sources.base import HttpSource, SourceError
+from remote_sensing_crop_forecast.sources.base import HttpSource, SourceError, SourceNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +171,10 @@ class InvekosSource(HttpSource):
         `next` link. So a crop-specific query is impossible — callers filter client
         side, which is why they should keep every parcel a page returns rather than
         one per request.
+
+        No parcel is an answer only if a release gave it, or if none exists for the
+        year. Otherwise the failure is raised: a caller must not keep "no parcel here"
+        for what was an outage.
         """
         min_lon, min_lat, max_lon, max_lat = bbox
         params: dict[str, Any] = {
@@ -181,6 +185,7 @@ class InvekosSource(HttpSource):
         if start_index:
             params["startIndex"] = start_index
 
+        answered, outage = False, None
         for key in self.collection_keys(year):
             collection = self.settings.invekos_collection_template.format(key=key)
             try:
@@ -189,7 +194,10 @@ class InvekosSource(HttpSource):
                 )
             except SourceError as exc:
                 logger.debug("INVEKOS %s unavailable: %s", key, exc)
+                if not isinstance(exc, SourceNotFound):
+                    outage = exc
                 continue
+            answered = True
 
             parcels: list[tuple[CropParcel, BaseGeometry]] = []
             for feature in payload.get("features") or []:
@@ -203,6 +211,8 @@ class InvekosSource(HttpSource):
                 parcels.append((self._to_parcel(feature, year, key, None), geometry))
             if parcels:
                 return parcels
+        if outage is not None and not answered:
+            raise outage
         return []
 
     # -- internals -----------------------------------------------------------------

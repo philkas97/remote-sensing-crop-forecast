@@ -22,6 +22,10 @@ class SourceError(RuntimeError):
     """An external source could not answer. Callers record it, they do not crash."""
 
 
+class SourceNotFound(SourceError):
+    """A 404: what was asked for does not exist there (yet), which is not an outage."""
+
+
 class HttpSource:
     """Base class giving a source a cached, retrying JSON GET.
 
@@ -99,6 +103,8 @@ class HttpSource:
             response = self.client.get(url, params=params)
             if response.status_code == 429 or response.status_code >= 500:
                 raise _Retryable(f"{response.status_code} from {url}: {response.text[:200]}")
+            if response.status_code == 404:
+                raise SourceNotFound(f"404 from {url}: {response.text[:200]}")
             if response.status_code >= 400:
                 raise SourceError(f"{response.status_code} from {url}: {response.text[:200]}")
             return response.json()

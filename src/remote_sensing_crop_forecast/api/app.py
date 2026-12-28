@@ -1774,10 +1774,7 @@ def _season_by_parcel(plan: _MapPlan, parcels: dict[int, SeasonParcel | None]) -
     year = plan.request.forecast_date.year
     if season_of(plan.request.forecast_date, parcels) == year:
         return year
-    try:
-        following = _season_parcels(plan.lat, plan.lon, (year + 1,)).get(year + 1)
-    except SourceError:  # not published yet
-        return year
+    following = _season_parcels(plan.lat, plan.lon, (year + 1,)).get(year + 1)
     calendar = None if following is None else calendar_for(following.snar_code)
     if calendar is None or not calendar.autumn_sown:
         return year

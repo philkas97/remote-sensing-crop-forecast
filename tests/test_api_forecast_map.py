@@ -29,6 +29,7 @@ from remote_sensing_crop_forecast.api import app as app_module
 from remote_sensing_crop_forecast.api.app import create_app
 from remote_sensing_crop_forecast.field import FieldGrid, GridCell
 from remote_sensing_crop_forecast.pixels import SeasonParcel
+from remote_sensing_crop_forecast.sources.base import SourceError
 
 #: 10 m at 48.2° N.
 DLON = 0.0001344
@@ -709,3 +710,25 @@ def test_the_work_stops_when_the_client_has_gone(
     finally:
         server.should_exit = True
         thread.join(5)
+
+
+def test_an_invekos_outage_at_the_following_season_is_reported_as_one(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A date after this year's wheat harvest, no crop named: the map asks INVEKOS what
+    # is sown for the next season, and INVEKOS is down.
+    this_year = app_module._season_parcels
+
+    def parcels(lat: float, lon: float, years: tuple[int, ...]) -> Any:
+        if years == (2025,):
+            raise SourceError("503 from INVEKOS")
+        return this_year(lat, lon, years)
+
+    monkeypatch.setattr(app_module, "_season_parcels", parcels)
+    response = client.post(
+        "/api/forecast-map", json={"geometry": FIELD, "forecast_date": "2024-11-15"}
+    )
+
+    last = _events(response)[-1]
+    assert last["event"] == "error"
+    assert "503 from INVEKOS" in last["message" if "message" in last else "detail"]
