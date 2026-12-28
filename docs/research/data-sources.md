@@ -462,6 +462,14 @@ Verifizierte Dienst-Limits (relevant für Stichprobenziehung, getestet 2026-08):
   trotzdem alle Kulturen. Kulturspezifisch abfragen geht also nicht, es muss
   clientseitig gefiltert werden.
 
+**Fehlende Releases und Ausfälle (verifiziert 2026-12-28).** Eine Collection, die es
+nicht gibt, antwortet mit **HTTP 404** (HTML-Seite): geprüft an
+`…_schlaege_2027_1_polygon` und `…_2027_2_polygon` (noch nicht veröffentlicht) und an
+2014 und 2010 (vor Beginn der Reihe); `…_2025_2_polygon` antwortet 200.
+`/collections?f=json` führt 2026 bisher nur als `2026_1`. Für den Code heißt das: 404 =
+noch nicht veröffentlicht, also „kein Schlag"; jeder andere Fehler ist ein Ausfall und
+wird ausgelöst, wenn kein Release des Jahres geantwortet hat (`sources/crop.py`).
+
 ### 4.2 Bulk-Download (für Training)
 
 Für einen Massen-Backfill (Millionen Punkte) ist die Feature-API zu langsam.
