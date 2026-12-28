@@ -264,7 +264,7 @@ site 5f67d4d54699 (grain maize 2025); the explorer in headless Chrome on `v3/int
 
 ## T13 — Weekly precompute
 
-Done 05ae625. Open for T12: the explorer must send `parcel_id`; `history_years` is not part of the match.
+Done e9c5ab9. Open for T12: the explorer must send `parcel_id`; `history_years` is not part of the match.
 
 A script computes the field outlook for known fields (the parcels the explorer has
 served or a configured list) into a file the API serves; unknown fields are computed

@@ -420,7 +420,7 @@ liefert die Daten jetzt in `crop_dates` (ADR-0015: ein Leser für API, Vorberech
 und Backtest).
 
 **Auf den Fit-Saisonen festgelegt** (2019–2023, 49 429 Fenster auf allen Terminen,
-Test nicht gelesen; Commit 6d87133 vor der Testrechnung):
+Test nicht gelesen; Commit 3072724 vor der Testrechnung):
 
 - **Lesefenster ab 1. Januar des Erntejahrs.** In 29 von 901 Fit-Saisonen der
   Winterkulturen war der Herbstbestand höher als der Bestand im Frühjahr (Raps 9 von

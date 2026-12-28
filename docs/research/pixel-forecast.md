@@ -36,7 +36,7 @@ die Zahlen der Wiederholung.** Die alten stehen daneben.
 
 ## Die Regel, vor den vollen Läufen festgelegt
 
-Die Regel wurde am 2026-12-14 committet (da3a75c), vor den beiden vollen Läufen vom
+Die Regel wurde am 2026-12-14 committet (95795f3), vor den beiden vollen Läufen vom
 2026-12-19, und danach nicht mehr geändert. Sie gilt unverändert auch für die
 Wiederholung vom 2026-12-20.
 
@@ -136,7 +136,7 @@ zweites Mal bewertet.
 
 ## Ergebnisse
 
-Läufe vom 2026-12-20 auf ea17ce2: 117 Felder, 918 Testfälle (Feld × Saison ×
+Läufe vom 2026-12-20 auf 112e855: 117 Felder, 918 Testfälle (Feld × Saison ×
 Prognosetermin), davon 447 mit Winterweizen. Das Abweichungsmodell sah 601 067 Zeilen aus
 501 Feld-Saisons. Gewinn = weniger Fehler als die Referenz, in Klammern das
 95-%-Intervall über Felder. „Alt“ ist P8 vom 2026-12-19.
@@ -299,7 +299,7 @@ Code des Experiments; erprobt ist es auf vier Feldern, der volle Fit ist nicht g
 
 ## Reproduzieren
 
-Die Befehle der Wiederholung, aus `data/experiments/p8d/p8d_driver.sh`, Stand ea17ce2. Die
+Die Befehle der Wiederholung, aus `data/experiments/p8d/p8d_driver.sh`, Stand 112e855. Die
 Reihen unter `data/asof/` schreibt `scripts/rebuild_series.py`; `v3_final_asof/base` ist
 v2s Methode auf diesen Reihen (T18 in [v3-experiments.md](v3-experiments.md)). Gerechnet
 wurde in zwei Datenordnern: Pixelspeicher und Ausgaben in `rscf-pixel/data`, `asof/` und

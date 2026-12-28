@@ -204,7 +204,7 @@ point-series datasets (no unobserved step filled), so v2's own numbers stand.
 
 Fixed before the run, and not changed after it:
 
-- P8's rule (da3a75c, `docs/research/pixel-forecast.md`) is applied unchanged: the same
+- P8's rule (95795f3, `docs/research/pixel-forecast.md`) is applied unchanged: the same
   three conditions, sites, fit seasons 2019–2023, test seasons 2024–2026, settings and
   seeds.
 - The only change is that an unobserved step stays empty, as in a point series. The
@@ -265,7 +265,7 @@ arguments change:
   data/experiments/v3_final_asof/base/scored_model.json`, v2's method fitted on as-of
   contexts, instead of `p8/v2_scored_model.json`.
 
-Done 2026-12-20, run at ea17ce2 by `data/experiments/p8d/p8d_driver.sh` (the older
+Done 2026-12-20, run at 112e855 by `data/experiments/p8d/p8d_driver.sh` (the older
 `p8c/p8c_driver.sh` was never started): field means into `data/pixel_fields_asof/wheat`,
 field model into `data/experiments/p8d_field_model`, pixel run into
 `data/experiments/p8d_pixel`. 117 fields, 918 cases, as in P8. Gains [95 %]:

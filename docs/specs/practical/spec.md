@@ -1,7 +1,7 @@
 # Spec: v3 practical package — forecasts from any day, management events, a band that holds, products
 
 Status: agreed 2026-12-13 (grilled, Q1–Q16; seams agreed). Branch `v3/practical` from
-`release/v2` 4218e2d. Goes into v3 together with the pixel forecast map
+`release/v2` 9247e88. Goes into v3 together with the pixel forecast map
 (`v3/pixel-forecast`, ADR-0013 there) if that passes its own ship rule. Tickets:
 [tickets.md](tickets.md). Pushing, a merge request or GitHub issues only when the user
 says so; the project's tracker is GitHub, but `gh` is not installed, so the spec lives
