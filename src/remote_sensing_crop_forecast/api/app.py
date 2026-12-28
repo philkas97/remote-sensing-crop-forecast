@@ -856,7 +856,7 @@ def _season_response(
         if request.metric == CORRECTION_TARGET and settings.departure_alert:
             note += " There is no hint whether the field runs below its forecast until then."
     note += _event_note(outlook)
-    season_end = date(grid_dates[-1].year, *profile.calendar.horizon_end)
+    season_end = profile.calendar.season_ends(grid_dates[-1], since=grid_dates[0])
     harvest = next((event for event in outlook.events if event.reaction == "end"), None)
     if harvest is not None:
         note = (
@@ -1006,14 +1006,14 @@ def _hindcast_origin(request: ForecastRequest, calendar: CropCalendar) -> date |
     if not observed:
         return None
     last = max(observed)
-    season_end = date(last.year, *calendar.horizon_end)
+    season_end = calendar.season_ends(last, since=min(observed))
     if last < season_end:
         return None
     origins = calendar.origins
     middle = len(origins) // 2
     order = [middle, *range(middle - 1, -1, -1), *range(middle + 1, len(origins))]
     for index in order:
-        origin = date(last.year, *origins[index][1])
+        origin = date(season_end.year, *origins[index][1])
         before = [day for day in observed if day <= origin]
         if len(before) >= 3 and origin - min(observed) >= MIN_HINDCAST_CONTEXT:
             return origin
@@ -1343,7 +1343,9 @@ def _field_context(
     crop_history = dict(request.crop_history or {}) or None
     errors: dict[str, str] = {}
     if request.lat is None or request.lon is None:
-        own = FieldSeries(grid_dates, inputs.grid_values, known=inputs.grid_known)
+        own = FieldSeries(
+            grid_dates, inputs.grid_values, known=inputs.grid_known, since=grid_dates[0]
+        )
         return own, crop_history, errors
 
     first = min(grid_dates[0], season_start(crop, pd.Timestamp(grid_dates[-1] + step)).date())
@@ -1412,6 +1414,7 @@ def _field_context(
         latitude=request.lat,
         longitude=request.lon,
         known=known,
+        since=grid_dates[0],
     )
     return series, crop_history, errors
 

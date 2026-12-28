@@ -78,7 +78,9 @@ class FieldSeries:
     earlier step then sees what was known on that step. Without it `values` are taken as
     they are on every date. `covariates` are `(len(covariate_names), len(dates))` on the
     same grid (weather and soil, `correction.SITE_COVARIATES` and the feature groups'
-    columns), or `None`.
+    columns), or `None`. `since` is the first day of the range the caller asked about, where
+    the series holds history before it: it says which season an autumn date is about
+    (`crops.season_end`).
     """
 
     dates: Sequence[date]
@@ -88,6 +90,7 @@ class FieldSeries:
     latitude: float = 0.0
     longitude: float = 0.0
     known: Sequence[float | None] | None = None
+    since: date | None = None
 
 
 @dataclass(frozen=True)
@@ -274,7 +277,8 @@ def _outlook(
         )
         return ended, dates, observed_values, listed
     if horizon is None:
-        horizon = _steps_to_season_end(dates[-1], profile.calendar.horizon_end, step)
+        end = profile.calendar.season_ends(dates[-1], series.since)
+        horizon = _steps_to_season_end(dates[-1], end, step)
     observed = np.isfinite(values).astype(float)
     real = [dates[-1] + step * (i + 1) for i in range(horizon)]
     timestamps = pd.DatetimeIndex([pd.Timestamp(d) for d in [*dates, *real]])
@@ -354,10 +358,9 @@ def _floats(values: Sequence[float | None]) -> np.ndarray:
     return np.array([np.nan if v is None else v for v in values], dtype=float)
 
 
-def _steps_to_season_end(last: date, horizon_end: tuple[int, int], step: timedelta) -> int:
-    """Steps from `last` to the crop's season end in that year; `AFTER_SEASON_STEPS` when
-    the season is already over."""
-    end = date(last.year, *horizon_end)
+def _steps_to_season_end(last: date, end: date, step: timedelta) -> int:
+    """Steps from `last` to the season end; `AFTER_SEASON_STEPS` when the season is already
+    over."""
     if end <= last:
         return AFTER_SEASON_STEPS
     return max(1, -(-(end - last).days // step.days))

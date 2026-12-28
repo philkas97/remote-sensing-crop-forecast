@@ -39,3 +39,25 @@ def test_the_first_scored_origin_is_the_first_named_one_of_the_season():
     assert WHEAT.first_scored_origin(date(2025, 2, 1)) == date(2025, 4, 15)
     assert WHEAT.first_scored_origin(date(2025, 11, 10)) == date(2026, 4, 15)
     assert MAIZE.first_scored_origin(date(2025, 2, 1)) == date(2025, 6, 1)
+
+
+@pytest.mark.parametrize(
+    ("day", "since", "end"),
+    [
+        (date(2024, 5, 15), None, date(2024, 7, 31)),
+        (date(2024, 8, 10), None, date(2024, 7, 31)),  # stubble: that season is over
+        (date(2024, 11, 20), None, date(2025, 7, 31)),  # just sown
+        (date(2024, 11, 20), date(2024, 10, 1), date(2025, 7, 31)),
+        # A range that holds the summer before is about the season harvested then: the
+        # web app's default, 1 March to 28 October.
+        (date(2024, 10, 28), date(2024, 3, 1), date(2024, 7, 31)),
+        # A series of several seasons that is past New Year is about the running one.
+        (date(2025, 5, 15), date(2023, 3, 1), date(2025, 7, 31)),
+    ],
+)
+def test_the_season_a_winter_crop_ends_in(day, since, end):
+    assert WHEAT.season_ends(day, since=since) == end
+
+
+def test_a_spring_crops_season_ends_in_its_calendar_year():
+    assert MAIZE.season_ends(date(2025, 11, 10), since=date(2025, 3, 1)) == date(2025, 9, 30)

@@ -850,3 +850,55 @@ def test_the_raw_path_reads_no_weather_from_after_the_last_date(client: TestClie
 
     assert response.status_code == 200, response.text
     assert float(seen[0].past_context.sum()) == 0
+
+
+@pytest.mark.parametrize("horizon", [0, 6])
+def test_a_just_sown_winter_crop_is_not_taken_for_harvested(
+    client: TestClient, monkeypatch, horizon
+):
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.api import app as app_module
+
+    monkeypatch.setattr(app_module, "_season_model", _season_model_stub)
+    monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    dates = [d.date().isoformat() for d in pd.date_range("2024-10-01", "2024-11-20", freq="5D")]
+    body = client.post(
+        "/api/forecast",
+        json={"dates": dates, "values": [0.3] * len(dates), "snar_code": "138", "horizon": horizon},
+    ).json()
+
+    assert body["hindcast_from"] is None
+    assert "ended on" not in body["note"]
+    if horizon == 0:
+        assert body["dates"][-1] > "2025-07-01"  # to next summer, as far as the cap reaches
+
+
+def test_a_located_just_sown_crop_with_history_is_not_taken_for_harvested(
+    client: TestClient, monkeypatch
+):
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.api import app as app_module
+
+    # The history and the season's start reach back past a harvest; the range asked
+    # about does not.
+    monkeypatch.setattr(app_module, "_season_model", _season_model_stub)
+    monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    _stub_site(monkeypatch, app_module)
+    dates = [d.date().isoformat() for d in pd.date_range("2024-10-11", "2024-11-20", freq="5D")]
+    body = client.post(
+        "/api/forecast",
+        json={
+            "dates": dates,
+            "values": [0.3] * len(dates),
+            "snar_code": "138",
+            "horizon": 0,
+            "lat": 48.2,
+            "lon": 16.7,
+            "history_years": 2,
+        },
+    ).json()
+
+    assert body["hindcast_from"] is None
+    assert body["dates"][-1] > "2025-07-01"

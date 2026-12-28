@@ -41,6 +41,22 @@ def season_start(day: date, autumn_sown: bool) -> date:
     return date(day.year if day.month >= 10 else day.year - 1, 10, 1)
 
 
+def season_end(
+    day: date, autumn_sown: bool, horizon_end: tuple[int, int], since: date | None = None
+) -> date:
+    """The horizon end of the crop season `day` lies in (`season_start`): where a forecast
+    of it stops, and past which the crop counts as harvested.
+
+    `since` is the first day of the series `day` ends. In the autumn, a winter crop's
+    series that reaches back to the harvest before is about that season, not the one
+    just sown (the web app's default range ends on 28 October).
+    """
+    year = season_start(day, autumn_sown).year + int(autumn_sown)
+    if since is not None and day.year < year and since <= date(day.year, *horizon_end):
+        year = day.year
+    return date(year, *horizon_end)
+
+
 @dataclass(frozen=True)
 class CropCalendar:
     """One crop's season: which SNAR codes, when we forecast, where it ends."""
@@ -72,6 +88,10 @@ class CropCalendar:
     def season_began(self, day: date) -> date:
         """First day of this crop's season that `day` lies in (`season_start`)."""
         return season_start(day, self.autumn_sown)
+
+    def season_ends(self, day: date, since: date | None = None) -> date:
+        """The horizon end of this crop's season that `day` lies in (`season_end`)."""
+        return season_end(day, self.autumn_sown, self.horizon_end, since)
 
     def first_scored_origin(self, day: date) -> date:
         """The first date of the season `day` lies in that a forecast was scored from:
