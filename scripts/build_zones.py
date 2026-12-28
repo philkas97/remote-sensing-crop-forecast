@@ -45,6 +45,7 @@ from remote_sensing_crop_forecast.field import FieldExtractor, FieldGrid
 from remote_sensing_crop_forecast.models import PointQuery
 from remote_sensing_crop_forecast.sampling import SampleSite
 from remote_sensing_crop_forecast.sources import InvekosSource
+from remote_sensing_crop_forecast.sources.base import SourceError
 from remote_sensing_crop_forecast.sources.crop import crop_group
 from remote_sensing_crop_forecast.zones import (
     SEASON_MONTHS,
@@ -117,6 +118,17 @@ def _parcel_at(
         if geometry.covers(point):
             return record.model_dump(mode="json"), geometry
     return None
+
+
+def _unanswered(down: list[str], site_id: str, exc: SourceError) -> None:
+    """An outage costs one site, not the run; it is named at the end, for a rerun."""
+    logger.warning("INVEKOS unavailable for %s: %s", site_id, exc)
+    down.append(site_id)
+
+
+def _report(down: list[str]) -> None:
+    if down:
+        print(f"without an answer from INVEKOS: {', '.join(down)}; run again")
 
 
 def _cell_geometries(meta: dict[str, Any]) -> list[Any]:
@@ -258,10 +270,15 @@ def stage_screen(args: argparse.Namespace) -> None:
     extractor = FieldExtractor()
     invekos = InvekosSource()
     results: list[dict[str, Any]] = []
+    down: list[str] = []
 
     for index, site in enumerate(wheat, start=1):
         wheat_years = sorted(y for y, c in site.crop_by_year.items() if c in set(args.snar_codes))
-        parcel = _polygon_for(invekos, site, wheat_years[-1])
+        try:
+            parcel = _polygon_for(invekos, site, wheat_years[-1])
+        except SourceError as exc:
+            _unanswered(down, site.site_id, exc)
+            continue
         if parcel is None:
             logger.warning("no parcel polygon at %s", site.site_id)
             continue
@@ -320,6 +337,7 @@ def stage_screen(args: argparse.Namespace) -> None:
     path.write_text(json.dumps(kept + results, indent=1))
     best = f", bester neuer Kontrast {results[0]['contrast']:.2f}" if results else ""
     print(f"\nwrote {path} — {len(kept)} gelesen + {len(results)} neu{best}")
+    _report(down)
 
 
 def stage_collect(args: argparse.Namespace) -> None:
@@ -331,6 +349,7 @@ def stage_collect(args: argparse.Namespace) -> None:
     sites = {site.site_id: site for site in _load_sites(Path(args.sites))}
     extractor = FieldExtractor()
     invekos = InvekosSource()
+    down: list[str] = []
 
     for index, record in enumerate(chosen, start=1):
         site = sites[record["site_id"]]
@@ -338,7 +357,11 @@ def stage_collect(args: argparse.Namespace) -> None:
         if target.exists() and not args.force:
             print(f"[{index}/{len(chosen)}] {site.site_id} schon da", flush=True)
             continue
-        parcel = _polygon_for(invekos, site, int(record["wheat_years"][-1]))
+        try:
+            parcel = _polygon_for(invekos, site, int(record["wheat_years"][-1]))
+        except SourceError as exc:
+            _unanswered(down, site.site_id, exc)
+            continue
         if parcel is None:
             continue
 
@@ -386,7 +409,10 @@ def stage_collect(args: argparse.Namespace) -> None:
                 {"row": c.row, "col": c.col, "polygon": c.polygon or None} for c in grid.cells
             ],
         }
-        meta["parcels"] = parcel_history(invekos, meta)
+        try:
+            meta["parcels"] = parcel_history(invekos, meta)
+        except SourceError as exc:  # the field is read; `parcels` adds the history later
+            _unanswered(down, site.site_id, exc)
         (out_dir / f"{site.site_id}.json").write_text(json.dumps(meta))
         print(
             f"[{index}/{len(chosen)}] {site.site_id} {site.bundesland[:12]:12s} "
@@ -396,19 +422,25 @@ def stage_collect(args: argparse.Namespace) -> None:
         )
 
     print(f"wrote {out_dir}")
+    _report(down)
 
 
 def stage_parcels(args: argparse.Namespace) -> None:
     """Add the per-year parcel history to every collected field that lacks it."""
     out_dir = Path(args.out_dir)
     invekos = InvekosSource()
+    down: list[str] = []
     for meta_path in sorted(out_dir.glob("*.json")):
         if meta_path.name == "candidates.json":
             continue
         meta = json.loads(meta_path.read_text())
         if "parcels" in meta and not args.force:
             continue
-        meta["parcels"] = parcel_history(invekos, meta, tuple(args.years))
+        try:
+            meta["parcels"] = parcel_history(invekos, meta, tuple(args.years))
+        except SourceError as exc:
+            _unanswered(down, meta["site_id"], exc)
+            continue
         meta_path.write_text(json.dumps(meta))
 
         measured = [not c for c in np.load(out_dir / f"{meta['site_id']}.npz")["extrapolated"]]
@@ -427,6 +459,7 @@ def stage_parcels(args: argparse.Namespace) -> None:
                 f"in {100 * sum(inside) / max(1, len(inside)):.0f}%"
             )
         print(f"{meta['site_id']} " + " | ".join(summary), flush=True)
+    _report(down)
 
 
 def main() -> None:
