@@ -111,8 +111,16 @@ release, above all for grain maize and winter barley, where it is better at the 
 - **A date belongs to the season of the crop in the ground.** Until then every date from
   1 August on counted as the next season's, so maize, soybean, beet, potato and grassland
   were mapped for a season that had not begun, and their August readings were taken from
-  next year's parcel. Now this year's season lasts to the end of its crop's calendar; a
-  winter crop sown in autumn belongs to the next.
+  next year's parcel. Now the map takes its season as the field forecast does
+  (`crops.season_start`): a winter crop's next season begins on 1 October, any other on
+  1 January.
+- **A harvested winter field stays harvested until then** (decided 2026-12-28). In August
+  and September the harvest is read off the curve and named; where clouds hid it, the
+  season's end counts. Either way the map says that a new crop is not recognisable yet:
+  volunteers or a catch crop on stubble rise like a sowing, and winter rapeseed sown in
+  August cannot be told from them. The calendars' emergence marks cannot decide it either:
+  for winter crops they date the spring restart (8 to 20 March). The price: from 1 October
+  the next season is drawn whether or not anything has come up.
 - **A scene of the forecast date is in the context**, as in the field forecast, and every
   pixel's curve is filtered like the point series the model was fitted on (ADR-0005).
 - **No map after a cut or a harvest** read on the mean of the interior pixels. After a cut

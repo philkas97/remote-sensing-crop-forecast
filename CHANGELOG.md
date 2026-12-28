@@ -38,7 +38,8 @@ forecast.
     split is a candidate for a later release.
   - *Time*: about 20 minutes for a field never read before, one to two minutes for a new
     forecast date on a 22 ha field, about a second for the same date again.
-  - *No map* after a detected cut or harvest; the API and the web app say why.
+  - *No map* after a detected cut or harvest, nor for a winter crop between its season's end
+    and 1 October; the API and the web app say why.
 - **Faster whole-field reads**: identical Sentinel-2 products come from a European mirror
   (`sources/mirror.py`), and scene searches, weather and soil are kept on disk.
 - **Scores on every forecast date**, not only three per crop
@@ -75,8 +76,10 @@ forecast.
 - **An INVEKOS outage is reported as one.** It read as "no parcel here", and a forecast map
   made then lacked seasons and was cached like that. The crop
   rotation at a point read the same way, and a site bundle without it was cached.
-- **A forecast map dated August or September for a winter crop is no longer refused** because
-  of the harvest of the season before.
+- **A harvested winter field stays harvested on the forecast map until 1 October**, when its
+  next season begins. A map dated August or September was drawn for the next season, on
+  stubble with nothing sown. It now says when the field was harvested, or that the season
+  ended where clouds hid the harvest, and that a new crop is not recognisable yet.
 - **A winter crop sown this autumn is no longer taken for harvested.** The season's end was
   taken in the calendar year of the last date. A range that reaches back to the summer's
   harvest, like the web app's default, is still about the season harvested then. The range

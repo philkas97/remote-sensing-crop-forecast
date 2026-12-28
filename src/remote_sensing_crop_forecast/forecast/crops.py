@@ -35,7 +35,10 @@ Origin = tuple[str, tuple[int, int]]
 def season_start(day: date, autumn_sown: bool) -> date:
     """The first day of the crop season `day` lies in: 1 October before the harvest year
     for an autumn-sown crop, else 1 January. In November a winter crop's season is the
-    one just sown, not the one harvested in summer."""
+    one just sown, not the one harvested in summer.
+
+    Until then a harvested winter field stays "harvested", on the field forecast and on
+    the map: volunteers or a catch crop on the stubble look like a sowing."""
     if not autumn_sown:
         return date(day.year, 1, 1)
     return date(day.year if day.month >= 10 else day.year - 1, 10, 1)
@@ -104,11 +107,6 @@ class CropCalendar:
         was made before it, else `None`."""
         first = self.first_scored_origin(first_step)
         return first if first_step < first else None
-
-    def harvest_year(self, day: date) -> int:
-        """The harvest year of this crop a forecast made on `day` is for. From 1 August a
-        winter crop's is the next; a crop sown in spring is this year's until December."""
-        return day.year + int(self.autumn_sown and day.month >= 8)
 
     @property
     def cut_end(self) -> tuple[int, int]:

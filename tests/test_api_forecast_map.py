@@ -409,7 +409,8 @@ def test_a_season_over_on_the_forecast_date_ends_the_stream_with_a_reason(
     last = _events(response)[-1]
     assert last["event"] == "error"
     assert last["status"] == 422
-    assert "season ends on 31 July 2024" in last["detail"]
+    assert "harvested around" in last["detail"]
+    assert "July 2024" in last["detail"]
 
 
 @pytest.mark.parametrize(
@@ -732,3 +733,101 @@ def test_an_invekos_outage_at_the_following_season_is_reported_as_one(
     last = _events(response)[-1]
     assert last["event"] == "error"
     assert "503 from INVEKOS" in last["message" if "message" in last else "detail"]
+
+
+# -- stubble before a winter crop's next season ------------------------------------
+
+#: What a refusal for a harvested winter crop adds.
+NOT_YET = "a new crop is not recognisable yet"
+
+
+def _refusal(client: TestClient, day: str, snar_code: str | None = "138") -> str:
+    payload = {"geometry": FIELD, "forecast_date": day, "snar_code": snar_code}
+    last = _events(client.post("/api/forecast-map", json=payload))[-1]
+    assert (last["event"], last.get("status")) == ("error", 422), last
+    detail: str = last["detail"]
+    return detail
+
+
+@pytest.mark.parametrize("day", ["2024-08-10", "2024-09-30"])
+@pytest.mark.parametrize("snar_code", ["138", None])
+def test_stubble_stays_harvested_until_the_next_winter_season_begins(
+    client: TestClient, reads: list[dict[str, Any]], day: str, snar_code: str | None
+) -> None:
+    detail = _refusal(client, day, snar_code)
+
+    assert "the field was harvested around" in detail
+    assert "July 2024" in detail
+    assert NOT_YET in detail
+
+
+@pytest.mark.parametrize("day", ["2024-10-01", "2024-10-04", "2024-11-20"])
+@pytest.mark.parametrize("snar_code", ["138", None])
+def test_from_october_the_map_is_of_the_next_winter_season(
+    client: TestClient, reads: list[dict[str, Any]], day: str, snar_code: str | None
+) -> None:
+    body = _ask(client, forecast_date=day, snar_code=snar_code)
+
+    assert body["season"] == 2025
+    assert body["dates"][0] > day
+
+
+def test_a_harvest_that_only_august_scenes_confirm_still_counts(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Cut on 30 July: the second bare scene that confirms it falls in August.
+    monkeypatch.setitem(
+        globals(),
+        "_wheat_lai",
+        lambda day: 0.4 if day >= date(2024, 7, 30) else max(_hump(day, 60, 140), 4.0),
+    )
+
+    assert "harvested around" in _refusal(client, "2024-08-10")
+
+
+def test_without_a_harvest_in_the_curve_the_ended_season_counts(
+    client: TestClient, reads: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing clear after mid-June (clouds): the curve never shows the harvest.
+    monkeypatch.setitem(
+        globals(),
+        "_wheat_lai",
+        lambda day: float("nan") if date(2024, 6, 15) <= day else _hump(day, 60, 140),
+    )
+
+    detail = _refusal(client, "2024-08-10")
+
+    assert "no harvest shows in the curve" in detail
+    assert "season ended on 31 July 2024" in detail
+    assert NOT_YET in detail
+
+
+@pytest.mark.parametrize("horizon", [0, 18])
+@pytest.mark.parametrize(
+    "day", ["2024-08-10", "2024-09-30", "2024-10-01", "2024-10-04", "2024-11-20"]
+)
+def test_the_field_forecast_and_the_map_agree_on_the_same_day(
+    client: TestClient, reads: list[dict[str, Any]], day: str, horizon: int
+) -> None:
+    last = date.fromisoformat(day)
+    # From October on a range starting after the harvest: one that reaches back to it
+    # counts as the harvested season's (`crops.season_end`), and the web app then maps the
+    # date that forecast is made from.
+    steps = (last - date(2024, 8, 1)).days // 5 if day >= "2024-10-01" else 45
+    days = [last - timedelta(days=5 * i) for i in range(steps, -1, -1)]
+    field = client.post(
+        "/api/forecast",
+        json={
+            "dates": [str(d) for d in days],
+            "values": [_wheat_lai(d) for d in days],
+            "snar_code": "138",
+            "horizon": horizon,
+        },
+    ).json()
+    payload = {"geometry": FIELD, "forecast_date": day, "snar_code": "138"}
+    mapped = _events(client.post("/api/forecast-map", json=payload))[-1]["event"] == "result"
+
+    # Over: harvested, or (to the season end, over a range that reaches back into the
+    # season) forecast as of a date in it instead.
+    over = field["season_ended"] is not None or field["hindcast_from"] is not None
+    assert mapped == (not over) == (day >= "2024-10-01"), field["note"]

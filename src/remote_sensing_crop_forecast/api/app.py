@@ -1497,7 +1497,7 @@ MAP_READ_TIMEOUT_S = 300
 #: Finished maps on disk. Raise the version whenever a map's content or shape changes,
 #: or the old ones are served on.
 MAP_NAMESPACE = "forecast_map"
-MAP_VERSION = 3
+MAP_VERSION = 4
 
 
 class _MapPlan(BaseModel):
@@ -1538,7 +1538,7 @@ def _map_plan(request: ForecastMapRequest) -> _MapPlan:
     else:
         inside = outline.representative_point()
         lat, lon = inside.y, inside.x
-    season = None if calendar is None else calendar.harvest_year(request.forecast_date)
+    season = None if calendar is None else calendar.season_ends(request.forecast_date).year
     return _MapPlan(request=request, season=season, lat=round(lat, 6), lon=round(lon, 6))
 
 
@@ -1593,6 +1593,8 @@ async def _stream(run: Callable[[Callable[[BaseModel], None]], BaseModel]) -> As
 
 
 def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> ForecastMapResult:
+    import dataclasses
+
     import numpy as np
     import pandas as pd
 
@@ -1601,6 +1603,7 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     from remote_sensing_crop_forecast.forecast.dataset import site_covariates
     from remote_sensing_crop_forecast.forecast.metrics import MEDIAN_INDEX
     from remote_sensing_crop_forecast.forecast.pixel_map import MapError, forecast_map, map_grid
+    from remote_sensing_crop_forecast.forecast.pixel_series import season_of
     from remote_sensing_crop_forecast.pixels import (
         SeasonParcel,
         pixel_field_from_grid,
@@ -1627,18 +1630,25 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
     if calendar is None:
         raise MapError(f"crop {snar_code!r} of the {season} season has no crop calendar")
     season_end = date(season, *calendar.horizon_end)
-    if request.forecast_date >= season_end:  # before minutes of reading, not after
+    # A winter crop past its end, before the next season begins: the curve is read for the
+    # harvest, to name its day (`forecast_map` refuses).
+    stubble = calendar.autumn_sown and calendar.season_ends(request.forecast_date).year == season
+    if request.forecast_date >= season_end and not stubble:  # before minutes of reading
         raise MapError(
             f"the {calendar.label.lower()} season ends on {season_end:%d %B %Y}; "
             "pick a forecast date before it"
         )
     # The field this season is the one asked about, whatever INVEKOS has at the point.
-    parcels[season] = SeasonParcel(
+    parcels[season] = asked = SeasonParcel(
         year=season,
         snar_code=snar_code,
         crop_name=current.crop_name if current is not None else None,
         geometry=request.geometry,
     )
+    if season_of(request.forecast_date, parcels) > season:
+        # Scenes after the season's end count to the next one (`reading_seasons`); they
+        # may be what confirms this season's harvest.
+        parcels[season + 1] = dataclasses.replace(asked, year=season + 1)
     lap("parcels")
 
     model = _season_model()
@@ -1782,13 +1792,15 @@ def _run_forecast_map(plan: _MapPlan, emit: Callable[[BaseModel], None]) -> Fore
 
 def _season_by_parcel(plan: _MapPlan, parcels: dict[int, SeasonParcel | None]) -> int:
     """The season a forecast date lies in when the client did not name the crop: this
-    year's, unless its crop is off the field and a winter crop is sown for the next. The
-    next year's parcel is then added to `parcels`."""
-    from remote_sensing_crop_forecast.forecast.crops import calendar_for
+    year's, unless its crop is off the field and a winter crop's season has begun since.
+    The next year's parcel is then added to `parcels`."""
+    from remote_sensing_crop_forecast.forecast.crops import calendar_for, season_start
     from remote_sensing_crop_forecast.forecast.pixel_series import season_of
 
-    year = plan.request.forecast_date.year
-    if season_of(plan.request.forecast_date, parcels) == year:
+    day = plan.request.forecast_date
+    year = day.year
+    begun = season_start(day, autumn_sown=True).year == year
+    if not begun or season_of(day, parcels) == year:
         return year
     following = _season_parcels(plan.lat, plan.lon, (year + 1,)).get(year + 1)
     calendar = None if following is None else calendar_for(following.snar_code)

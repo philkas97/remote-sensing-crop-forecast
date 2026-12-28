@@ -50,6 +50,8 @@ CONTEXT_STEPS = 460
 MIN_OBSERVED = 0.15
 #: Pixels per TiRex-2 call.
 BATCH_PIXELS = 64
+#: What a refusal for a harvested winter crop adds (`crops.season_start`).
+NOT_YET = "a new crop is not recognisable yet"
 
 
 class MapError(ValueError):
@@ -116,11 +118,6 @@ def forecast_map(
         raise MapError(f"crop {snar_code!r} has no crop calendar in the season model")
     horizon_end = date(season, *calendar.horizon_end)
     origin = forecast_date + timedelta(days=1)
-    if origin > horizon_end:
-        raise MapError(
-            f"the {calendar.label.lower()} season ends on {horizon_end:%d %B %Y}; "
-            "pick a forecast date before it"
-        )
 
     groups = model.correction.groups if model.correction is not None else ()
     names = window_covariates(groups)
@@ -156,6 +153,17 @@ def forecast_map(
 
     mean = field_mean_frame(field, site)
     _refuse_after_an_event(mean, origin, season, profile)
+    if origin > horizon_end:
+        if calendar.autumn_sown:
+            raise MapError(
+                f"no harvest shows in the curve (clouds can hide one), but the "
+                f"{calendar.label.lower()} season ended on {horizon_end:%d %B %Y}: the field "
+                f"counts as harvested, and {NOT_YET}"
+            )
+        raise MapError(
+            f"the {calendar.label.lower()} season ends on {horizon_end:%d %B %Y}; "
+            "pick a forecast date before it"
+        )
     field_window = window(mean, field.lat, field.lon)
     if field_window is None:
         raise MapError("too few clear scenes of this field before the forecast date")
@@ -205,9 +213,9 @@ def _refuse_after_an_event(
     mean: pd.DataFrame, origin: date, season: int, profile: CropProfile
 ) -> None:
     """Raise when the crop of `season` was cut or harvested, read on the field's mean
-    curve as it was known before `origin`. A date before that season has begun (a winter
-    crop's map in August or September) has no event of it: what was harvested then is
-    the season before."""
+    curve as it was known before `origin`. Where the last grid step still lies before
+    that season began (the first days of October), what was harvested then is the season
+    before."""
     before = mean.loc[mean.index < pd.Timestamp(origin)]
     if before.empty:
         return
@@ -218,8 +226,9 @@ def _refuse_after_an_event(
     for event in reversed(reading.events):
         day = f"{event.occurred.day} {event.occurred:%B %Y}"
         if event.reaction == "end":
+            again = f"; {NOT_YET}" if profile.calendar.autumn_sown else ""
             raise MapError(
-                f"the field was harvested around {day}, so there is nothing left to forecast"
+                f"the field was harvested around {day}, so there is nothing left to forecast{again}"
             )
         if event.reaction == "restart":
             raise MapError(

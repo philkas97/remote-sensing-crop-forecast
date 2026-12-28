@@ -300,19 +300,21 @@ def test_a_reading_after_the_forecast_date_changes_no_deviation_feature() -> Non
 
 
 @pytest.mark.parametrize("day", [date(2024, 8, 10), date(2024, 9, 30)])
-def test_the_harvest_before_does_not_refuse_the_next_winter_season(
+def test_a_winter_field_on_stubble_is_refused_as_harvested(
     shipped: CropSeasonModel, day: date
 ) -> None:
-    # The stubble of 2024, with nothing sown yet, on a map of the 2025 wheat.
+    # The wheat of 2023 as a 2024 season, on a date after its end.
     field = _field()
     keep = [i for i, scene in enumerate(field.dates) if scene <= day]
-    field = dataclasses.replace(field, dates=[field.dates[i] for i in keep], lai=field.lai[:, keep])
+    field = dataclasses.replace(
+        field,
+        dates=[field.dates[i] for i in keep],
+        lai=field.lai[:, keep],
+        parcels={**field.parcels, 2024: SeasonParcel(2024, "138", None, {})},
+    )
     names = window_covariates(shipped.correction.groups)  # type: ignore[union-attr]
-    grid = map_grid(date(2018, 8, 1), day, SEASON_END)
+    grid = map_grid(date(2018, 8, 1), day, date(2024, 7, 31))
     site = pd.DataFrame(1.0, index=grid, columns=list(names))
 
-    result = forecast_map(field, site, 2025, day, shipped, LastValue())
-
-    assert result.dates[0] == day + timedelta(days=1)
-    assert result.dates[-1] >= date(2025, 7, 27)
-    assert np.isfinite(result.fans).all()
+    with pytest.raises(MapError, match=r"harvested around .*not recognisable yet"):
+        forecast_map(field, site, 2024, day, shipped, LastValue())

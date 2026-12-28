@@ -124,8 +124,9 @@ has no forecast. After a detected cut or harvest of the mapped season there is n
 **Season end** — the date a crop's forecast stops and past which it counts as harvested:
 the calendar's horizon end of the season a date lies in. A winter crop's season begins on
 1 October, so in November it is the stand just sown; a series that reaches back to the
-harvest before is still about that one. A map takes a winter crop's next season from
-1 August, when the field may still be stubble.
+harvest before is still about that one. Until 1 October a harvested winter field stays
+harvested and has no map: volunteers or a catch crop on the stubble cannot be told from a
+sowing. The field forecast says the season has ended.
 
 **Point bundle** — the assembled result of a point query across all four domains
 (spectral, weather, soil, crop). The unit we cache, serialise, and eventually feed to

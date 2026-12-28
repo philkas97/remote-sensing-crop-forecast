@@ -25,9 +25,9 @@ Release 3.0.0, to be merged into `main` after v2. It makes the forecast usable o
 - **The forecast map stays v2 per pixel.** The alternative, the split (field forecast × learned deviation), is not significantly better at the pattern overall (+2.1 % [−0.0, 4.2]). It is better on grain maize and winter barley, v2 per pixel on winter wheat from 15 June (ADR-0017). The split is a candidate for a later release.
 - **The departure alert is off.** Precision 0.17 [0.14, 0.21], recall 0.49 [0.42, 0.57], only 1.17 times as often right as picking fields at random [1.00, 1.34] (ADR-0016, amendment).
 
-**Season rules around sowing, made on 2026-12-28 and not yet confirmed by the user:**
+**Season rules around sowing** (decided on 2026-12-28):
 
-- From 1 August a winter-crop map is drawn for the next season, even on stubble with nothing sown yet. The map for a stubble field in August is untested. The field forecast on the same date still says "harvested".
+- A harvested winter-crop field stays "harvested" until 1 October and has no map, also where clouds hid the harvest. The field forecast says the season has ended; over a date range that starts after the harvest it still draws the stubble. Volunteers or a catch crop on the stubble cannot be told from a sowing. From 1 October the next season is forecast, whether or not anything has come up.
 - A date range that reaches back to the previous harvest counts as the harvested season; "just sown" applies when it starts after that harvest.
 
 What failed its rule stays in the code, switched off (`--all-origins`, `--adapter`, the band per lead time), or was dropped (productivity index). All runs: `docs/research/v3-experiments.md` and `pixel-forecast.md`.
@@ -36,7 +36,7 @@ A collection of whole-field data beyond wheat is running. It is not part of this
 
 ## How it was checked
 
-- [x] `uv run pytest -m "not network"` passes: 931 tests with every extra; 906 passed, 7 skipped with CI's extras
+- [x] `uv run pytest -m "not network"` passes: 953 tests with every extra; 928 passed, 7 skipped with CI's extras
 - [x] `uv run ruff check . && uv run ruff format --check . && uv run mypy src`
 - [x] For a forecasting change: numbers with `n`, against the baselines and the crop climatology (below)
 - [x] For a new source: endpoint and parameters recorded in `docs/research/data-sources.md`
@@ -61,7 +61,7 @@ No screenshot: the ones of the map are from before the last changes to the app.
 **Blast Radius:** forecasts
 
 - Every season forecast changes a little.
-- After a detected harvest `/api/forecast` returns no forecast dates and sets `season_ended`. A client that expects a fan must handle that. There is no map after a detected cut or harvest; the reason is given.
+- After a detected harvest `/api/forecast` returns no forecast dates and sets `season_ended`. A client that expects a fan must handle that. There is no map after a detected cut or harvest, nor for a winter crop from its season's end to 30 September; the reason is given.
 - The API gained fields and one endpoint. Where an INVEKOS outage used to give an empty answer, the forecast map now reports an error.
 - `crop_backtest.py` refuses series collected before 2026-12-20; `scripts/rebuild_series.py` adds the missing columns from the pixel cache.
 - A first map of a field reads eight seasons, about 20 minutes. A new date on a 22 ha field keeps the CPU busy for one to two minutes.
