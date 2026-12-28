@@ -16,7 +16,7 @@ Release 3.0.0, to be merged into `main` after v2. It makes the forecast usable o
 **Fixed**, v2's faults first:
 
 - **Readings from after the forecast date.** Haze spikes were judged with the following scene (in v1 and v2, fit and scores included). Hindcasts, past requests and `rscf season --date` also read up to 4 days of later weather or scenes. In the app and the CLI a context now ends with what was known on the date. In the backtest a named origin such as "apr15" is the first 5-day grid step on or after that date, so its context can hold scenes from up to 3 days after the label; it still ends before the first forecast step. The fixes of 2026-12-28 did not change the fit or the scores.
-- **AROME.** v2 lost its short-range weather forecast without an error when GeoSphere stopped the `nwp-v1` product. v3 reads `nwp-v2`, and uses today's run only for a request whose first forecast step is not over.
+- **AROME.** v2 lost its short-range weather forecast without an error when GeoSphere stopped the `nwp-v1` product. v3 reads `nwp-v2`, and uses today's run only for a request whose last date is at most two days back.
 - A winter crop sown this autumn is no longer taken for harvested.
 - An INVEKOS outage is reported as one, not as "no parcel here".
 

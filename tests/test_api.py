@@ -904,12 +904,15 @@ def test_a_located_just_sown_crop_with_history_is_not_taken_for_harvested(
     assert body["dates"][-1] > "2025-07-01"
 
 
-@pytest.mark.parametrize(("age_days", "used"), [(2, True), (8, True), (15, False), (60, False)])
+@pytest.mark.parametrize(
+    ("age_days", "step_days", "used"),
+    [(0, 5, True), (2, 5, True), (3, 5, False), (8, 5, False), (8, 30, False), (60, 30, False)],
+)
 def test_todays_weather_forecast_reaches_only_a_request_it_can_start(
-    client: TestClient, monkeypatch, age_days, used
+    client: TestClient, monkeypatch, age_days, step_days, used
 ):
-    # AROME is today's run. It belongs to the first forecast step of a request dated now;
-    # in a request dated further back it would sit weeks into the horizon.
+    # AROME is today's run and reaches about 60 hours. A request dated within that reach is
+    # dated now; further back, the run is weather from after the request's date.
     from remote_sensing_crop_forecast.api import app as app_module
     from remote_sensing_crop_forecast.models import WeatherSeries
     from remote_sensing_crop_forecast.sources.base import SourceError
@@ -941,7 +944,8 @@ def test_todays_weather_forecast_reaches_only_a_request_it_can_start(
     response = client.post(
         "/api/forecast",
         json={
-            "dates": [(last - timedelta(days=5 * i)).isoformat() for i in (3, 2, 1, 0)],
+            "dates": [(last - timedelta(days=step_days * i)).isoformat() for i in (3, 2, 1, 0)],
+            "freq_days": step_days,
             "values": [1.0, 1.1, 1.2, 1.3],
             "horizon": 18,
             "lat": 48.2,

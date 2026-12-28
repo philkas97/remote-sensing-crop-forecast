@@ -1237,6 +1237,11 @@ FORECAST_WEATHER_PARAMETERS = {"2t": "forecast_t2m", "tp": "forecast_rr_acc"}
 HOURLY_AMOUNT_PARAMETERS = frozenset({"tp"})
 
 
+#: How far AROME reaches: about 60 hours (`docs/research/data-sources.md` #2.1), two
+#: whole days.
+AROME_REACH = timedelta(days=2)
+
+
 def forecast_per_bin(
     series: WeatherSeries, bin_starts: list[date], step: timedelta
 ) -> dict[str, list[float]]:
@@ -1291,11 +1296,10 @@ def _forecast_weather_covariates(
     if not request.use_weather or request.lat is None or request.lon is None:
         return None, []
 
-    # AROME is today's run and covers the next ~60h. It belongs to a request whose first
-    # forecast step is not over: in one dated further back it would be weather from
-    # after that date, weeks into the horizon. That also keeps replays of past seasons
-    # from asking a keyless, rate-limited service at all.
-    if date.today() >= grid_dates[-1] + 2 * step:
+    # AROME is today's run. A request dated within the run's reach is dated now; in one
+    # dated further back the run is weather from after that date. That also keeps replays
+    # of past seasons from asking a keyless, rate-limited service at all.
+    if date.today() - max(request.dates) > AROME_REACH:
         return None, []
 
     try:

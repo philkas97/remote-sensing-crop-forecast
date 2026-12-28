@@ -63,7 +63,8 @@ forecast.
   and the weather of up to four days past the date, so a past forecast from the command
   line was closer to the truth than it could have been on that day.
 - **Today's weather forecast is no longer put into a request dated in the past** (crops
-  without a calendar). AROME is used only while the first forecast step is not over.
+  without a calendar). AROME is used only for a request whose last date is today or at most
+  two days back, its reach of about 60 hours; the step length plays no part.
 - **An INVEKOS outage is reported as one.** It read as "no parcel here", and a forecast map
   made then lacked seasons and was cached like that. The crop
   rotation at a point read the same way, and a site bundle without it was cached.
