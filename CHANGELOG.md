@@ -62,6 +62,11 @@ forecast.
 - **`rscf season` reads nothing from after `--date`.** Its last 5-day step held the scenes
   and the weather of up to four days past the date, so a past forecast from the command
   line was closer to the truth than it could have been on that day.
+- **The short-range weather forecast (AROME) is read again.** GeoSphere stopped issuing
+  `nwp-v1` on 2026-11-04; it still answered, with no hours, so the forecast covariates went
+  missing without an error. v3 reads `nwp-v2`, and an answer without hours is now an error
+  that the API logs. Only the plain TiRex-2 forecast (no crop calendar for the crop or
+  index) uses AROME.
 - **Today's weather forecast is no longer put into a request dated in the past** (crops
   without a calendar). AROME is used only for a request whose last date is today or at most
   two days back, its reach of about 60 hours; the step length plays no part. Its hours mostly
