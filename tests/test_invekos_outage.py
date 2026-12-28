@@ -9,6 +9,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from remote_sensing_crop_forecast.pixels import season_parcels
 from remote_sensing_crop_forecast.sources.base import SourceError
 from remote_sensing_crop_forecast.sources.crop import InvekosSource
 
@@ -50,3 +51,9 @@ def test_one_release_that_answers_is_enough(offline_settings):
     )
 
     assert source.list_parcels(BBOX, 2024) == []
+
+
+def test_a_season_not_published_yet_is_no_parcel_through_the_season_lookup(offline_settings):
+    source = _invekos(offline_settings, lambda url: httpx.Response(404))
+
+    assert season_parcels(source, 48.21, 16.70, (2027,)) == {2027: None}

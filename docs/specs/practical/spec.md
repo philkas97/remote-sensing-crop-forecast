@@ -253,7 +253,8 @@ it computes it: a series goes in, events, dates, alerts and a fan come out.
   - a re-sowing;
   - an unexplained mid-season drop, which is flagged without a restart;
   - an atmospheric spike, which must not be an event;
-  - a field below its band for two clear observations, which must raise the alert; one observation must not;
+  - a field below its band for two clear observations, which must raise the alert; one observation must not
+    (three since ADR-0016's amendment of 2026-12-21);
   - crop dates on a known curve, with grassland none and beet the peak only;
   - an as-of date mid-season and on a cloudy stretch.
 - **Backtest harness.** Origins on every grid step; band coverage per crop with the
