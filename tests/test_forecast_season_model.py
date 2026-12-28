@@ -141,7 +141,7 @@ def test_every_origin_precedes_the_horizon_end():
     for calendar in CROP_CALENDARS.values():
         for _, origin in calendar.origins:
             assert origin < calendar.horizon_end, calendar.key
-        assert calendar.season_end > calendar.horizon_end
+        assert calendar.cut_end > calendar.horizon_end
 
 
 def test_unknown_code_has_no_calendar():
@@ -350,8 +350,8 @@ def test_season_end_is_a_real_date_for_every_month():
     base = CROP_CALENDARS["winter_wheat"]
     for month in range(1, 13):
         calendar = dataclasses.replace(base, horizon_end=(month, 15))
-        pd.Timestamp(2024, *calendar.season_end)  # raises on 31 February
-        pd.Timestamp(2025, *calendar.season_end)
+        pd.Timestamp(2024, *calendar.cut_end)  # raises on 31 February
+        pd.Timestamp(2025, *calendar.cut_end)
 
 
 # -- weather, soil and the band ------------------------------------------------------

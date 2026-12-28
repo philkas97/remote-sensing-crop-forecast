@@ -158,7 +158,7 @@ def _curves(
                 years=[year],
                 snar_codes=calendar.snar_codes,
                 season_start=calendar.season_start,
-                season_end=calendar.season_end,
+                season_end=calendar.cut_end,
                 start_in_previous_year=calendar.season_start_previous_year,
             )
             out += [(curve, year) for curve in found["lai"] if curve.notna().sum() >= 8]

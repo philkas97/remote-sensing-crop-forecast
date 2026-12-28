@@ -104,7 +104,7 @@ def season_span(season: FieldSeason) -> tuple[pd.Timestamp, pd.Timestamp]:
     start_year = season.year - 1 if calendar.season_start_previous_year else season.year
     return (
         pd.Timestamp(start_year, *calendar.season_start),
-        pd.Timestamp(season.year, *calendar.season_end),
+        pd.Timestamp(season.year, *calendar.cut_end),
     )
 
 

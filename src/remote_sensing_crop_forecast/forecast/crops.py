@@ -111,7 +111,7 @@ class CropCalendar:
         return day.year + int(self.autumn_sown and day.month >= 8)
 
     @property
-    def season_end(self) -> tuple[int, int]:
+    def cut_end(self) -> tuple[int, int]:
         """Last (month, day) of a site-year's cut: a month past the horizon end, so
         the climatology is defined across the whole horizon and the harvest after it."""
         month, _ = self.horizon_end

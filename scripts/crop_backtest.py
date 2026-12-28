@@ -581,7 +581,7 @@ def _curves(
             snar_codes=calendar.snar_codes,
             targets=targets,
             season_start=calendar.season_start,
-            season_end=calendar.season_end,
+            season_end=calendar.cut_end,
             start_in_previous_year=calendar.season_start_previous_year,
         )
         for target, series in found.items():

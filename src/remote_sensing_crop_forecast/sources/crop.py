@@ -14,7 +14,8 @@ bulk training-set construction, switch to the GeoPackage downloads documented in
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Callable, Iterator
+from typing import Any, TypeVar
 
 from shapely.geometry import shape
 from shapely.geometry.base import BaseGeometry
@@ -23,6 +24,8 @@ from remote_sensing_crop_forecast.models import CropParcel, PointQuery
 from remote_sensing_crop_forecast.sources.base import HttpSource, SourceError, SourceNotFound
 
 logger = logging.getLogger(__name__)
+
+_Answer = TypeVar("_Answer")
 
 #: Years published as a single collection, before AMA split into two yearly releases.
 _SINGLE_RELEASE_YEARS = range(2015, 2022)
@@ -126,23 +129,33 @@ class InvekosSource(HttpSource):
         water, or land whose holder claims no subsidy. An outage is one, and is raised
         as in `list_parcels`.
         """
+        for _, parcel in self._releases(
+            year, lambda key: self._fetch_collection(query, year, key, buffer_deg)
+        ):
+            if parcel is not None:
+                return parcel
+        return None
+
+    def _releases(self, year: int, ask: Callable[[str], _Answer]) -> Iterator[tuple[str, _Answer]]:
+        """Each release of a year that answers `ask`, with its answer, the newest first.
+
+        A release can be absent (the current year's winter update, say), and the next
+        one is asked. No answer at all is one only if none of them exists; a failure
+        other than a 404 is then raised.
+        """
         answered, outage = False, None
         for key in self.collection_keys(year):
             try:
-                parcel = self._fetch_collection(query, year, key, buffer_deg)
+                answer = ask(key)
             except SourceError as exc:
-                # A release can be absent (e.g. the current year's winter update is
-                # not published yet); fall through to the earlier release.
                 logger.debug("INVEKOS %s unavailable: %s", key, exc)
                 if not isinstance(exc, SourceNotFound):
                     outage = exc
                 continue
             answered = True
-            if parcel is not None:
-                return parcel
+            yield key, answer
         if outage is not None and not answered:
             raise outage
-        return None
 
     def fetch(self, query: PointQuery, buffer_deg: float = 1e-4) -> list[CropParcel]:
         """One parcel per year spanned by the query's date range, oldest first.
@@ -192,20 +205,13 @@ class InvekosSource(HttpSource):
         if start_index:
             params["startIndex"] = start_index
 
-        answered, outage = False, None
-        for key in self.collection_keys(year):
+        def ask(key: str) -> Any:
             collection = self.settings.invekos_collection_template.format(key=key)
-            try:
-                payload = self.get_json(
-                    f"{self.settings.invekos_url}/collections/{collection}/items", params
-                )
-            except SourceError as exc:
-                logger.debug("INVEKOS %s unavailable: %s", key, exc)
-                if not isinstance(exc, SourceNotFound):
-                    outage = exc
-                continue
-            answered = True
+            return self.get_json(
+                f"{self.settings.invekos_url}/collections/{collection}/items", params
+            )
 
+        for key, payload in self._releases(year, ask):
             parcels: list[tuple[CropParcel, BaseGeometry]] = []
             for feature in payload.get("features") or []:
                 geometry_json = feature.get("geometry")
@@ -218,8 +224,6 @@ class InvekosSource(HttpSource):
                 parcels.append((self._to_parcel(feature, year, key, None), geometry))
             if parcels:
                 return parcels
-        if outage is not None and not answered:
-            raise outage
         return []
 
     # -- internals -----------------------------------------------------------------

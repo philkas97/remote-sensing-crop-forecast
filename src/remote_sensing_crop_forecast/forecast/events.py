@@ -200,7 +200,7 @@ def calendar_marks(profile: CropProfile, day: date) -> CalendarMarks:
     calendar = profile.calendar
     start = season_start(day, calendar.autumn_sown)
     harvest_year = start.year + 1 if calendar.autumn_sown else start.year
-    index = pd.date_range(start, date(harvest_year, *calendar.season_end), freq="D")
+    index = pd.date_range(start, date(harvest_year, *calendar.cut_end), freq="D")
     median = profile.climatology.quantiles_on(EVENT_TARGET, index)[:, MEDIAN_INDEX]
     curve = pd.Series(median, index=index)
     if not np.isfinite(median).any():
