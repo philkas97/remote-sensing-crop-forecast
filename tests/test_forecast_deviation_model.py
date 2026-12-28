@@ -54,6 +54,7 @@ def test_the_smallest_leaf_grows_with_the_pixels_per_field():
 
 
 def test_it_learns_a_pattern_and_clips_its_forecast():
+    pytest.importorskip("sklearn.ensemble")
     rng = np.random.default_rng(0)
     n = 4000
     X = np.full((n, len(DEVIATION_FEATURES)), np.nan)
@@ -68,6 +69,7 @@ def test_it_learns_a_pattern_and_clips_its_forecast():
 
 
 def test_the_model_round_trips_inside_the_season_model():
+    pytest.importorskip("sklearn.ensemble")
     rng = np.random.default_rng(1)
     X = rng.normal(size=(600, len(DEVIATION_FEATURES)))
     y = 0.1 * X[:, 0]
