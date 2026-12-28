@@ -155,7 +155,7 @@ def forecast_map(
         return dataclasses.replace(found[0], crop_history=history) if found else None
 
     mean = field_mean_frame(field, site)
-    _refuse_after_an_event(mean, origin, profile)
+    _refuse_after_an_event(mean, origin, season, profile)
     field_window = window(mean, field.lat, field.lon)
     if field_window is None:
         raise MapError("too few clear scenes of this field before the forecast date")
@@ -201,11 +201,17 @@ def forecast_map(
     )
 
 
-def _refuse_after_an_event(mean: pd.DataFrame, origin: date, profile: CropProfile) -> None:
-    """Raise when the field was cut or harvested this season, read on its mean curve as
-    it was known before `origin`."""
+def _refuse_after_an_event(
+    mean: pd.DataFrame, origin: date, season: int, profile: CropProfile
+) -> None:
+    """Raise when the crop of `season` was cut or harvested, read on the field's mean
+    curve as it was known before `origin`. A date before that season has begun (a winter
+    crop's map in August or September) has no event of it: what was harvested then is
+    the season before."""
     before = mean.loc[mean.index < pd.Timestamp(origin)]
     if before.empty:
+        return
+    if profile.calendar.season_ends(before.index[-1].date()).year < season:
         return
     values = as_of(before["lai"].to_numpy(float), before[f"lai{AS_OF_SUFFIX}"].to_numpy(float))
     reading = read_events([stamp.date() for stamp in before.index], values, profile)

@@ -56,6 +56,8 @@ forecast.
 
 ### Fixed
 
+- **A forecast map dated August or September for a winter crop is no longer refused** because
+  of the harvest of the season before.
 - **A winter crop sown this autumn is no longer taken for harvested.** The season's end was
   taken in the calendar year of the last date. A range that reaches back to the summer's
   harvest, like the web app's default, is still about the season harvested then.

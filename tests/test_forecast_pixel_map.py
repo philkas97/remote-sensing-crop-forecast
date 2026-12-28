@@ -297,3 +297,22 @@ def test_a_reading_after_the_forecast_date_changes_no_deviation_feature() -> Non
 
     assert len(bare.X)
     np.testing.assert_array_equal(bare.X, dense.X)
+
+
+@pytest.mark.parametrize("day", [date(2024, 8, 10), date(2024, 9, 30)])
+def test_the_harvest_before_does_not_refuse_the_next_winter_season(
+    shipped: CropSeasonModel, day: date
+) -> None:
+    # The stubble of 2024, with nothing sown yet, on a map of the 2025 wheat.
+    field = _field()
+    keep = [i for i, scene in enumerate(field.dates) if scene <= day]
+    field = dataclasses.replace(field, dates=[field.dates[i] for i in keep], lai=field.lai[:, keep])
+    names = window_covariates(shipped.correction.groups)  # type: ignore[union-attr]
+    grid = map_grid(date(2018, 8, 1), day, SEASON_END)
+    site = pd.DataFrame(1.0, index=grid, columns=list(names))
+
+    result = forecast_map(field, site, 2025, day, shipped, LastValue())
+
+    assert result.dates[0] == day + timedelta(days=1)
+    assert result.dates[-1] >= date(2025, 7, 27)
+    assert np.isfinite(result.fans).all()
