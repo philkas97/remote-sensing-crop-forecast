@@ -59,7 +59,8 @@ forecast.
 - **Today's weather forecast is no longer put into a request dated in the past** (crops
   without a calendar). AROME is used only while the first forecast step is not over.
 - **An INVEKOS outage is reported as one.** It read as "no parcel here", and a forecast map
-  made then lacked seasons and was cached like that.
+  made then lacked seasons and was cached like that. The crop
+  rotation at a point read the same way, and a site bundle without it was cached.
 - **A forecast map dated August or September for a winter crop is no longer refused** because
   of the harvest of the season before.
 - **A winter crop sown this autumn is no longer taken for harvested.** The season's end was

@@ -123,8 +123,10 @@ class InvekosSource(HttpSource):
         """The parcel covering the point in one year, or None if there is none.
 
         A missing result is normal, not an error: the point may be forest, urban,
-        water, or land whose holder claims no subsidy.
+        water, or land whose holder claims no subsidy. An outage is one, and is raised
+        as in `list_parcels`.
         """
+        answered, outage = False, None
         for key in self.collection_keys(year):
             try:
                 parcel = self._fetch_collection(query, year, key, buffer_deg)
@@ -132,9 +134,14 @@ class InvekosSource(HttpSource):
                 # A release can be absent (e.g. the current year's winter update is
                 # not published yet); fall through to the earlier release.
                 logger.debug("INVEKOS %s unavailable: %s", key, exc)
+                if not isinstance(exc, SourceNotFound):
+                    outage = exc
                 continue
+            answered = True
             if parcel is not None:
                 return parcel
+        if outage is not None and not answered:
+            raise outage
         return None
 
     def fetch(self, query: PointQuery, buffer_deg: float = 1e-4) -> list[CropParcel]:
