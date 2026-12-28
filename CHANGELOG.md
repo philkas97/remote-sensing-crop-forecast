@@ -56,6 +56,9 @@ forecast.
 
 ### Fixed
 
+- **`rscf season` in autumn forecasts the winter crop just sown**, not the season that
+  was harvested in summer. Where INVEKOS has not published that season's declaration yet,
+  it says so.
 - **`rscf season` reads nothing from after `--date`.** Its last 5-day step held the scenes
   and the weather of up to four days past the date, so a past forecast from the command
   line was closer to the truth than it could have been on that day.

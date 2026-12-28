@@ -107,3 +107,10 @@ def test_a_bundle_without_rotation_because_of_an_outage_is_not_kept(offline_sett
 
     assert "invekos" in down.errors
     assert "invekos" not in again.errors
+
+
+def test_a_year_is_published_once_one_of_its_releases_is_offered(offline_settings):
+    offered = {"collections": [{"id": "i009501:invekos_schlaege_2026_1_polygon"}]}
+    source = _invekos(offline_settings, lambda url: httpx.Response(200, json=offered))
+
+    assert (source.is_published(2026), source.is_published(2027)) == (True, False)

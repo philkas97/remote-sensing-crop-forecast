@@ -94,3 +94,70 @@ def test_a_past_forecast_reads_nothing_from_after_its_date(monkeypatch):
     # date, p10, p50, p90, usual; only the truth column may know the later record
     assert [row[:5] for row in whole] == [row[:5] for row in known]
     assert any(row[5] != "." for row in whole)
+
+
+SOWN = date(2024, 11, 20)
+
+
+def _season_on(monkeypatch, on: date, crops: dict[int, str], published: bool = False):
+    """`rscf season --date on` at a point with `crops` declared; `published` says
+    whether INVEKOS has the declaration of the season after `on`'s year."""
+
+    class _Invekos:
+        def fetch(self, query):
+            return [
+                CropParcel(year=year, snar_code=code, crop_name=code)
+                for year, code in crops.items()
+                if query.start.year <= year <= query.end.year
+            ]
+
+        def is_published(self, year):
+            return published or year in crops
+
+    class _Collector:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def collect(self, query, **kwargs):
+            return _bundle(on)
+
+    monkeypatch.setattr(cli, "InvekosSource", _Invekos)
+    monkeypatch.setattr(cli, "PointCollector", _Collector)
+    monkeypatch.setitem(sys.modules, "tirex2", None)
+    return CliRunner().invoke(
+        cli.app, ["season", "--lat", "48.2", "--lon", "16.7", "--date", str(on)]
+    )
+
+
+def test_a_just_sown_winter_crop_is_forecast_to_its_own_harvest(monkeypatch):
+    result = _season_on(monkeypatch, SOWN, {2024: "138", 2025: "138"})
+
+    assert result.exit_code == 0, result.output
+    assert "forecast from 2024-11-20 to 2025-07-31" in result.output
+
+
+def test_a_declaration_not_published_yet_is_said_so(monkeypatch):
+    result = _season_on(monkeypatch, SOWN, {2024: "138"})
+
+    assert result.exit_code == 1
+    assert "2024-07-31" in result.output
+    assert "not published the 2025 declaration yet" in result.output
+
+
+def test_after_harvest_a_spring_crop_next_year_leaves_the_season_ended(monkeypatch):
+    result = _season_on(monkeypatch, SOWN, {2024: "138", 2025: "105"})
+
+    assert result.exit_code == 1
+    assert "season ended on 2024-07-31" in result.output
+    assert "published" not in result.output
+
+
+def test_a_spring_crop_still_standing_in_october_keeps_its_season(monkeypatch):
+    # Sugar beet stands into the autumn; winter wheat follows it in the declaration.
+    result = _season_on(monkeypatch, date(2024, 10, 5), {2024: "651", 2025: "138"})
+
+    assert result.exit_code == 0, result.output
+    assert "to 2024-" in result.output

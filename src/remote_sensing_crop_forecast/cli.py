@@ -279,17 +279,46 @@ def season(
 
     history_start = origin - timedelta(days=history_days)
     year_query = PointQuery(
-        lat=lat, lon=lon, start=date(history_start.year, 1, 1), end=date(origin.year, 12, 31)
+        lat=lat, lon=lon, start=date(history_start.year, 1, 1), end=date(origin.year + 1, 12, 31)
     )
-    found = InvekosSource().fetch(year_query)
-    # The field's earlier crops let the correction compare each earlier season with
-    # its own crop's calendar.
-    crop_history = {p.year: p.snar_code for p in found if p.snar_code}
-    parcels = [p for p in found if p.year == origin.year]
-    if not parcels:
-        typer.secho(f"no INVEKOS parcel at this point in {origin.year}", fg="red", err=True)
+    invekos = InvekosSource()
+    found = invekos.fetch(year_query)
+    declared = {p.year: p for p in found}
+
+    # The parcel of the season the date lies in: this year's while its crop stands,
+    # else the winter crop sown since, which is declared for next year.
+    season_year, ended = None, ""
+    for year in (origin.year, origin.year + 1):
+        parcel = declared.get(year)
+        calendar = None if parcel is None else calendar_for(parcel.snar_code)
+        if calendar is None:
+            continue
+        end = calendar.season_ends(origin)
+        if end.year == year and origin < end:
+            season_year = year
+            break
+        if year == origin.year:
+            ended = (
+                f"the {calendar.label.lower()} season ended on {date(year, *calendar.horizon_end)}"
+            )
+    if season_year is None:
+        current = declared.get(origin.year)
+        if current is None:
+            reason = f"no INVEKOS parcel at this point in {origin.year}"
+            if not invekos.is_published(origin.year):
+                reason = f"INVEKOS has not published the {origin.year} declaration yet"
+        elif calendar_for(current.snar_code) is None:
+            reason = f"{current.crop_name} (SNAR {current.snar_code}) has no crop calendar yet"
+        else:
+            reason = ended
+            if not invekos.is_published(origin.year + 1):
+                reason += (
+                    f", and INVEKOS has not published the {origin.year + 1} declaration yet, "
+                    "so a crop sown since is not known"
+                )
+        typer.secho(reason, fg="red", err=True)
         raise typer.Exit(1)
-    parcel = parcels[0]
+    parcel = declared[season_year]
     calendar = calendar_for(parcel.snar_code)
     profile = model.profile_for(parcel.snar_code)
     if calendar is None or profile is None:
@@ -299,10 +328,10 @@ def season(
             err=True,
         )
         raise typer.Exit(1)
-    end = date(origin.year, *calendar.horizon_end)
-    if origin >= end:
-        typer.secho(f"the {calendar.label.lower()} season ended on {end}", fg="red", err=True)
-        raise typer.Exit(1)
+    end = calendar.season_ends(origin)
+    # The field's earlier crops let the correction compare each earlier season with
+    # its own crop's calendar.
+    crop_history = {p.year: p.snar_code for p in found if p.snar_code and p.year <= season_year}
 
     query = PointQuery(
         lat=lat, lon=lon, start=origin - timedelta(days=history_days), end=min(end, date.today())

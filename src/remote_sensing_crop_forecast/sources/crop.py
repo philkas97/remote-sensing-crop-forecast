@@ -120,6 +120,12 @@ class InvekosSource(HttpSource):
         payload = self.get_json(f"{self.settings.invekos_url}/collections", {"f": "json"})
         return [c["id"] for c in payload.get("collections", [])]
 
+    def is_published(self, year: int) -> bool:
+        """Whether AMA has published a release of the year's declaration."""
+        offered = set(self.available_collections())
+        template = self.settings.invekos_collection_template
+        return any(template.format(key=key) in offered for key in self.collection_keys(year))
+
     def fetch_year(
         self, query: PointQuery, year: int, buffer_deg: float = 1e-4
     ) -> CropParcel | None:
