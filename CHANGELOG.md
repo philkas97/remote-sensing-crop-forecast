@@ -56,6 +56,9 @@ forecast.
 
 ### Fixed
 
+- **A hindcast and a past request no longer read weather from after their date.** The
+  last 5-day step of the context was summed whole, up to four days past the date. The
+  fit and the scores were not affected: a backtest context ends where its forecast begins.
 - **No forecast is scored or fitted with a reading from after its date any more**
   (ADR-0005). Whether the last scene before a forecast date was kept or struck as a haze
   spike depended on the scene after it. This affected the fit and the scores of v1 and

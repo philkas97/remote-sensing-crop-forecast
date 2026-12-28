@@ -372,26 +372,31 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     return binned
 
 
-def site_covariates(bundle: PointBundle, index: pd.DatetimeIndex) -> pd.DataFrame:
+def site_covariates(
+    bundle: PointBundle, index: pd.DatetimeIndex, until: date | None = None
+) -> pd.DataFrame:
     """The weather and soil columns of `build_feature_frame`, on a given grid.
 
     For callers whose canopy series comes from elsewhere — the web app's field mean,
     with the point's weather and soil fetched separately — so the season forecaster's
     correction (`correction.SITE_COVARIATES`) sees the same columns, computed the same
-    way, as it was trained on.
+    way, as it was trained on. No weather of a day after `until` is read: the step
+    `until` lies in then holds the days up to it, as it did on that day.
     """
     crop = bundle.crops[-1] if bundle.crops else None
     crop_grp = crop_group(crop.snar_code) if crop else None
-    return _add_weather_and_soil(pd.DataFrame(index=index), bundle, crop_grp)
+    return _add_weather_and_soil(pd.DataFrame(index=index), bundle, crop_grp, until)
 
 
 def _add_weather_and_soil(
-    binned: pd.DataFrame, bundle: PointBundle, crop_grp: str | None
+    binned: pd.DataFrame, bundle: PointBundle, crop_grp: str | None, until: date | None = None
 ) -> pd.DataFrame:
     """Weather aggregated onto `binned`'s grid, GDD, static soil and the water balance."""
     weather = weather_to_frame(bundle)
     if not weather.empty:
         weather.index = pd.DatetimeIndex(weather.index).tz_localize(None)
+        if until is not None:
+            weather = weather[weather.index < pd.Timestamp(until) + pd.Timedelta(days=1)]
         if "geosphere_TN" in weather.columns and "geosphere_TX" in weather.columns:
             # Daily GDD from daily TN/TX, before binning onto the (usually coarser)
             # spec.freq grid — averaging TN/TX over several days first and computing

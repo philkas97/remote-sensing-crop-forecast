@@ -710,3 +710,143 @@ def test_a_located_forecast_fetches_what_the_models_feature_groups_read(
     assert client.post("/api/forecast", json=request).status_code == 200
     assert seen[0][: len(SITE_COVARIATES)] == SITE_COVARIATES
     assert set(TEMPERATURE_COLUMNS) <= set(seen[0])
+
+
+# -- nothing after the forecast date reaches the context ---------------------------
+
+
+def _stub_wet_after(monkeypatch, app_module, as_of: date):
+    """A site with no rain up to `as_of` and 100 mm on every day after it, and a spy on
+    the windows the season forecaster is given."""
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.forecast import season_model
+    from remote_sensing_crop_forecast.models import PointBundle, PointQuery, WeatherSeries
+
+    def site_bundle(lat, lon, first_year, last_year):
+        days = pd.date_range(f"{first_year}-01-01", f"{last_year}-12-31", freq="D")
+        query = PointQuery(lat=lat, lon=lon, start=days[0].date(), end=days[-1].date())
+        rain = [100.0 if day.date() > as_of else 0.0 for day in days]
+        weather = WeatherSeries(
+            source="geosphere",
+            resource="spartacus-v2-1d-1km",
+            timestamps=[day.to_pydatetime() for day in days],
+            variables={"RR": rain, "TN": [5.0] * len(days), "TX": [15.0] * len(days)},
+            units={},
+        )
+        return PointBundle(query=query, weather=[weather])
+
+    windows = []
+    predict = season_model.CropSeasonForecaster.predict
+
+    def spy(self, window):
+        windows.append(window)
+        return predict(self, window)
+
+    monkeypatch.setattr(app_module, "_site_bundle", site_bundle)
+    monkeypatch.setattr(season_model.CropSeasonForecaster, "predict", spy)
+    monkeypatch.setattr(app_module, "_season_model", _season_model_stub)
+    monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    return windows
+
+
+def _context_rain(window) -> float:
+    import numpy as np
+
+    return float(np.nansum(window.past_context[window.past_covariate_names.index("geosphere_RR")]))
+
+
+def test_a_hindcast_reads_no_weather_from_after_its_date(client: TestClient, monkeypatch):
+    from remote_sensing_crop_forecast.api import app as app_module
+
+    # The 5-day step of 15 May runs from 15 to 19 May; the hindcast is as of the 15th.
+    windows = _stub_wet_after(monkeypatch, app_module, date(2024, 5, 15))
+    dates, values = _march_to_october()
+    body = client.post(
+        "/api/forecast",
+        json={
+            "dates": dates,
+            "values": values,
+            "snar_code": "138",
+            "horizon": 0,
+            "lat": 48.2,
+            "lon": 16.7,
+        },
+    ).json()
+
+    assert body["hindcast_from"] == "2024-05-15"
+    assert windows and all(_context_rain(window) == 0 for window in windows)
+
+
+def test_a_past_request_with_a_horizon_reads_no_weather_from_after_its_last_date(
+    client: TestClient, monkeypatch
+):
+    from remote_sensing_crop_forecast.api import app as app_module
+
+    # Steps start on 1, 6, ... April; the request ends on the 27th, inside the step of
+    # the 26th.
+    windows = _stub_wet_after(monkeypatch, app_module, date(2024, 4, 27))
+    dates = ["2024-04-01", "2024-04-06", "2024-04-11", "2024-04-16", "2024-04-21", "2024-04-27"]
+    response = client.post(
+        "/api/forecast",
+        json={
+            "dates": dates,
+            "values": [2.0, 2.4, 2.8, 3.1, 3.5, 3.9],
+            "snar_code": "138",
+            "horizon": 6,
+            "lat": 48.2,
+            "lon": 16.7,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert windows and all(_context_rain(window) == 0 for window in windows)
+
+
+def test_the_raw_path_reads_no_weather_from_after_the_last_date(client: TestClient, monkeypatch):
+    from remote_sensing_crop_forecast.api import app as app_module
+    from remote_sensing_crop_forecast.models import WeatherSeries
+
+    class _Wet:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def fetch_daily(self, query, parameters):
+            days = [
+                query.start + timedelta(days=i) for i in range((query.end - query.start).days + 1)
+            ]
+            rain = [100.0 if day > date(2024, 4, 27) else 0.0 for day in days]
+            return WeatherSeries(
+                source="geosphere",
+                resource="spartacus-v2-1d-1km",
+                timestamps=[datetime(d.year, d.month, d.day) for d in days],
+                variables={"RR": rain},
+                units={},
+            )
+
+    seen = []
+
+    class _Spy(_ZeroTirex):
+        def predict_batch(self, windows):
+            seen.extend(windows)
+            return super().predict_batch(windows)
+
+    monkeypatch.setattr(app_module, "GeoSphereSource", _Wet)
+    monkeypatch.setattr(app_module, "_tirex", _Spy)
+    response = client.post(
+        "/api/forecast",
+        json={
+            "dates": ["2024-04-01", "2024-04-11", "2024-04-21", "2024-04-27"],
+            "values": [1.0, 1.1, 1.2, 1.3],
+            "horizon": 6,
+            "lat": 48.2,
+            "lon": 16.7,
+            "use_weather": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert float(seen[0].past_context.sum()) == 0

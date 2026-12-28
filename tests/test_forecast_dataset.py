@@ -26,6 +26,7 @@ from remote_sensing_crop_forecast.forecast.dataset import (
     build_feature_frame,
     build_windows,
     group_windows_by_crop,
+    site_covariates,
     split_by_point,
     split_by_season,
     windows_at_origins,
@@ -1167,3 +1168,45 @@ def test_the_truth_keeps_the_whole_records_judgement():
     assert np.isnan(window.target_horizon[0, 2])
     assert window.record is not None
     assert np.isnan(window.record[0, 14]) and window.record[1, 14] == pytest.approx(1.0)
+
+
+def test_a_backtest_context_holds_no_weather_from_its_horizon():
+    """The fit's and the scores' last context step ends where the forecast begins."""
+    days = pd.date_range("2023-10-01", "2024-07-31", freq="D")
+    rain = [100.0 if day >= pd.Timestamp("2024-04-18") else 0.0 for day in days]
+    grid = pd.date_range("2023-10-01", "2024-07-31", freq="5D")  # 18 April is a step
+    bundle = PointBundle(
+        query=PointQuery(lat=48.2, lon=16.7, start=days[0].date(), end=days[-1].date()),
+        weather=[
+            WeatherSeries(
+                source="geosphere",
+                resource="spartacus-v2-1d-1km",
+                timestamps=[day.to_pydatetime() for day in days],
+                variables={"RR": rain},
+                units={},
+            )
+        ],
+    )
+    frame = site_covariates(bundle, grid)
+    frame["lai"] = 1.0
+    frame["observed"] = 1.0
+    spec = FeatureSpec(
+        targets=("lai",),
+        past_covariates=("geosphere_RR",),
+        future_covariates=(),
+        freq="5D",
+        context_length=30,
+        horizon=1,
+    )
+
+    (window,) = windows_at_origins(
+        frame,
+        spec,
+        origins=[("apr15", date(2024, 4, 15))],
+        horizon_end=date(2024, 7, 31),
+        latitude=48.2,
+        longitude=16.7,
+    )
+
+    assert window.timestamps[window.context_length] == pd.Timestamp("2024-04-18")
+    assert np.nansum(window.past_context) == 0

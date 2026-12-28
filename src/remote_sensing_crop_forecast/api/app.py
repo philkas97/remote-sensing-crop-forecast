@@ -1161,7 +1161,13 @@ def _weather_covariates(
         return None, []
 
     # Daily weather onto the (coarser) forecast grid: sums accumulate, states average.
-    by_day = {stamp.date(): index for index, stamp in enumerate(series.timestamps)}
+    # The request's last date is its forecast date: the last step reads no day after it.
+    as_of = max(request.dates)
+    by_day = {
+        stamp.date(): index
+        for index, stamp in enumerate(series.timestamps)
+        if stamp.date() <= as_of
+    }
     rows: list[list[float]] = []
     names: list[str] = []
 
@@ -1383,7 +1389,9 @@ def _field_context(
             dates[-1].year,
         )
         bundle = _site_bundle(round(request.lat, 5), round(request.lon, 5), *years)
-        frame = site_covariates(bundle, pd.DatetimeIndex(dates))
+        frame = site_covariates(
+            bundle, pd.DatetimeIndex(dates), until=inputs.hindcast_from or max(request.dates)
+        )
         covariates = np.vstack(
             [
                 frame[name].to_numpy(dtype=float) if name in frame else np.full(len(dates), np.nan)
