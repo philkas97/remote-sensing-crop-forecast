@@ -25,6 +25,7 @@ from remote_sensing_crop_forecast.forecast.dataset import (
     ForecastWindow,
     build_feature_frame,
     build_windows,
+    frame_as_of,
     group_windows_by_crop,
     site_covariates,
     split_by_point,
@@ -1210,3 +1211,64 @@ def test_a_backtest_context_holds_no_weather_from_its_horizon():
 
     assert window.timestamps[window.context_length] == pd.Timestamp("2024-04-18")
     assert np.nansum(window.past_context) == 0
+
+
+def test_a_forecast_date_after_cloud_keeps_the_weather_up_to_it():
+    """The last clear scene lies three steps before the date: the days between are in
+    the context, unobserved, and none after the date is."""
+    full = _bundle(start=date(2024, 3, 1))  # rain every day
+    on = date(2024, 6, 1)
+    cloudy = full.model_copy(
+        update={
+            "observations": [
+                o
+                for o in full.observations
+                if not on - timedelta(days=15) < o.datetime.date() <= on
+            ]
+        }
+    )
+
+    frame = frame_as_of(cloudy, SPEC, on=on, end=date(2024, 7, 31))
+
+    context = frame[: pd.Timestamp(on)]
+    assert context.index[-1] == pd.Timestamp("2024-05-30")
+    assert context["geosphere_RR"].tolist()[:-1] == [5.0] * (len(context) - 1)
+    assert context["geosphere_RR"].iloc[-1] == 3.0  # 30 May to 1 June
+    assert context["observed"].tolist()[-3:] == [0.0, 0.0, 0.0]
+
+
+def test_a_backtest_context_is_not_filled_from_scenes_of_its_horizon():
+    """Gaps are interpolated inside the context only."""
+    full = _bundle(start=date(2024, 3, 1))
+    on = date(2024, 6, 1)
+
+    def contexts(keep):
+        bundle = full.model_copy(
+            update={"observations": [o for o in full.observations if keep(o.datetime.date())]}
+        )
+        frame = build_feature_frame(bundle, FeatureSpec(targets=("lai",), freq="5D"))
+        frame = frame.reindex(pd.date_range(frame.index[0], "2024-07-31", freq="5D"))
+        (window,) = windows_at_origins(
+            frame,
+            FeatureSpec(
+                targets=("lai",),
+                past_covariates=(),
+                future_covariates=(),
+                freq="5D",
+                context_length=30,
+                horizon=1,
+                interpolate_targets=True,
+                min_observed_fraction=0.0,
+            ),
+            origins=[("o", on)],
+            horizon_end=date(2024, 7, 31),
+            latitude=48.2,
+            longitude=16.7,
+            require_scorable=False,
+        )
+        return window.target_context
+
+    def cloudy(day):  # no scene around the date
+        return not on - timedelta(days=20) <= day <= on + timedelta(days=10)
+
+    np.testing.assert_array_equal(contexts(cloudy), contexts(lambda day: cloudy(day) and day <= on))

@@ -261,7 +261,7 @@ def season(
     from remote_sensing_crop_forecast.forecast.correction import field_memory, window_covariates
     from remote_sensing_crop_forecast.forecast.crops import calendar_for
     from remote_sensing_crop_forecast.forecast.dataset import (
-        build_feature_frame,
+        frame_as_of,
         windows_at_origins,
     )
     from remote_sensing_crop_forecast.forecast.features import FeatureSpec
@@ -321,17 +321,16 @@ def season(
         interpolate_targets=True,
         min_observed_fraction=0.0,
     )
-    frame = build_feature_frame(bundle, spec)
+    # Nothing from after the date reaches the context, the same rule as the API's.
+    frame = frame_as_of(bundle, spec, on=origin, end=end)
     if frame.empty or target not in frame:
         typer.secho("no Sentinel-2 observation at this point", fg="red", err=True)
         raise typer.Exit(1)
-    # Reach past the season end, so a forecast made today has its horizon to fill.
-    grid = pd.date_range(frame.index[0], pd.Timestamp(end) + pd.Timedelta(days=5), freq="5D")
-    frame = frame.reindex(grid)  # same anchor and step, so existing rows keep their values
     windows = windows_at_origins(
         frame,
         spec,
-        origins=[("origin", origin)],
+        # The horizon starts with the first step after the date, as the forecast map's.
+        origins=[("origin", origin + timedelta(days=1))],
         horizon_end=end,
         latitude=lat,
         longitude=lon,

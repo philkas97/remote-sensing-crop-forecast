@@ -290,7 +290,9 @@ def _water_capacity(bundle: PointBundle) -> WaterCapacity | None:
     return soil_water_capacity(ebod, soilgrids)
 
 
-def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
+def build_feature_frame(
+    bundle: PointBundle, spec: FeatureSpec, until: date | None = None
+) -> pd.DataFrame:
     """One regular frame per point: canopy variables, weather, calendar terms.
 
     Canopy variables are binned onto the grid and weather is aggregated onto the same
@@ -301,7 +303,17 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     read from. Beside each stands its `*_as_of` twin, the step's value as known at its
     end (`quality.known_at_step_end`), and `observed_as_of`: a context takes its last
     scene from there (`context_as_of`).
+
+    With `until` nothing of a later day is read, as in `site_covariates`: no scene, not
+    even to judge a haze spike by, and no weather.
     """
+    if until is not None:
+        bundle = bundle.model_copy(
+            update={
+                "observations": [o for o in bundle.observations if o.datetime.date() <= until],
+                "radar": [o for o in bundle.radar if o.datetime.date() <= until],
+            }
+        )
     observations = observations_to_frame(bundle, usable_only=True)
     if observations.empty:
         return pd.DataFrame()
@@ -322,6 +334,10 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
         )
 
     binned = numeric.resample(spec.freq).mean()
+    if until is not None:
+        # A record cut at a date reaches to it, not to the last scene before it: the
+        # cloudy steps in between are unobserved, and still have their weather.
+        binned = binned.reindex(pd.date_range(binned.index[0], pd.Timestamp(until), freq=spec.freq))
     # `observed` is derived before any interpolation, so it always records where a
     # real cloud-free acquisition existed rather than where a value happens to be.
     reference = spec.targets[0] if spec.targets[0] in binned else binned.columns[0]
@@ -343,7 +359,7 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     if bundle.radar:
         binned = binned.join(_radar_frame(bundle, binned.index), how="left")
 
-    binned = _add_weather_and_soil(binned, bundle, crop_grp)
+    binned = _add_weather_and_soil(binned, bundle, crop_grp, until)
 
     # One-hot crop group **per timestep**, not per frame. Over a single season these
     # columns are constant and this is the old behaviour; over a multi-year series
@@ -370,6 +386,23 @@ def build_feature_frame(bundle: PointBundle, spec: FeatureSpec) -> pd.DataFrame:
     binned["doy_cos"] = np.cos(2 * np.pi * day_of_year / 365.25)
 
     return binned
+
+
+def frame_as_of(bundle: PointBundle, spec: FeatureSpec, on: date, end: date) -> pd.DataFrame:
+    """The frame of a forecast made on `on`, reaching past `end` for its horizon.
+
+    The steps up to `on` hold what that day knew; the step `on` lies in holds the days
+    up to it. The later steps hold what the whole record says, the truth a past forecast
+    is set against. Empty when no scene was seen by `on`.
+    """
+    known = build_feature_frame(bundle, spec, until=on)
+    if known.empty:
+        return known
+    step = pd.Timedelta(spec.freq)
+    grid = pd.date_range(known.index[0], pd.Timestamp(end) + step, freq=spec.freq)
+    seen = build_feature_frame(bundle, spec).reindex(grid)
+    past = grid <= pd.Timestamp(on)
+    return pd.concat([known.reindex(grid[past], columns=seen.columns), seen[~past]])
 
 
 def site_covariates(

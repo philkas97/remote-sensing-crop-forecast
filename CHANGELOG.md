@@ -56,6 +56,9 @@ forecast.
 
 ### Fixed
 
+- **`rscf season` reads nothing from after `--date`.** Its last 5-day step held the scenes
+  and the weather of up to four days past the date, so a past forecast from the command
+  line was closer to the truth than it could have been on that day.
 - **Today's weather forecast is no longer put into a request dated in the past** (crops
   without a calendar). AROME is used only while the first forecast step is not over.
 - **An INVEKOS outage is reported as one.** It read as "no parcel here", and a forecast map
