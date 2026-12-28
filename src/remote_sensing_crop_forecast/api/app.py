@@ -1278,12 +1278,11 @@ def _forecast_weather_covariates(
     if not request.use_weather or request.lat is None or request.lon is None:
         return None, []
 
-    # AROME only ever covers the next ~60h, so a horizon ending in the past cannot
-    # overlap it and the fetch would return an all-NaN block to be discarded. Skipping
-    # it keeps replays of historical seasons — the common case in a backtest — from
-    # paying a round trip against a keyless, rate-limited service for nothing.
-    horizon_end = grid_dates[-1] + step * horizon
-    if horizon_end < date.today() - timedelta(days=1):
+    # AROME is today's run and covers the next ~60h. It belongs to a request whose first
+    # forecast step is not over: in one dated further back it would be weather from
+    # after that date, weeks into the horizon. That also keeps replays of past seasons
+    # from asking a keyless, rate-limited service at all.
+    if date.today() >= grid_dates[-1] + 2 * step:
         return None, []
 
     try:

@@ -56,6 +56,8 @@ forecast.
 
 ### Fixed
 
+- **Today's weather forecast is no longer put into a request dated in the past** (crops
+  without a calendar). AROME is used only while the first forecast step is not over.
 - **An INVEKOS outage is reported as one.** It read as "no parcel here", and a forecast map
   made then lacked seasons and was cached like that.
 - **A forecast map dated August or September for a winter crop is no longer refused** because

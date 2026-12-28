@@ -902,3 +902,53 @@ def test_a_located_just_sown_crop_with_history_is_not_taken_for_harvested(
 
     assert body["hindcast_from"] is None
     assert body["dates"][-1] > "2025-07-01"
+
+
+@pytest.mark.parametrize(("age_days", "used"), [(2, True), (8, True), (15, False), (60, False)])
+def test_todays_weather_forecast_reaches_only_a_request_it_can_start(
+    client: TestClient, monkeypatch, age_days, used
+):
+    # AROME is today's run. It belongs to the first forecast step of a request dated now;
+    # in a request dated further back it would sit weeks into the horizon.
+    from remote_sensing_crop_forecast.api import app as app_module
+    from remote_sensing_crop_forecast.models import WeatherSeries
+    from remote_sensing_crop_forecast.sources.base import SourceError
+
+    class _Arome:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def fetch_daily(self, query, parameters):
+            raise SourceError("no past weather in this test")
+
+        def fetch_forecast(self, query, parameters):
+            now = datetime.combine(date.today(), datetime.min.time())
+            hours = [now + timedelta(hours=h) for h in range(1, 61)]
+            return WeatherSeries(
+                source="geosphere",
+                resource="nwp-v2-1h-1km",
+                timestamps=hours,
+                variables={name: [1.0] * len(hours) for name in parameters},
+                units={},
+            )
+
+    monkeypatch.setattr(app_module, "GeoSphereSource", _Arome)
+    monkeypatch.setattr(app_module, "_tirex", _ZeroTirex)
+    last = date.today() - timedelta(days=age_days)
+    response = client.post(
+        "/api/forecast",
+        json={
+            "dates": [(last - timedelta(days=5 * i)).isoformat() for i in (3, 2, 1, 0)],
+            "values": [1.0, 1.1, 1.2, 1.3],
+            "horizon": 18,
+            "lat": 48.2,
+            "lon": 16.7,
+            "use_weather": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert bool(response.json()["forecast_covariates"]) is used
