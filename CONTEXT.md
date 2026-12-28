@@ -29,7 +29,7 @@ Unlike an index, it has a defined unit and meaning.
 field mean) in one growing season. This is what we forecast.
 
 **Growth phase** — where a window sits on that curve: `green_up`, `stable` or
-`senescence`. Difficulty differs between them by about a factor of ten, so results
+`senescence`. Difficulty differs between them by about a factor of six, so results
 are always reported stratified by phase.
 
 **Management event** — ploughing, cutting, harvest or re-sowing. A real, permanent step in the
@@ -119,7 +119,13 @@ forecast of this curve, made by the same model as the pixels.
 own curve by the season model, shown as the pixel's departure from the mean of the pixel
 forecasts on a chosen date (ADR-0017). That mean is not the field forecast: the mean of
 the forecasts and the forecast of the mean can differ. A pixel with too little history
-has no forecast. After a detected cut or harvest there is no map.
+has no forecast. After a detected cut or harvest of the mapped season there is no map.
+
+**Season end** — the date a crop's forecast stops and past which it counts as harvested:
+the calendar's horizon end of the season a date lies in. A winter crop's season begins on
+1 October, so in November it is the stand just sown; a series that reaches back to the
+harvest before is still about that one. A map takes a winter crop's next season from
+1 August, when the field may still be stubble.
 
 **Point bundle** — the assembled result of a point query across all four domains
 (spectral, weather, soil, crop). The unit we cache, serialise, and eventually feed to
@@ -131,12 +137,14 @@ an accompanying observation mask is a required step, not an optimisation.
 
 ## Boundaries
 
-In scope now: forecasting growth curves with TiRex-2 — zero-shot evaluated against
-baselines, and head-only fine-tuning measured against it on point-disjoint splits.
+In scope now: the season forecast of every crop with a calendar (the anchored crop
+calendar plus a correction learned with TiRex-2), the field outlook around it, and the
+forecast map of a field's pixels, in the API and the web app. A change ships by the
+backtest (ADR-0006, ADR-0014).
 
 Done: point-based data collection across the four domains, index and biophysical
-computation, time-series assembly, the backtest harness, and a backend with an
-interactive map frontend for inference.
+computation, time-series assembly, the backtest harness, the zero-shot and head-only
+fine-tuning studies, and the field explorer.
 
 Out of scope: field-boundary delineation, yield estimation in absolute units, and
 anything requiring commercial imagery.

@@ -57,6 +57,10 @@ delivers what people decide with, computed in one place, the **field outlook**:
 6. **Delivery:** the field outlook through the API, shown in the field explorer, and
    precomputed weekly for known fields.
 
+> Superseded for the departure alert: three clear observations below the 30 % edge, off by
+> default ([ADR-0016](../../adr/0016-v3-practical-ships-a-field-outlook-around-v2s-model.md),
+> amendment 2026-12-21).
+
 Each gets a metric a practitioner recognises: band coverage per crop, date error in
 days, alert precision, recall and lead time, event detection against hand labels.
 
@@ -179,6 +183,10 @@ truth from the later observed series with the same definition:
 Grassland gets no dates, only cuts; sugar beet and potato get the peak only. Metric:
 error in days per crop and lead, against the same dates read off the anchored crop
 calendar.
+
+> Superseded for the departure alert: three clear observations below the 30 % edge, off by
+> default ([ADR-0016](../../adr/0016-v3-practical-ships-a-field-outlook-around-v2s-model.md),
+> amendment 2026-12-21).
 
 **Departure alert (Q7).** Active when two consecutive clear observations lie below the
 10 % edge of the forecast made before them. Truth: the field-season's LAI sum to the

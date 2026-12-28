@@ -85,6 +85,8 @@ src/remote_sensing_crop_forecast/
   sources/
     base.py        DataSource protocol + shared HTTP client
     sentinel2.py   Earth Search STAC → COG windowed pixel reads
+    mirror.py      A European mirror of the same Collection-1 scenes
+    sentinel1.py   Sentinel-1 radar backscatter at a point, terrain corrected
     weather.py     GeoSphere DataHub (primary, AT) + Open-Meteo (soil moisture/ET0)
     soil.py        SoilGrids REST + BFW eBOD vector tiles
     crop.py        AMA INVEKOS via LFRZ OGC API Features
@@ -93,15 +95,18 @@ src/remote_sensing_crop_forecast/
     s2s.py         ECMWF S2S archive (ECDS, free account): EC46, reforecasts, other models
     yield_stats.py Eurostat apro_cpshr — the *validation target*, not an input
   indices.py       Vegetation index formulas — pure functions over reflectance
+  ebod_legends.py  eBOD class codes to the values they stand for
   biophysical.py   LAI / FAPAR / FCOVER via the ESA S2ToolBox networks
   snap_coefficients.py  Generated ESA coefficients — do not hand-edit
   collect.py       Orchestrator: point + date range → PointBundle
   cli.py           Typer CLI
   field.py         Whole-field extraction on a grid, via windowed COG reads
+  pixels.py        The pixel store: a site's parcel whole at 10 m, every season (ADR-0013)
   sampling.py      Stratified random field points from INVEKOS x NUTS
   drought.py       FAO-56 ET0 (Hargreaves + Penman-Monteith), VPD, anomalies — pure
   water_balance.py Soil-water bucket sized by the point's own nFK — soil x weather
   productivity.py  Candidate yield proxies over a growth curve — pure functions
+  yield_validation.py  A productivity index against the official yields
   api/
     app.py         FastAPI endpoints: parcels, grid, forecast
     schemas.py     Wire format, deliberately separate from models.py
@@ -118,6 +123,15 @@ src/remote_sensing_crop_forecast/
     feature_groups.py  Optional correction inputs, off in the shipped model (ADR-0010)
     phenology.py   Thermal time per crop (Wang-Engel), vernalisation — pure
     pixel_map.py   The forecast map: the season model on every interior pixel (ADR-0017)
+    pixel_series.py  Series from the pixel store, in the point-series format
+    pixel_eval.py  Scoring forecasts of a field's pixels
+    deviation.py   Deviation windows: a pixel's departure from its field mean
+    deviation_model.py  The trees on those windows (ADR-0013)
+    crop_dates.py  Peak, maturity and harvest, read off a growth curve
+    departure.py   The departure alert: a field below what was forecast for it
+    event_labels.py  Hand labels of management events
+    event_scoring.py  The event rules scored against those labels
+    adapter.py     A small shared adapter on TiRex-2's frozen head (off)
     outlook.py     EC46 runs as a table, anomalies at a site and forecast date
     season.py      The winter-wheat season experiment: origins, horizon end, arms
     relational.py  Scoring the pattern inside a field, with the level removed

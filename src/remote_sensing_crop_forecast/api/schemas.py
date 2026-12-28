@@ -267,7 +267,7 @@ class ForecastResponse(BaseModel):
         default=None,
         description="Set when the forecast was made before the first date of this season "
         "that forecasts were scored from: that date. How well such a forecast does is not "
-        "known, and there is no departure alert yet.",
+        "known, and it carries no departure alert, also where the alert is switched on.",
     )
     season_ended: date | None = Field(
         default=None,

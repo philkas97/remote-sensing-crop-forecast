@@ -108,7 +108,7 @@ export interface Forecast {
   season_ended: string | null;
   /**
    * Set when the forecast was made before the first date of its season that forecasts
-   * were scored from: that date. There is no departure alert yet.
+   * were scored from: that date. Such a forecast carries no departure alert.
    */
   scored_from: string | null;
   note: string;

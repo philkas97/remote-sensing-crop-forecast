@@ -241,7 +241,8 @@ the true dates; for harvest it is about three weeks wide. Grassland gets no date
 beet and potato the peak only, silage maize no maturity.
 
 **Management events.** Fixed rules read cuts, harvests, re-sowings and unexplained drops
-from the curve. They were scored against 332 hand labels on 300 field-seasons:
+from the curve. They were scored against 332 hand labels on 300 field-seasons (316 events and 16
+field-seasons without one):
 
 | event | found, all labels | found, high- and medium-confidence labels | what the forecast does |
 |---|---|---|---|
