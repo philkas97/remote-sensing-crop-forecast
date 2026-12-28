@@ -17,7 +17,7 @@ Release 3.0.0, to be merged into `main` after v2. It makes the forecast usable o
 
 - **Readings from after the forecast date.** Haze spikes were judged with the following scene (in v1 and v2, fit and scores included). Hindcasts, past requests and `rscf season --date` also read up to 4 days of later weather or scenes. In the app and the CLI a context now ends with what was known on the date. In the backtest a named origin such as "apr15" is the first 5-day grid step on or after that date, so its context can hold scenes from up to 3 days after the label; it still ends before the first forecast step. The fixes of 2026-12-28 did not change the fit or the scores.
 - **AROME.** v2 lost its short-range weather forecast without an error when GeoSphere stopped the `nwp-v1` product. v3 reads `nwp-v2`, and uses today's run only for a request whose last date is at most two days back.
-- A winter crop sown this autumn is no longer taken for harvested.
+- A winter crop sown this autumn is no longer taken for harvested, in the app and in `rscf season`.
 - An INVEKOS outage is reported as one, not as "no parcel here".
 
 **Decided by the user on 2026-12-21:**
@@ -36,12 +36,12 @@ A collection of whole-field data beyond wheat is running. It is not part of this
 
 ## How it was checked
 
-- [x] `uv run pytest -m "not network"` passes: 920 tests with every extra; 895 passed, 7 skipped with CI's extras
+- [x] `uv run pytest -m "not network"` passes: 931 tests with every extra; 906 passed, 7 skipped with CI's extras
 - [x] `uv run ruff check . && uv run ruff format --check . && uv run mypy src`
 - [x] For a forecasting change: numbers with `n`, against the baselines and the crop climatology (below)
 - [x] For a new source: endpoint and parameters recorded in `docs/research/data-sources.md`
 
-At 8257d27: also 28 network tests and the frontend's 33 tests pass. All on macOS; CI on this PR is the first run on ubuntu.
+Also the 28 network tests and the frontend's 33 tests pass. All on macOS; CI on this PR is the first run on ubuntu.
 
 Test seasons 2024–2026, paired, 95 % intervals.
 
