@@ -856,7 +856,7 @@ def _season_response(
         if request.metric == CORRECTION_TARGET and settings.departure_alert:
             note += " There is no hint whether the field runs below its forecast until then."
     note += _event_note(outlook)
-    season_end = profile.calendar.season_ends(grid_dates[-1], since=grid_dates[0])
+    season_end = profile.calendar.season_ends(grid_dates[-1], since=_first_scene(inputs.request))
     harvest = next((event for event in outlook.events if event.reaction == "end"), None)
     if harvest is not None:
         note = (
@@ -990,6 +990,19 @@ def _alert_response(alert: DepartureAlert) -> AlertResponse:
 MIN_HINDCAST_CONTEXT = timedelta(days=60)
 
 
+def _first_scene(request: ForecastRequest) -> date | None:
+    """The series' first date with a value: how far back it says anything about the
+    field, which the season rule asks (`crops.season_end`). A cloudy date says nothing."""
+    return min(
+        (
+            day
+            for day, value in zip(request.dates, request.values, strict=True)
+            if value is not None
+        ),
+        default=None,
+    )
+
+
 def _hindcast_origin(request: ForecastRequest, calendar: CropCalendar) -> date | None:
     """The calendar forecast date to hindcast from, when the season is already over.
 
@@ -1006,7 +1019,7 @@ def _hindcast_origin(request: ForecastRequest, calendar: CropCalendar) -> date |
     if not observed:
         return None
     last = max(observed)
-    season_end = calendar.season_ends(last, since=min(observed))
+    season_end = calendar.season_ends(last, since=_first_scene(request))
     if last < season_end:
         return None
     origins = calendar.origins
@@ -1343,7 +1356,7 @@ def _field_context(
     errors: dict[str, str] = {}
     if request.lat is None or request.lon is None:
         own = FieldSeries(
-            grid_dates, inputs.grid_values, known=inputs.grid_known, since=grid_dates[0]
+            grid_dates, inputs.grid_values, known=inputs.grid_known, since=_first_scene(request)
         )
         return own, crop_history, errors
 
@@ -1413,7 +1426,7 @@ def _field_context(
         latitude=request.lat,
         longitude=request.lon,
         known=known,
-        since=grid_dates[0],
+        since=_first_scene(request),
     )
     return series, crop_history, errors
 

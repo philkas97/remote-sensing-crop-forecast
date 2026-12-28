@@ -78,7 +78,7 @@ class FieldSeries:
     earlier step then sees what was known on that step. Without it `values` are taken as
     they are on every date. `covariates` are `(len(covariate_names), len(dates))` on the
     same grid (weather and soil, `correction.SITE_COVARIATES` and the feature groups'
-    columns), or `None`. `since` is the first day of the range the caller asked about, where
+    columns), or `None`. `since` is the first scene of the range the caller asked about, where
     the series holds history before it: it says which season an autumn date is about
     (`crops.season_end`).
     """

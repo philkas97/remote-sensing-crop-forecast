@@ -71,7 +71,8 @@ forecast.
   of the harvest of the season before.
 - **A winter crop sown this autumn is no longer taken for harvested.** The season's end was
   taken in the calendar year of the last date. A range that reaches back to the summer's
-  harvest, like the web app's default, is still about the season harvested then.
+  harvest, like the web app's default, is still about the season harvested then. The range
+  begins with its first clear scene: a cloudy date says nothing about the field.
 - **A hindcast and a past request no longer read weather from after their date.** The
   last 5-day step of the context was summed whole, up to four days past the date. The
   fit and the scores were not affected: a backtest context ends where its forecast begins.

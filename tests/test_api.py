@@ -952,3 +952,33 @@ def test_todays_weather_forecast_reaches_only_a_request_it_can_start(
 
     assert response.status_code == 200, response.text
     assert bool(response.json()["forecast_covariates"]) is used
+
+
+@pytest.mark.parametrize("horizon", [0, 6])
+def test_a_cloudy_date_before_the_harvest_does_not_make_an_autumn_series_end(
+    client: TestClient, monkeypatch, horizon
+):
+    # The range opens before 31 July with a cloud; the first clear scene is in August.
+    # Nothing in it is about the harvest before.
+    import pandas as pd
+
+    from remote_sensing_crop_forecast.api import app as app_module
+
+    monkeypatch.setattr(app_module, "_season_model", _season_model_stub)
+    monkeypatch.setattr(app_module, "_tirex", _no_tirex)
+    clear = [d.date().isoformat() for d in pd.date_range("2024-08-09", "2024-11-17", freq="5D")]
+    response = client.post(
+        "/api/forecast",
+        json={
+            "dates": ["2024-07-20", *clear],
+            "values": [None] + [0.3] * len(clear),
+            "snar_code": "138",
+            "horizon": horizon,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "season ended" not in body["note"] and "in this range ended" not in body["note"]
+    if horizon == 0:
+        assert body["dates"][-1] > "2025-07-01"  # to next summer
