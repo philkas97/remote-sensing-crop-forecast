@@ -5,7 +5,7 @@ Given **any point in Austria and any date**, the project assembles satellite spe
 weather, soil and crop-type data into a time series, and forecasts that series forward
 with TiRex-2.
 
-## Project state (v2.0.0, v3 in progress)
+## Project state (v3.0.0, not yet released)
 
 1. Data collection — point and whole-field queries over all four data domains. ✅
 2. Time-series assembly + vegetation indices and LAI/FAPAR/FCOVER. ✅

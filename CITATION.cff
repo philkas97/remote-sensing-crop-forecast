@@ -7,8 +7,7 @@ authors:
     given-names: Philipp
 repository-code: "https://github.com/philkas97/remote-sensing-crop-forecast"
 license: MIT
-version: 0.1.0
-date-released: 2026-11-28
+version: 3.0.0
 keywords:
   - remote sensing
   - Sentinel-2

@@ -1,6 +1,6 @@
 [project]
 name = "remote-sensing-crop-forecast"
-version = "2.0.0"
+version = "3.0.0"
 description = "Sentinel-2, weather, soil and crop-type data for any Austrian field, and season forecasts of the canopy for every major crop with TiRex-2."
 readme = "README.md"
 requires-python = ">=3.11"
