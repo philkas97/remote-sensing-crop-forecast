@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 — unreleased
+## 3.0.0 — 2026-12-30
 
 v3 makes the forecast usable on any day and derives from it what people decide with. The
 season forecaster keeps v2's method and is fitted on 203 more fields. On v2's test
